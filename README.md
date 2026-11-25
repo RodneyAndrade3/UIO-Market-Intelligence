@@ -1,2 +1,99 @@
-# UIO-Market-Intelligence
-Market study platform for Quito: geographic competition, commercial evidence, guided surveys and evidence-based interpretation.
+# UIO Market Intelligence
+
+Market study platform for small and medium-sized commercial businesses in Quito.
+
+## Purpose
+
+Help a study owner understand nearby competition, organize commercial evidence,
+identify missing information and collect real survey responses. AI assists with
+information-gap recommendations, editable questionnaires and interpretation of
+computed results. Reports require human review.
+
+## Academic pilot
+
+The pilot covers one business activity and a bounded Quito area.
+
+1. Define the business idea, study objective and geographic area.
+2. Discover nearby similar establishments and contextual places through an authorized geographic source.
+3. Enter or import product, price and supplier evidence with source references and permissions.
+4. Review information gaps and decide which evidence or survey responses to collect.
+5. Edit and approve a questionnaire before publication; the owner distributes its link.
+6. Collect actual responses and calculate reproducible statistics.
+7. Review the interpretation and market study report.
+
+Suggested audiences are hypotheses requiring validation. Geographic context alone
+does not establish demand, demographics or profitability. Automatic internet-wide
+product, price and supplier crawling is outside mandatory pilot acceptance.
+Mock data and synthetic geographic fixtures must be clearly identified.
+
+## Architecture
+
+The product uses ten independently deployable Java Spring Boot microservices.
+Each service owns its database, build artifact and release.
+
+| Service | Responsibility |
+| --- | --- |
+| MS-01 Accounts and Access | Authentication, authorization and public REST facade |
+| MS-02 Studies | Study objectives, ownership and lifecycle |
+| MS-03 Geography and Competition | Authorized geographic discovery and nearby competitors |
+| MS-04 Sources and Evidence | Evidence entry/import, permissions, review and typed publication |
+| MS-05 Products and Prices | Product and price records |
+| MS-06 Suppliers and Quotes | Supplier and quotation records |
+| MS-07 Surveys | Editable questionnaires, approval and actual responses |
+| MS-08 Analysis | Information gaps, collection guidance, questionnaire generation and interpretation |
+| MS-09 Reports | Report composition and human review workflow |
+| MS-10 Audit and Retention | Audit, retention and operational status |
+
+Ten owned PostgreSQL databases and Valkey provide eleven logical stores.
+Backend services use hexagonal architecture and versioned contracts; clients use MVVM.
+
+- gRPC: typed internal calls.
+- Kafka: committed domain facts.
+- RabbitMQ: addressed background work.
+- MQTT: isolated MS-10 operational telemetry for the documented n8n integration.
+- WebSocket: conditional on a justified need for live updates.
+
+## First implementation increment
+
+The first increment delivers MS-01, MS-02 and a minimal React web client:
+invited-account sign-in, authenticated Draft study creation through REST/gRPC,
+a committed StudyCreated event and an internal n8n notification.
+
+Geographic integration, commercial evidence, surveys, analysis and reports are
+subsequent increments. Their design does not imply they are already implemented.
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| clients/web/ | React web client |
+| services/ | Independent Spring Boot services |
+| contracts/ | gRPC and versioned event/work schemas |
+| infra/terraform/ | Environment-specific infrastructure |
+| workflows/n8n/ | Sanitized workflow definitions |
+| docs/ | Repository development instructions and design links |
+| .github/workflows/ | CI and release checks |
+
+## Local development
+
+Local setup instructions will be provided with the executable environment in
+SCRUM-19. That task supplies independent database credentials, synthetic fixtures,
+an environment template and the Docker Compose startup commands.
+There is no application startup command in the repository foundation task.
+
+Never commit credentials, laboratory session tokens, private evidence or participant data.
+
+## Deployment dependencies
+
+AWS Academy / Learner Lab roles, region, supported services and credits must be
+verified before cloud deployment. Geographic source rights, attribution, retention,
+quotas and costs, Bedrock model access and institutional authentication/SAML access
+require separate verification. Local success does not certify QA or production deployment.
+
+## Project documentation
+
+- [Objective and scope](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/11829249)
+- [Requirements specification](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/5799937)
+- [Architecture and design](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/6062082)
+- [Deployment and operations](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/5701640)
+- [Repository foundation task](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-17)
