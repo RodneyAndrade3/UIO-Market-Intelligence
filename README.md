@@ -76,10 +76,27 @@ subsequent increments. Their design does not imply they are already implemented.
 
 ## Local development
 
-Local setup instructions will be provided with the executable environment in
-SCRUM-19. That task supplies independent database credentials, synthetic fixtures,
-an environment template and the Docker Compose startup commands.
-There is no application startup command in the repository foundation task.
+SCRUM-19 supplies the executable two-service foundation: independent Gradle builds
+with Java 25 and Spring Boot 4.2.0, Flyway migrations, owned PostgreSQL instances,
+a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. Business endpoints,
+login, gRPC handlers and the notification workflow remain subsequent work.
+
+With Docker Desktop/Engine (Linux containers), Compose v2 and Python 3.10+:
+
+```sh
+python scripts/setup_local.py
+docker compose up --build -d --wait --wait-timeout 240
+python scripts/smoke_local.py
+```
+
+Open the web shell at http://localhost:3000. The setup script creates ignored
+`.env` credentials from the placeholder-only `.env.example`; never overwrite
+credentials belonging to initialized volumes.
+
+See [local setup, ports, migrations and troubleshooting](docs/local-development.md),
+[ten-service boundaries and module plan](docs/module-plan.md),
+[dependency/reference decisions](docs/dependency-decisions.md) and
+[local verification evidence](docs/local-verification.md).
 
 Never commit credentials, laboratory session tokens, private evidence or participant data.
 
