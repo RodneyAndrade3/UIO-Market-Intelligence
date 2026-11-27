@@ -1,6 +1,6 @@
 # Local verification — SCRUM-19
 
-Verified on 2026-11-27 on Windows with Docker Desktop Linux containers (amd64),
+Verified on Windows with Docker Desktop Linux containers (amd64),
 Docker Engine 29.4.0 and Compose 5.1.1. Java containers ran Temurin 25.0.5.1.
 This is local foundation evidence, not QA, production or business-flow acceptance.
 
