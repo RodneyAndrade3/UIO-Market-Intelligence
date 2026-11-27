@@ -1,6 +1,6 @@
 # Dependency decisions for SCRUM-19
 
-Reviewed on 2026-11-27. Dependency resolution and executable local checks are
+Dependency resolution and executable local checks are
 required before delivery; this document does not certify production readiness.
 
 ## Build baseline
