@@ -90,6 +90,61 @@ verified before cloud deployment. Geographic source rights, attribution, retenti
 quotas and costs, Bedrock model access and institutional authentication/SAML access
 require separate verification. Local success does not certify QA or production deployment.
 
+## Branches, commits and promotion
+
+| Branch | Purpose | Incoming pull request |
+| --- | --- | --- |
+| `dev` | Integrate a coherent task | Task branch created from current `dev` |
+| `qa` | Validate a selected integration candidate | `dev` → `qa` |
+| `main` | Hold accepted release history; repository default | `qa` → `main` |
+
+Create a task branch when work starts, rather than pre-creating branches for the
+whole backlog. Examples: `chore/SCRUM-18-branch-workflow`,
+`feat/SCRUM-21-sign-in` and `fix/SCRUM-22-study-validation`.
+Keep independent changes in separate branches and pull requests.
+
+Write commit subjects in English using Conventional Commits:
+`type(SCRUM-123): imperative description`.
+Use `feat` for behavior, `fix` for defects, `docs` for documentation,
+`test` for tests, `refactor` for behavior-preserving code changes,
+`ci` for pipelines and `chore` for maintenance.
+
+Examples:
+
+- `docs(SCRUM-18): document branch promotion workflow`
+- `feat(SCRUM-21): validate invited account sign-in`
+- `fix(SCRUM-22): reject conflicting idempotency keys`
+
+Explain non-obvious motivation in the commit body. Keep commits focused and include
+the Jira key in the branch, commit and PR title so the integration can associate them.
+
+### Review and release flow
+
+1. Open a task PR into `dev`, with the problem, final behavior and validation evidence.
+2. Inspect the diff, resolve review conversations and run checks appropriate to the change.
+3. Squash a task PR with an English Conventional Commit subject.
+4. Promote `dev` to `qa` through a PR. Identify changed services and validation results.
+5. After QA acceptance, promote `qa` to `main` through a PR. Use merge commits for
+   environment promotions to preserve ancestry between the long-lived branches.
+6. Build and version service artifacts independently. Once SCRUM-25 supplies CI/CD,
+   promote the same accepted image digests instead of rebuilding for each environment.
+
+### Enforced rules and pending gates
+
+The active `SCRUM-18 integration and release branches` ruleset targets
+`main`, `dev` and `qa`. It requires a PR and resolution of review conversations,
+blocks force pushes and branch deletion, and has no bypass actors.
+
+The approval count is initially zero; an independent approving review is not
+technically enforced. Add an eligible independent reviewer before requiring
+approvals; an author cannot approve their own PR.
+
+Required CI and deployment checks are not configured yet. SCRUM-25 must add them
+after the actual workflows and environment checks exist. A successful merge of
+documentation does not certify application tests, QA deployment or production release.
+
+[Ruleset configuration](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/settings/rules/28114473)
+
 ## Project documentation
 
 - [Objective and scope](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/11829249)
