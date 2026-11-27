@@ -1,9 +1,10 @@
-# Commit policy and workflow ownership
+# Commit policy, branch cleanup and workflow ownership
 
 Independent service CI and Learner Lab QA release workflows belong to SCRUM-25.
 SCRUM-37 owns only commit and PR metadata validation and its focused tests.
 Local application verification remains in `docs/local-development.md` and
 `docs/local-verification.md`.
+SCRUM-38 owns verified task-branch cleanup; it does not deploy or promote releases.
 
 ## Policy v1
 
@@ -150,3 +151,141 @@ References: [event behavior](https://docs.github.com/en/actions/reference/workfl
 [skip directives](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs),
 [paginated comparisons](https://docs.github.com/en/rest/commits/commits#compare-two-commits),
 [required status rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging).
+
+## Verified task-branch cleanup (SCRUM-38)
+
+Keep repository **Automatically delete head branches** disabled. A task squash
+into `dev`, or a delivery into `qa`, never authorizes deletion. SCRUM-38 was based
+on SCRUM-37's reviewed integration `f7fbb999ceaefe09e6e29bd61c82fcd51589ff24` in `dev`.
+
+`branch-cleanup.yml` runs a read-only dry-run after a push to `main` or a manual
+dispatch on `main`. Manual dispatch always performs dry-run only, even when apply
+is enabled; only a `push` to `main` can start apply. The CLI independently rejects
+manual `--apply` before any API or Git operation. It checks out only the trusted event SHA, with credentials
+disabled, and refuses stale events when current `main` has moved. No task code,
+PR artifacts, dependencies or candidate checkout is executed. Full-SHA action pins,
+Node.js 22 and the SCRUM-37 PR/title grammar are reused. The proposed-code preview
+only runs synthetic tests with `contents: read`; it has no cleanup credentials.
+
+The report includes every extant branch, related PR URLs, current and delivered
+head SHAs, each verified integration SHA, actual integration parent, merge base,
+merge method and an explicit eligibility/retention reason. `eligible` in a dry-run
+means a candidate would pass the evidence checks; it never means a ref was deleted.
+JSON lines appear in the log and as indented code in the Actions job summary.
+No report is used as a future deletion instruction.
+
+Eligibility requires all of the following:
+
+- A same-repository task branch matching the policy grammar, with exactly one
+  historical PR, confirmed merged into `dev`. Forks and names with no unique PR
+  are retained. Multiple PRs retain a reused branch even if every PR was closed.
+- The current ref equals the task PR's recorded delivered head. `main`, `dev`,
+  `qa`, the repository default and every protected branch are always retained.
+  Missing protection metadata also retains the branch. GitHub's branches API
+  reports protection from both classic protections and rulesets, without needing
+  administration permissions; this workflow never changes either.
+- No open repository PR uses the branch as head/base or references the branch,
+  Jira key, task PR number or full PR URL. References from the task PR to an open
+  prerequisite PR also block cleanup. Record PR dependencies in titles/bodies
+  using `Depends on #N` or a full same-repository PR URL. This conservative scan
+  may retain incidental references. Dependencies recorded only in comments,
+  external repositories or Jira are outside this API's visibility: surface them
+  in the repository PR metadata before enabling cleanup. Unknown dependencies
+  must be reviewed; cleanup does not certify Jira completion.
+- A unique merged `qa -> main` PR integrates at the **current** main SHA. Its
+  merger must match an explicitly configured designated maintainer's numeric
+  GitHub account ID. An empty allowlist retains all potential candidates.
+- The task's integrated commit is included in a merged `dev -> qa` PR's recorded
+  source history, and that QA integration is included in the main PR's recorded
+  source history. The latest qualifying QA record is chosen; tied timestamps,
+  invalid chronology or missing/invalid records retain the branch.
+- At each of the three steps, the recorded integrated commit is a verified
+  GitHub-generated commit. Two-parent merges must have the recorded source head
+  as their second parent. One-parent integrations support squash: compare the
+  complete tree delta from the merge base to the delivered head against the
+  delta from the actual integration parent to the integrated commit. Paths,
+  file modes, object types and before/after object IDs must match exactly.
+  Truncated trees, API errors, conflict resolutions and differing/rebased deltas
+  retain the branch. A one-parent integration is reported as
+  `squash-or-single-commit`; the API does not prove that UI strategy uniquely.
+- The task's delivered file states must still match current main. Subsequent
+  edits or reverts to those paths conservatively retain the task for review.
+  This deliberately favors retention over guessing semantic equivalence.
+
+Original task-head ancestry in main is **not** required: the task's squash SHA
+bridges the first integration, and promotion records plus identical tree deltas
+bridge any subsequent squash. Promotion squashes are recognized defensively;
+SCRUM-37's documented release convention still requires merge commits. This
+implementation does not authorize a change to that convention. SCRUM-25 should
+preserve immutable PR heads/integration SHAs and attach its artifact/image digest
+evidence to these same promotion PRs; CI/deployment evidence remains its concern.
+
+### Concurrency, deletion and recovery
+
+All cleanup runs share one concurrency group with cancellation disabled. Apply
+would rebuild the entire inventory and evidence for each branch, re-read PR and
+dependency metadata and repository settings, then re-read the candidate's current
+SHA/protection immediately before deletion. It never accepts a saved report.
+Only the apply job would have `contents: write` plus `pull-requests: read`.
+
+Deletion uses a single explicit
+`git push --force-with-lease=refs/heads/BRANCH:DELIVERED_SHA URL :refs/heads/BRANCH`
+via argument arrays, with hooks and stored credentials disabled. The token is
+passed through process environment, not command arguments or a credential file.
+Unlike an unconditional REST ref deletion, Git's explicit lease rejects a moved
+ref at the server. A failure is reported as retention; no unconditional retry is
+allowed. Repeated runs skip absent branches and do not recreate them.
+
+The lease protects the branch SHA, not a multi-resource transaction. A new PR,
+protection change, default-branch change or main update can still occur after its
+last API read; runs are serialized only against other cleanup runs. A ref moved
+away and back to the same SHA is also indistinguishable. Repository protections
+remain enforced by GitHub; coordinate activation with the maintainer's release
+window and do not claim that these metadata race windows are eliminated.
+
+Before sending each deletion, log `delete-requested` with the full delivered
+SHA, integrated SHAs and PR links. Retain this recovery evidence according to the
+repository's Actions log retention. If restoration is necessary, the maintainer
+can inspect the linked PR commits, verify the logged SHA, and recreate exactly
+`refs/heads/BRANCH` at that delivered SHA through GitHub's create-reference API.
+Never restore a different SHA without reviewing post-delivery work.
+
+### Verification and pending activation
+
+Run from the repository root without installing dependencies:
+
+```sh
+node --test .github/scripts/branch-cleanup.test.cjs .github/scripts/commit-policy.test.cjs
+actionlint .github/workflows/branch-cleanup.yml .github/workflows/branch-cleanup-preview.yml
+git diff --check
+```
+
+Tests use synthetic API/commit/tree data, including all eight combinations of
+task/QA/main squash and merge delivery, dev-only/qa-only retention, incomplete
+proof, protections, moved/reused branches, open PRs and dependencies, outages,
+concurrent changes and reruns. A transport test creates only an isolated temporary
+bare repository with synthetic commits to verify real Git rejects a stale lease.
+It never contacts GitHub or deletes a real repository branch.
+
+Production apply remains disabled in `.github/branch-cleanup.json`
+(`applyEnabled: false`, `releaseMaintainerIds: []`). The write job is gated by
+the trusted configuration output and a `push` to `main`; the CLI independently
+rejects apply while disabled or on manual dispatch. There is no manual apply input.
+Regression tests simulate enabled configuration without modifying the delivered
+settings, verify the workflow event gate, and prove manual runs never invoke the
+deletion transport. Development tests invoke the evidence
+engine with a mock deletion transport only.
+
+After review, the designated maintainer must promote the workflow normally
+through `dev -> qa -> main`. It cannot operate before installation on main.
+First inspect its real read-only reports. Separately review the authenticated
+designated maintainer account ID, dependency metadata, recovery/log retention and
+remaining metadata race constraints. A later reviewed configuration change,
+promoted through the same release path, can populate `releaseMaintainerIds` and
+enable apply. Keep generic head-branch deletion disabled throughout. This delivery
+does not invite maintainers, change permissions/protections, perform release
+promotions, delete repository branches, or mark SCRUM-38 complete.
+
+References: [merged PR SHA semantics](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request),
+[branch protection metadata](https://docs.github.com/en/rest/branches/branches#list-branches),
+[explicit expected-ref leases](https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt).
