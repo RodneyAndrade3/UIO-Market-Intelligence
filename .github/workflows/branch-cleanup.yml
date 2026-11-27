@@ -1,0 +1,73 @@
+name: Verified task branch cleanup
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# All manual and release runs share one queue. Never cancel a deletion in progress.
+concurrency:
+  group: task-branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Task branch cleanup dry-run
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      apply_enabled: ${{ steps.activation.outputs.apply_enabled }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Use Node.js 22 without dependency caching
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check out the trusted main event commit only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Read the reviewed activation setting
+        id: activation
+        run: node -e "console.log('apply_enabled=' + (require('./.github/branch-cleanup.json').applyEnabled === true))" >> "$GITHUB_OUTPUT"
+      - name: Report current evidence without deleting refs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/cleanup-task-branches.cjs --dry-run
+
+  apply:
+    name: Apply verified task branch cleanup (disabled)
+    needs: report
+    # Activation requires a separately reviewed change promoted to main by the maintainer.
+    # No job with write permissions runs while the reviewed config is disabled.
+    # The CLI independently checks the same setting before any API/Git operation.
+    if: github.ref == 'refs/heads/main' && needs.report.outputs.apply_enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Use Node.js 22 without dependency caching
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check out the trusted main event commit only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Rebuild current evidence and delete with explicit SHA leases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/cleanup-task-branches.cjs --apply
