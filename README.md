@@ -124,7 +124,9 @@ Write commit subjects in English using Conventional Commits:
 `type(SCRUM-123): imperative description`.
 Use `feat` for behavior, `fix` for defects, `docs` for documentation,
 `test` for tests, `refactor` for behavior-preserving code changes,
-`ci` for pipelines and `chore` for maintenance.
+`ci` for pipelines and `chore` for maintenance. Policy v1 also accepts `style`,
+`perf`, `build` and `revert`, with an optional breaking-change marker:
+`feat(SCRUM-21)!: change the sign-in contract`. Headers have a 100-character limit.
 
 Examples:
 
@@ -134,15 +136,24 @@ Examples:
 
 Explain non-obvious motivation in the commit body. Keep commits focused and include
 the Jira key in the branch, commit and PR title so the integration can associate them.
+Every new commit in a task PR must use the same Jira key as its branch and title.
+Keep task history linear by rebasing on current `dev`. Automatic
+`Revert "..."` subjects must be rewritten as `revert(SCRUM-123): subject`.
+Syntax checks do not verify Jira issue existence, English quality or relevance.
 
 ### Review and release flow
 
 1. Open a task PR into `dev`, with the problem, final behavior and validation evidence.
 2. Inspect the diff, resolve review conversations and run checks appropriate to the change.
-3. Squash a task PR with an English Conventional Commit subject.
+3. Squash a task PR using its validated PR title as the final commit subject.
+   The reviewer must check the merge dialog: GitHub permits editing the squash
+   message after validation, and this PR metadata gate cannot inspect that future commit.
 4. Promote `dev` to `qa` through a PR. Identify changed services and validation results.
-5. After QA acceptance, promote `qa` to `main` through a PR. Use merge commits for
-   environment promotions to preserve ancestry between the long-lived branches.
+5. After QA acceptance, promote `qa` to `main` through a PR. Use titles such as
+   `chore(SCRUM-37): promote dev to qa` and `chore(SCRUM-37): promote qa to main`,
+   referencing the Jira task coordinating that promotion. Only these same-repository
+   promotion paths are accepted. Use GitHub's default merge commit message for
+   promotions to preserve ancestry; do not squash or rebase a promotion.
 6. Build and version service artifacts independently. Once SCRUM-25 supplies CI/CD,
    promote the same accepted image digests instead of rebuilding for each environment.
 
@@ -156,9 +167,19 @@ The approval count is initially zero; an independent approving review is not
 technically enforced. Add an eligible independent reviewer before requiring
 approvals; an author cannot approve their own PR.
 
-Required CI and deployment checks are not configured yet. SCRUM-25 must add them
-after the actual workflows and environment checks exist. A successful merge of
-documentation does not certify application tests, QA deployment or production release.
+SCRUM-37 implements policy v1 and the stable `Commit policy` check for all new
+commits and PR titles targeting `dev`, `qa` and `main`. The implementation PR can
+run `Commit policy preview`; that read-only preview is separate from the trusted
+gate and is not a required status check. **The authoritative gate and its required
+status rule are pending installation and verification on the default branch.**
+The designated release maintainer must first be invited, review the work and
+promote the workflow through `dev` and `qa` to `main`. Do not require a check that
+cannot yet run, bypass the existing rules, or change the default branch to bootstrap it.
+See [policy, tests and staged activation](.github/workflows/README.md).
+
+SCRUM-25 owns application CI and deployment checks and must preserve the stable
+policy check when adding its gates. Passing the commit policy does not certify
+application tests, QA deployment or production release.
 
 [Ruleset configuration](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/settings/rules/28114473)
 

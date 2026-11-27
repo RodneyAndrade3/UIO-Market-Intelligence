@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "checkName": "Commit policy",
+  "types": ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"],
+  "taskKeyPattern": "SCRUM-[1-9][0-9]*",
+  "maxHeaderLength": 100,
+  "taskBase": "dev",
+  "promotions": {"qa": "dev", "main": "qa"}
+}

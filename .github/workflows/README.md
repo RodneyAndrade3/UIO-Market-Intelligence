@@ -1,6 +1,152 @@
-# Workflow reservation
+# Commit policy and workflow ownership
 
 Independent service CI and Learner Lab QA release workflows belong to SCRUM-25.
-No workflow or mandatory CI check is configured by SCRUM-19. Local verification
-commands and evidence are in `docs/local-development.md` and
-`docs/local-verification.md`. Existing PR and conversation-resolution rules apply.
+SCRUM-37 owns only commit and PR metadata validation and its focused tests.
+Local application verification remains in `docs/local-development.md` and
+`docs/local-verification.md`.
+
+## Policy v1
+
+The versioned source is `.github/commit-policy.json`; both workflows use
+`.github/scripts/commit-policy.cjs`.
+
+- Commit subjects and PR titles use `type(SCRUM-N): concise English subject`,
+  with a positive Jira number without leading zeroes and an optional `!` immediately
+  before `:`. Headers contain at most 100 Unicode characters, one space after `:`,
+  a nonempty subject containing a letter, and no trailing whitespace or control/format characters.
+- Approved types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `build`, `ci`, `chore`, `revert`. Bodies may contain motivation and breaking-change details.
+- Task branches use `type/SCRUM-N-lowercase-hyphenated-description`, target `dev`,
+  and have linear history. Their title and every new commit use the branch's Jira key.
+  Existing commits already reachable from the target branch are outside the range.
+- Squash task PRs using the validated title. The final merge dialog is still subject
+  to review; a future, manually edited squash message cannot be checked by a PR event.
+- Promotions are only same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
+  title form is `chore(SCRUM-N): promote dev to qa` or
+  `chore(SCRUM-N): promote qa to main`. The key identifies the coordinating Jira task;
+  promoted commits retain their own task keys. Use a GitHub merge commit, without
+  editing its default message. Squashing/rebasing promotions loses shared ancestry.
+- A historical two-parent merge is accepted only inside a promotion and only when
+  its full default message, both parent SHAs, same-repository promotion refs,
+  validated historical PR title and merge SHA match an actually merged PR. It must
+  have a valid GitHub signature and the GitHub `web-flow` committer. An arbitrary
+  `Merge ...` subject or a Conventional subject on a merge is insufficient.
+- Reverts use `revert(SCRUM-N): subject`. Rewrite the automatic `Revert "..."`
+  subject (for example, use `git revert --no-commit` followed by a Conventional
+  commit). The generated body may be retained. There is no blanket revert exemption.
+
+The policy checks syntax and key consistency, not Jira existence, English grammar,
+semantic quality, merge strategy selection, issue relevance or application correctness.
+Those remain review responsibilities. Old nonconforming history newly introduced
+by a promotion fails; there is no legacy-history allowlist.
+
+## Trusted gate and proposed-policy preview
+
+`commit-policy.yml` handles `pull_request_target` on `opened`, `synchronize`,
+`reopened`, `edited` (including title/base edits) and `ready_for_review` for all
+three target branches, including drafts. It has no changed-file filters, conditional
+success/skip path or commit-message skip exception. GitHub skip directives do not
+skip this event. Workflow code is taken from the default branch and checkout is
+pinned to the trusted `github.sha`, never a PR ref. It executes no PR code and
+downloads no PR artifacts or dependencies. Actions are pinned to full commit SHAs.
+
+The job has only `contents: read`, `pull-requests: read`, and `checks: write`.
+The last permission publishes the stable check **`Commit policy` on the actual
+PR head SHA**, rather than relying on the target workflow's default-branch SHA.
+Checkout never persists credentials. No application secrets, repository writes,
+PR writes, deployment permissions or Jira credentials are used. Titles, messages
+and refs are parsed as data; no untrusted value is interpolated into shell code.
+
+Each run fetches current PR metadata and compares immutable base/head SHAs through
+the paginated REST comparison endpoint (`per_page=100`), verifies the total and
+that the range reaches the head, and checks every returned commit. It does not use
+the capped PR-commits endpoint or local Git history, so a shallow checkout cannot
+hide commits. API errors, incomplete history and invalid syntax fail closed.
+The check is created in progress and completed with success/failure, with actionable
+errors identifying invalid commits. Workflow setup/API outages cannot produce a
+successful check. An interrupted publisher can leave an in-progress check; retry
+the workflow instead of bypassing it.
+
+Runs are serialized per PR without cancelling the active publisher. Each run
+re-reads title, refs and SHAs before success; a change during validation fails that
+snapshot and the next event checks current metadata. GitHub concurrency can replace
+an older pending run with the newest one. Only a successful current-head check
+should satisfy branch protection. As with any asynchronous PR check, an edit has
+an event-to-run delay; review the latest run after editing the title.
+
+`commit-policy-preview.yml` runs the proposed policy and tests from the PR head
+with read-only permissions. It reports **`Commit policy preview`**, runs on the
+same PR activities, and never publishes the authoritative check. It permits
+review of policy changes before trusting them. GitHub may skip this ordinary
+`pull_request` preview for skip directives or merge conflicts; it is not the
+required gate and cannot substitute for it.
+
+## Focused verification
+
+From the repository root with Node.js 22 or newer (no npm install):
+
+```sh
+node --test .github/scripts/commit-policy.test.cjs
+git diff --check
+```
+
+The suite covers approved types and `!`, absent type/key, malformed and invisible
+characters, long headers, key mismatch, automatic and Conventional reverts,
+an invalid earlier commit followed by a valid head, 301-commit pagination,
+truncated histories, valid promotions, forged merges, metadata races and API
+failures. It also checks publication failure/success on the same SHA after a title
+correction and executes the validator in a subprocess to prove invalid history
+exits with status 1 while corrected history exits with status 0.
+
+For the installation PR, observe a `Commit policy preview` failure after editing
+its title to a malformed Conventional header, then restore the compliant English
+title and observe success on the same latest head. Preserve links to both runs
+in the PR description. This proves the preview triggers and exits correctly; it
+does not claim that the trusted gate has been installed or required.
+
+## Activation without blocking installation
+
+At SCRUM-37 implementation time, the active `SCRUM-18 integration and release
+branches` ruleset (28114473) targets `dev`, `qa` and `main`, requires a PR and
+resolved conversations, blocks deletions and force pushes, and has no bypass actors.
+Its approval count is zero and it has no required status checks. Preserve all these
+rules. The connected GitHub app can read the ruleset, but its classic branch-protection
+endpoint returns HTTP 403 because the integration lacks that administration access;
+that response does not establish whether an additional classic rule exists.
+
+**Implemented is not activated:** the installation PR supplies the workflows and
+preview; `Commit policy` is not yet a mandatory rule. GitHub currently resolves
+`pull_request_target` from the default branch (`main`), so adding the required check
+before the workflow reaches that branch would block installation and promotions.
+
+1. Review and integrate the installation PR into `dev` with the existing protections.
+   Do not require `Commit policy preview` or add a missing `Commit policy` gate.
+2. After inviting the designated release maintainer, have that maintainer review
+   the `dev` -> `qa` and `qa` -> `main` promotions. Do not bypass protections, change
+   the default branch or push the workflow directly to `main`. SCRUM-37 implementation
+   does not authorize its agent to perform those merges/promotions.
+3. Once the trusted workflow exists on default `main`, edit/reopen a compliant PR
+   and verify a real **`Commit policy`** check on its current head. Demonstrate
+   invalid title -> failure -> corrected title -> success on that same SHA, and
+   verify new commits trigger it. Test promotions through their normal reviews.
+4. Using an administrator session, inspect **all** current rulesets and classic
+   branch protections first. In the existing ruleset, add only a required status
+   check named **`Commit policy`**, selecting **GitHub Actions** as its expected
+   source (derive the integration ID from the real check run's `app.id`, not a
+   guessed constant). Apply it to `dev`, `qa` and `main` only after reliable runs
+   exist. Preserve other required checks, PR/conversation rules, deletion and
+   force-push blocks, review counts, bypass actors and all unrelated settings.
+5. Read the saved rule back and verify a malformed PR is blocked by the exact
+   required check. Record the rule URL and failure/success run URLs in the PR.
+   If plan/permissions prevent saving, report that concrete blocker and leave
+   activation pending. Do not claim enforcement from a green workflow alone.
+
+An administrator with ruleset access can add the check in repository Settings ->
+Rules -> Rulesets -> the existing integration/release ruleset -> Require status
+checks to pass. Keep automatic branch deletion disabled; no branch deletion or
+repository merge-setting change is needed for this policy.
+
+References: [event behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target),
+[skip directives](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs),
+[paginated comparisons](https://docs.github.com/en/rest/commits/commits#compare-two-commits),
+[required status rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging).
