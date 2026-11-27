@@ -66,6 +66,14 @@ test('valid task title, every commit and arbitrary body pass', async () => {
   assert.match(await validatePull(f.api, pull(), repository), /all 1 new commits passed/);
 });
 
+test('the header length boundary counts Unicode characters consistently', () => {
+  const prefix = 'ci(SCRUM-37): ';
+  const header = prefix + 'a'.repeat(policy.maxHeaderLength - prefix.length - 1) + '\u{1f680}';
+  assert.equal([...header].length, policy.maxHeaderLength);
+  assert.equal(parseHeader(header).key, 'SCRUM-37');
+  assert.throws(() => parseHeader(header + 'a'), /at most 100/);
+});
+
 test('a Conventional revert passes, including its generated body', async () => {
   const f = fixture([commit(1, `revert(SCRUM-37): restore the previous policy\n\nThis reverts commit ${base}.`)]);
   await validatePull(f.api, pull(), repository);

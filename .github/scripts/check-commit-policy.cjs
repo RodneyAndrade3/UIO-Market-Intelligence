@@ -14,7 +14,9 @@ async function main() {
   const api = async (path, method = 'GET', body) => {
     const response = await fetch(`https://api.github.com/repos/${repository}${path}`, {
       method,
-      headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'},
+      headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json', 'User-Agent': 'uio-commit-policy-v1',
+        'X-GitHub-Api-Version': '2022-11-28'},
       ...(body ? {body: JSON.stringify(body)} : {}),
       signal: AbortSignal.timeout(30000),
       redirect: 'error',
