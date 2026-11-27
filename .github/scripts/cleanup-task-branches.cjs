@@ -21,6 +21,9 @@ async function main() {
   if (process.argv.slice(2).some(arg => !['--apply', '--dry-run'].includes(arg)) ||
       (apply && process.argv.includes('--dry-run'))) throw new Error('Use --dry-run (default) or --apply.');
   if (apply && configuration.applyEnabled !== true) throw new Error('Apply is disabled in the reviewed configuration.');
+  if (apply && process.env.GITHUB_EVENT_NAME !== 'push') {
+    throw new Error('Apply requires a trusted main push; manual dispatch is dry-run only.');
+  }
   if (process.env.GITHUB_REF !== 'refs/heads/main' || !['push', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)) {
     throw new Error('Cleanup requires a trusted main push or manual dispatch on main.');
   }

@@ -159,7 +159,9 @@ into `dev`, or a delivery into `qa`, never authorizes deletion. SCRUM-38 was bas
 on SCRUM-37's reviewed integration `f7fbb999ceaefe09e6e29bd61c82fcd51589ff24` in `dev`.
 
 `branch-cleanup.yml` runs a read-only dry-run after a push to `main` or a manual
-dispatch on `main`. It checks out only the trusted event SHA, with credentials
+dispatch on `main`. Manual dispatch always performs dry-run only, even when apply
+is enabled; only a `push` to `main` can start apply. The CLI independently rejects
+manual `--apply` before any API or Git operation. It checks out only the trusted event SHA, with credentials
 disabled, and refuses stale events when current `main` has moved. No task code,
 PR artifacts, dependencies or candidate checkout is executed. Full-SHA action pins,
 Node.js 22 and the SCRUM-37 PR/title grammar are reused. The proposed-code preview
@@ -267,8 +269,11 @@ It never contacts GitHub or deletes a real repository branch.
 
 Production apply remains disabled in `.github/branch-cleanup.json`
 (`applyEnabled: false`, `releaseMaintainerIds: []`). The write job is gated by
-the trusted configuration output and the CLI independently rejects apply while
-disabled. There is no manual apply input. Development tests invoke the evidence
+the trusted configuration output and a `push` to `main`; the CLI independently
+rejects apply while disabled or on manual dispatch. There is no manual apply input.
+Regression tests simulate enabled configuration without modifying the delivered
+settings, verify the workflow event gate, and prove manual runs never invoke the
+deletion transport. Development tests invoke the evidence
 engine with a mock deletion transport only.
 
 After review, the designated maintainer must promote the workflow normally

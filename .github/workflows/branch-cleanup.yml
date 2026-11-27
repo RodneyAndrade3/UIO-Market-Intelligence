@@ -48,8 +48,9 @@ jobs:
     needs: report
     # Activation requires a separately reviewed change promoted to main by the maintainer.
     # No job with write permissions runs while the reviewed config is disabled.
-    # The CLI independently checks the same setting before any API/Git operation.
-    if: github.ref == 'refs/heads/main' && needs.report.outputs.apply_enabled == 'true'
+    # Manual dispatch is always dry-run, even after apply is enabled.
+    # The CLI independently checks the setting and event before any API/Git operation.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.report.outputs.apply_enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -6,6 +6,7 @@ const {spawnSync} = require('node:child_process');
 const {readFileSync, mkdtempSync, rmSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
+const {runInNewContext} = require('node:vm');
 const {run, pages, fingerprint} = require('./branch-cleanup.cjs');
 const {deletionArguments} = require('./cleanup-task-branches.cjs');
 const repository = 'example/project';
@@ -444,6 +445,90 @@ test('CLI refuses candidate refs and untrusted events', () => {
     assert.equal(child.status, 1); assert.match(child.stderr, /trusted main/u);
   }
 });
+
+function enabledCliFixture(args, event = 'workflow_dispatch') {
+  const f = fixture();
+  const apiCalls = [];
+  const gitCalls = [];
+  const reports = [];
+  let engineCalls = 0;
+  const module = {exports: {}};
+  // Load the actual CLI in isolation. Only this test's configuration is enabled;
+  // all API and Git transport calls are synthetic and observable.
+  runInNewContext(readFileSync(join(__dirname, 'cleanup-task-branches.cjs'), 'utf8'), {
+    module,
+    require: name => {
+      if (name === '../branch-cleanup.json') return {applyEnabled: true, releaseMaintainerIds: [42]};
+      if (name === './branch-cleanup.cjs') return {run: options => {
+        engineCalls += 1;
+        return run({...options, releaseMaintainerIds: [42]});
+      }};
+      if (name === 'node:child_process') return {execFile: (file, argv, options, callback) => {
+        gitCalls.push({file, argv}); callback(null, '', '');
+      }};
+      if (name === 'node:fs' || name === 'node:util') return require(name);
+      throw new Error(`Unexpected CLI dependency: ${name}`);
+    },
+    process: {argv: ['node', 'cleanup-task-branches.cjs', ...args], env: {
+      GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: event, GITHUB_SHA: sha(5),
+      GITHUB_REPOSITORY: repository, GH_TOKEN: 'synthetic-token',
+    }},
+    fetch: async url => {
+      apiCalls.push(url);
+      const path = url.slice(`https://api.github.com/repos/${repository}`.length);
+      return {ok: true, json: () => f.api(path)};
+    },
+    AbortSignal, Buffer,
+    console: {log: line => reports.push(JSON.parse(line))},
+  }, {filename: 'cleanup-task-branches.cjs'});
+  return {main: module.exports.main, apiCalls, gitCalls, reports, engineCalls: () => engineCalls};
+}
+
+test('enabled CLI rejects manual --apply before API, engine or deletion transport calls', async () => {
+  const f = enabledCliFixture(['--apply']);
+  await assert.rejects(f.main(), /manual dispatch is dry-run only/u);
+  assert.equal(f.engineCalls(), 0);
+  assert.equal(f.apiCalls.length, 0);
+  assert.equal(f.gitCalls.length, 0);
+});
+for (const args of [[], ['--dry-run']]) {
+  test(`enabled manual CLI ${args.length ? '--dry-run' : 'default'} reports eligible branches without deletion`, async () => {
+    const f = enabledCliFixture(args);
+    await f.main();
+    assert(f.apiCalls.length > 0);
+    const report = f.reports.find(r => r.branch === branch);
+    assert.equal(report.mode, 'dry-run');
+    assert.equal(report.action, 'eligible');
+    assert.equal(f.gitCalls.length, 0);
+  });
+}
+test('enabled main push --apply reaches only the mock deletion transport', async () => {
+  const f = enabledCliFixture(['--apply'], 'push');
+  await f.main();
+  assert.equal(f.gitCalls.length, 1);
+  assert.equal(f.gitCalls[0].file, 'git');
+  assert(f.gitCalls[0].argv.includes(`--force-with-lease=refs/heads/${branch}:${sha(2)}`));
+  assert.equal(f.reports.find(r => r.branch === branch && r.action === 'deleted').mode, 'apply');
+});
+for (const [event, ref, enabled, expected] of [
+  ['workflow_dispatch', 'refs/heads/main', true, false],
+  ['push', 'refs/heads/main', true, true],
+  ['push', 'refs/heads/qa', true, false],
+  ['push', 'refs/heads/main', false, false],
+]) {
+  test(`workflow apply gate: event=${event}, ref=${ref}, applyEnabled=${enabled} yields ${expected}`, () => {
+    const workflow = readFileSync(join(__dirname, '../workflows/branch-cleanup.yml'), 'utf8');
+    const applyJob = workflow.split('\n  apply:')[1];
+    const condition = /^    if: (.+)$/mu.exec(applyJob)?.[1];
+    assert(condition, 'Apply must have an explicit job condition.');
+    // This workflow condition uses the JavaScript-compatible ==/&& expression subset.
+    const actual = runInNewContext(condition, {
+      github: {event_name: event, ref},
+      needs: {report: {outputs: {apply_enabled: String(enabled)}}},
+    }, {timeout: 1000});
+    assert.equal(actual, expected);
+  });
+}
 test('delivered workflow keeps apply disabled and dry-run read-only', () => {
   const workflow = readFileSync(join(__dirname, '../workflows/branch-cleanup.yml'), 'utf8');
   assert.match(workflow, /needs.report.outputs.apply_enabled == 'true'/u);
