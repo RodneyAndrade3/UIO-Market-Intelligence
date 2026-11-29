@@ -53,7 +53,7 @@ describe('session boundary', () => {
     await f.model.signIn('invited@example.test', 'test-only-password');
     expect(f.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'invited@example.test', password: 'test-only-password' });
     expect(f.request).toHaveBeenCalledWith('/api/v1/account', expect.objectContaining({ cache: 'no-store', headers: { Authorization: 'Bearer isolated-client-test-token' } }));
-    expect(f.model.getSnapshot()).toEqual({ status: 'authenticated', account: { accountId: 'test-account', roles: ['STUDY_OWNER'] }, message: '' });
+    expect(f.model.getSnapshot()).toEqual({ status: 'authenticated', account: { accountId: 'test-account', roles: ['STUDY_OWNER'] }, message: '', canSignOut: true });
     expect(JSON.stringify(f.model.getSnapshot())).not.toContain('token');
     f.model.stop();
   });
@@ -135,13 +135,25 @@ describe('session boundary', () => {
     const f = fixture(session()); await f.model.start();
     f.auth.signOut.mockResolvedValue({ error: new Error('network') });
     await f.model.signOut();
-    expect(f.model.getSnapshot()).toEqual({ status: 'anonymous', account: null, message: messages.signOut });
+    expect(f.model.getSnapshot()).toEqual({ status: 'anonymous', account: null, message: messages.signOut, canSignOut: true });
     f.model.stop();
   });
   it('fails closed when the account service is unreachable', async () => {
     const f = fixture(session()); f.request.mockRejectedValue(new Error('offline'));
     await f.model.start();
     expect(f.model.getSnapshot().message).toBe(messages.unavailable);
+    f.model.stop();
+  });
+  it('allows rejected provider sessions to sign out, including after an unsuccessful password retry', async () => {
+    const f = fixture(session()); f.request.mockResolvedValue(response(401));
+    await f.model.start();
+    expect(f.model.getSnapshot()).toEqual({ status: 'anonymous', account: null, message: messages.rejected, canSignOut: true });
+    f.auth.signInWithPassword.mockResolvedValue({ data: {}, error: new Error('test-only-invalid-credentials') });
+    await f.model.signIn('invited@example.test', 'test-only-password');
+    expect(f.model.getSnapshot().canSignOut).toBe(true);
+    await f.model.signOut();
+    expect(f.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(f.model.getSnapshot()).toEqual({ status: 'anonymous', account: null, message: '', canSignOut: false });
     f.model.stop();
   });
   it('ignores a successful old sign-in after sign-out and a new sign-in attempt', async () => {

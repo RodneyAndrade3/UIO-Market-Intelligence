@@ -37,6 +37,19 @@ it('shows a pending state without suggesting a simulated login is available', ()
   expect(screen.queryByRole('button')).toBeNull();
 });
 
+it('offers sign-out for a rejected OAuth session without ever rendering protected content', async () => {
+  const auth = {
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    getSession: async () => ({ data: { session: { access_token: 'isolated-oauth-test-only', expires_at: Math.floor(Date.now()/1000)+300 } } }),
+    signOut: vi.fn(async () => ({ error: null })),
+  };
+  render(<AccessView model={createAuthModel(auth, async () => ({ ok: false, status: 401 }))} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }));
+  await waitFor(() => expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' }));
+  expect(screen.queryByRole('heading', { name: 'Mis estudios' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Cerrar sesión' })).toBeNull());
+});
+
 it('renders both enabled providers, redirects safely and keeps private content hidden on errors', async () => {
   const auth = {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),

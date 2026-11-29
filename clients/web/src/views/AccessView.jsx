@@ -3,7 +3,7 @@ import { useAuthViewModel } from '../viewmodels/useAuthViewModel.js';
 import { useOAuthViewModel } from '../viewmodels/useOAuthViewModel.js';
 
 export function AccessView({ model, oauth }) {
-  const { status, account, message, signIn, signOut } = useAuthViewModel(model);
+  const { status, account, message, canSignOut, signIn, signOut } = useAuthViewModel(model);
   const providerState = useOAuthViewModel(oauth);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,6 +38,7 @@ export function AccessView({ model, oauth }) {
             onChange={event => setPassword(event.target.value)} disabled={loading} />
           <button type="submit" disabled={loading}>{loading ? 'Comprobando…' : 'Iniciar sesión'}</button>
         </form>
+        {canSignOut && !message.includes('cierre remoto') && <button type="button" onClick={signOut} disabled={loading}>Cerrar sesión</button>}
         {message.includes('cierre remoto') && <button type="button" onClick={signOut}>Reintentar cierre remoto</button>}
         <p className="help">Si aún no tienes acceso, solicita una invitación al responsable del piloto.</p>
       </>}

@@ -35,6 +35,9 @@ also prevents session broadcasts between documents. The authorization code is
 exchanged once outside React effects, then discarded; callback parameters are
 removed before rendering/provider requests. PKCE redirects use the SDK's stable
 default with exact URLs, without its experimental flow-id redirect option.
+Rejected, expired or temporarily unverifiable provider sessions also expose a
+sign-out control while protected content remains hidden; an unsuccessful password
+retry preserves that control so the existing provider session can still be revoked.
 
 Google/Microsoft OAuth uses `signInWithOAuth` and authorization code + PKCE, then
 `exchangeCodeForSession` on `/access/callback`. Supabase validates the provider

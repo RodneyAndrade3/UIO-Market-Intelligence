@@ -9,7 +9,7 @@ export const messages = Object.freeze({
 
 // Tokens stay inside the model and travel only in an Authorization header to MS-01.
 export function createAuthModel(auth, request = fetch, timers = globalThis, options = {}) {
-  let state = { status: 'loading', account: null, message: '' };
+  let state = { status: 'loading', account: null, message: '', canSignOut: false };
   let generation = 0;
   let authOperation = 0;
   let lifecycle = 0;
@@ -21,9 +21,9 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   const listeners = new Set();
   const publish = (next) => { state = next; listeners.forEach(listener => listener()); };
   const clearTimer = () => timers.clearTimeout(expiryTimer);
-  const anonymous = (message = '') => {
+  const anonymous = (message = '', canSignOut = false) => {
     clearTimer();
-    publish({ status: 'anonymous', account: null, message });
+    publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
   async function checkSession(session) {
@@ -31,22 +31,22 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     const current = ++generation;
     clearTimer();
     if (!session) return anonymous();
-    if (!session.expires_at || session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired);
-    publish({ status: 'loading', account: null, message: '' });
+    if (!session.expires_at || session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
+    publish({ status: 'loading', account: null, message: '', canSignOut: true });
     try {
       const response = await request('/api/v1/account', {
         headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
       });
       if (stopped || current !== generation) return;
-      if (response.status === 401 || response.status === 403) return anonymous(messages.rejected);
-      if (!response.ok) return anonymous(messages.unavailable);
+      if (response.status === 401 || response.status === 403) return anonymous(messages.rejected, true);
+      if (!response.ok) return anonymous(messages.unavailable, true);
       const account = await response.json();
       if (stopped || current !== generation) return;
-      if (session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired);
-      publish({ status: 'authenticated', account, message: '' });
-      expiryTimer = timers.setTimeout(() => { ++generation; anonymous(messages.expired); },
+      if (session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
+      publish({ status: 'authenticated', account, message: '', canSignOut: true });
+      expiryTimer = timers.setTimeout(() => { ++generation; anonymous(messages.expired, true); },
         session.expires_at * 1000 - Date.now());
-    } catch { if (!stopped && current === generation) anonymous(messages.unavailable); }
+    } catch { if (!stopped && current === generation) anonymous(messages.unavailable, true); }
   }
 
   return {
@@ -91,21 +91,22 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     },
     stop() { stopped = true; ++lifecycle; ++authOperation; ++generation; clearTimer(); unsubscribe?.(); },
     async signIn(email, password) {
+      const previousSession = state.canSignOut;
       const operation = ++authOperation;
       const attempt = ++generation;
       signedOut = false;
       authReady = true;
       clearTimer();
-      publish({ status: 'loading', account: null, message: '' });
+      publish({ status: 'loading', account: null, message: '', canSignOut: previousSession });
       try {
         const { data, error } = await auth.signInWithPassword({ email, password });
         if (stopped || signedOut || operation !== authOperation) return;
         if (error || !data.session) {
-          if (attempt === generation) anonymous(messages.invalid);
+          if (attempt === generation) anonymous(messages.invalid, previousSession);
           return;
         }
         await checkSession(data.session);
-      } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable); }
+      } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable, previousSession); }
     },
     async signOut() {
       const operation = ++authOperation;
@@ -114,8 +115,8 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       anonymous();
       try {
         const { error } = await auth.signOut({ scope: 'local' });
-        if (error && operation === authOperation && !stopped) anonymous(messages.signOut);
-      } catch { if (operation === authOperation && !stopped) anonymous(messages.signOut); }
+        if (error && operation === authOperation && !stopped) anonymous(messages.signOut, true);
+      } catch { if (operation === authOperation && !stopped) anonymous(messages.signOut, true); }
     },
   };
 }
