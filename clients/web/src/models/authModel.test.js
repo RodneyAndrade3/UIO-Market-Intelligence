@@ -18,6 +18,34 @@ function fixture(initial = null) {
 afterEach(() => vi.useRealTimers());
 
 describe('session boundary', () => {
+  it('waits for OAuth completion and still requires MS-01 approval', async () => {
+    const f = fixture(session()); let finish;
+    const initialization = new Promise(resolve => { finish = resolve; });
+    const model = createAuthModel(f.auth, f.request, globalThis, { initialization });
+    const pending = model.start();
+    expect(model.getSnapshot().status).toBe('loading');
+    expect(f.request).not.toHaveBeenCalled();
+    finish(true); await pending;
+    expect(model.getSnapshot().status).toBe('authenticated');
+    expect(f.request).toHaveBeenCalledTimes(1); model.stop();
+  });
+  it('rejects unsuccessful OAuth and accounts that MS-01 does not approve', async () => {
+    const f = fixture(session());
+    const failed = createAuthModel(f.auth, f.request, globalThis, { initialization: Promise.resolve(false) });
+    await failed.start();
+    expect(failed.getSnapshot().message).toBe(messages.oauth);
+    expect(f.request).not.toHaveBeenCalled(); failed.stop();
+    f.request.mockResolvedValue(response(401));
+    const denied = createAuthModel(f.auth, f.request, globalThis, { initialization: Promise.resolve(true) });
+    await denied.start(); expect(denied.getSnapshot().account).toBeNull();
+    expect(denied.getSnapshot().message).toBe(messages.rejected); denied.stop();
+  });
+  it('does not replace a callback error with an initial provider event', async () => {
+    vi.useFakeTimers(); const f = fixture();
+    const model = createAuthModel(f.auth, f.request, globalThis, { initialization: Promise.resolve(false) });
+    await model.start(); f.event('INITIAL_SESSION', null); await vi.advanceTimersByTimeAsync(0);
+    expect(model.getSnapshot().message).toBe(messages.oauth); model.stop();
+  });
   it('requires MS-01 acceptance before showing the protected view', async () => {
     const f = fixture();
     await f.model.start();
@@ -65,6 +93,32 @@ describe('session boundary', () => {
     expect(f.model.getSnapshot().account).toBeNull();
     f.model.stop();
   });
+  it('does not restore access when password authentication completes after SIGNED_OUT', async () => {
+    const f = fixture(); await f.model.start(); let finish;
+    f.auth.signInWithPassword.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const pending = f.model.signIn('invited@example.test', 'test-only-password');
+    f.event('SIGNED_OUT', null);
+    finish({ data: { session: session() }, error: null }); await pending;
+    expect(f.model.getSnapshot().status).toBe('anonymous');
+    expect(f.model.getSnapshot().account).toBeNull();
+    expect(f.request).not.toHaveBeenCalled();
+    // An explicit fresh attempt is allowed after the obsolete operation is discarded.
+    f.auth.signInWithPassword.mockResolvedValue({ data: { session: session() }, error: null });
+    await f.model.signIn('invited@example.test', 'test-only-password');
+    expect(f.model.getSnapshot().status).toBe('authenticated'); f.model.stop();
+  });
+  it('discards a queued refresh and a pending backend response after SIGNED_OUT', async () => {
+    vi.useFakeTimers(); const f = fixture(session()); await f.model.start();
+    f.event('TOKEN_REFRESHED', session()); f.event('SIGNED_OUT', null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.request).toHaveBeenCalledTimes(1);
+    expect(f.model.getSnapshot().status).toBe('anonymous'); f.model.stop();
+    const g = fixture(session()); let finish;
+    g.request.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const pending = g.model.start(); await Promise.resolve();
+    g.event('SIGNED_OUT', null); finish(response()); await pending;
+    expect(g.model.getSnapshot().status).toBe('anonymous'); g.model.stop();
+  });
   it('clears protected state immediately and ignores an in-flight response after sign-out', async () => {
     const f = fixture(); await f.model.start();
     let finish;
@@ -98,7 +152,9 @@ describe('session boundary', () => {
     await f.model.signOut();
     await f.model.signIn('new@example.test', 'test-only-password');
     expect(f.request).toHaveBeenCalledTimes(1);
+    f.event('SIGNED_IN', session());
     oldResult({ data: { session: session() }, error: null }); await old;
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.request).toHaveBeenCalledTimes(1);
     expect(f.model.getSnapshot().status).toBe('authenticated');
     f.model.stop();

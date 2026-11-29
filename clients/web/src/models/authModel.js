@@ -2,11 +2,13 @@ export const messages = Object.freeze({
   invalid: 'No se pudo iniciar sesión. Revisa tus credenciales y tu invitación.',
   expired: 'Tu sesión expiró. Inicia sesión de nuevo.',
   unavailable: 'No se pudo comprobar el acceso. Intenta de nuevo.',
+  oauth: 'No se pudo completar el acceso con el proveedor. Intenta de nuevo.',
+  rejected: 'No se pudo autorizar el acceso. Revisa tu invitación o inicia sesión de nuevo.',
   signOut: 'Sesión local cerrada. No se pudo confirmar el cierre remoto; vuelve a intentarlo.',
 });
 
 // Tokens stay inside the model and travel only in an Authorization header to MS-01.
-export function createAuthModel(auth, request = fetch, timers = globalThis) {
+export function createAuthModel(auth, request = fetch, timers = globalThis, options = {}) {
   let state = { status: 'loading', account: null, message: '' };
   let generation = 0;
   let authOperation = 0;
@@ -15,6 +17,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis) {
   let unsubscribe;
   let stopped = false;
   let signedOut = false;
+  let authReady = !options.initialization;
   const listeners = new Set();
   const publish = (next) => { state = next; listeners.forEach(listener => listener()); };
   const clearTimer = () => timers.clearTimeout(expiryTimer);
@@ -35,7 +38,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis) {
         headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
       });
       if (stopped || current !== generation) return;
-      if (response.status === 401 || response.status === 403) return anonymous(messages.expired);
+      if (response.status === 401 || response.status === 403) return anonymous(messages.rejected);
       if (!response.ok) return anonymous(messages.unavailable);
       const account = await response.json();
       if (stopped || current !== generation) return;
@@ -55,8 +58,16 @@ export function createAuthModel(auth, request = fetch, timers = globalThis) {
       // Defer work outside Supabase's synchronous callback to avoid auth-lock deadlocks.
       const { data } = auth.onAuthStateChange((event, session) => {
         if (stopped || life !== lifecycle) return;
-        if (event === 'SIGNED_OUT') { ++generation; anonymous(signedOut ? '' : messages.expired); }
-        else {
+        if (event === 'SIGNED_OUT') {
+          const message = signedOut ? '' : messages.expired;
+          signedOut = true;
+          ++authOperation; ++generation;
+          anonymous(message);
+        }
+        // Initial/OAuth and password sessions are consumed by their explicit
+        // operations below. A late SIGNED_IN from an obsolete operation must
+        // not impersonate the current attempt through this notification path.
+        else if (event === 'TOKEN_REFRESHED' && authReady) {
           const operation = authOperation;
           timers.setTimeout(() => {
             if (life === lifecycle && operation === authOperation) void checkSession(session);
@@ -66,6 +77,12 @@ export function createAuthModel(auth, request = fetch, timers = globalThis) {
       unsubscribe = () => data.subscription.unsubscribe();
       const initial = generation;
       try {
+        if (options.initialization) {
+          const initialized = await options.initialization;
+          if (stopped || life !== lifecycle || initial !== generation) return;
+          if (!initialized) return anonymous(messages.oauth);
+          authReady = true;
+        }
         const { data: sessionData, error } = await auth.getSession();
         if (stopped || life !== lifecycle || initial !== generation) return;
         if (error) anonymous(messages.expired);
@@ -77,6 +94,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis) {
       const operation = ++authOperation;
       const attempt = ++generation;
       signedOut = false;
+      authReady = true;
       clearTimer();
       publish({ status: 'loading', account: null, message: '' });
       try {
