@@ -5,15 +5,22 @@ import { createConfiguredClient } from './models/supabaseClient.js';
 import { createAuthModel } from './models/authModel.js';
 import { createInvitationModel, readInvitation } from './models/invitationModel.js';
 import { InvitationView } from './views/InvitationView.jsx';
+import { createOAuthModel, initializeOAuth, readOAuthCallback } from './models/oauthModel.js';
 import './styles.css';
 
-let invitation = readInvitation();
+let callback = readOAuthCallback();
+let invitation = callback ? null : readInvitation();
 let client;
 try { client = createConfiguredClient(); } catch { client = null; }
-const model = client ? createAuthModel(client.auth) : null;
+const initialization = client ? initializeOAuth(client.auth, callback) : null;
+callback = null;
+const model = client ? createAuthModel(client.auth, fetch, globalThis, { initialization }) : null;
+const oauth = client ? createOAuthModel(client.auth, {
+  url: import.meta.env.VITE_SUPABASE_URL, key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+}) : null;
 const invitationModel = client && invitation ? createInvitationModel(client.auth, invitation) : null;
 invitation = null;
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>{invitationModel ? <InvitationView model={invitationModel} />
-    : model ? <AccessView model={model} /> : <ConfigurationView />}</React.StrictMode>,
+    : model ? <AccessView model={model} oauth={oauth} /> : <ConfigurationView />}</React.StrictMode>,
 );

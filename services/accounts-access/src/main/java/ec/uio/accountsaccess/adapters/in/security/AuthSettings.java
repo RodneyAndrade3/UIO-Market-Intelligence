@@ -4,10 +4,15 @@ import java.net.URI;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("uio.auth")
-public record AuthSettings(String issuer, String jwksUri, String audience, String algorithm) {
+public record AuthSettings(String issuer, String jwksUri, String audience, String algorithm,
+                           String userUri, String publishableKey) {
     public AuthSettings {
         requireSecureUri(issuer);
         requireSecureUri(jwksUri);
+        requireSecureUri(userUri);
+        if (publishableKey == null || !publishableKey.startsWith("sb_publishable_")) {
+            throw new IllegalArgumentException("Auth requires a public publishable key");
+        }
         if (audience == null || audience.isBlank()) throw new IllegalArgumentException("Auth audience is required");
         if (!"ES256".equals(algorithm) && !"RS256".equals(algorithm)) {
             throw new IllegalArgumentException("Auth algorithm must be ES256 or RS256");

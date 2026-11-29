@@ -26,4 +26,6 @@ button { background: #153f38; color: white; border: 0; cursor: pointer; margin-t
 button:disabled { opacity: .65; cursor: wait; }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #b58a46; outline-offset: 3px; }
 .help { font-size: 14px; color: #4e6259; line-height: 1.6; }
+.oauth-access { display: grid; max-width: 400px; gap: 10px; margin-top: 28px; }
+.provider-button { background: white; color: #153f38; border: 1px solid #889e92; margin: 0; }
 @media (max-width: 640px) { main { padding: 24px; } .steps { grid-template-columns: 1fr; gap: 20px; } .intro { padding: 48px 0 32px; } .location { display: none; } }

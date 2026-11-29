@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { createOAuthStorage } from './oauthStorage.js';
 
 export function createConfiguredClient(env = import.meta.env) {
   const url = env.VITE_SUPABASE_URL;
@@ -9,7 +10,15 @@ export function createConfiguredClient(env = import.meta.env) {
       || parsed.username || parsed.password || !key.startsWith('sb_publishable_')) {
     throw new Error('Invalid public authentication configuration');
   }
+  let redirectStorage;
+  try { redirectStorage = globalThis.sessionStorage; } catch { redirectStorage = null; }
+  const { storageKey, storage } = createOAuthStorage(`uio-${parsed.hostname.replace(/[^a-z0-9-]/gi, '-')}`, redirectStorage);
   return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: {
+      // Supabase uses the supplied adapter only with persistSession=true.
+      // The adapter keeps sessions in memory and persists only PKCE verifiers.
+      persistSession: true, storage, storageKey, flowType: 'pkce',
+      autoRefreshToken: true, detectSessionInUrl: false,
+    },
   });
 }

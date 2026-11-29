@@ -13,7 +13,11 @@ the sole public application facade; no public API is added to MS-02.
 ## Configuration and account approval
 
 Supply `DB_URL`, `DB_USER`, `DB_PASSWORD`, `SUPABASE_ISSUER` and
-`SUPABASE_JWKS_URI` outside Git. Set `SUPABASE_AUDIENCE` (default `authenticated`)
+`SUPABASE_JWKS_URI` outside Git. Supply `SUPABASE_PUBLISHABLE_KEY` using the same
+public `sb_publishable_...` project key as the client, never a service-role/secret
+key. MS-01 checks authenticated identity membership at `<issuer>/user` (optional
+`SUPABASE_USER_URI` override must use HTTPS, or loopback HTTP for local tests).
+Set `SUPABASE_AUDIENCE` (default `authenticated`)
 and `SUPABASE_JWT_ALGORITHM` (default `ES256`, alternatively `RS256`) to match the
 existing project's asymmetric signing configuration. The usual issuer is
 `https://<project-ref>.supabase.co/auth/v1`, with JWKS at
@@ -27,7 +31,7 @@ administrative connection and parameterized SQL to provision an approved account
 
 1. Confirm access to the existing Supabase project. Disable public signup there,
    invite the approved pilot account and confirm its email/activation in Supabase.
-   This implementation neither creates projects nor sends invitations.
+   The application neither creates projects nor sends invitations.
 2. Generate an internal account UUID. Insert `accounts.account(id)` and bind
    `accounts.external_identity(issuer, subject, account_id)` to the exact provider
    issuer and user UUID; never bind by email or user-editable metadata.
@@ -37,6 +41,24 @@ administrative connection and parameterized SQL to provision an approved account
 4. Set `active = FALSE` to revoke application access immediately on the next
    request. Role/status changes are read on each request. Provider-side disable
    alone does not invalidate already issued offline-verified access tokens.
+
+V3 adds `accounts.approved_provider_identity(issuer, subject, provider, identity_id)`.
+Existing accounts fail closed until this additional approval is provisioned. Using
+the trusted Supabase administrative user/identity view, verify each exact
+`auth.identities.id` UUID and provider (`email`, `google` or `azure`) for the
+approved Supabase subject, then insert those pairs with parameterized SQL. Do not
+approve from an email match or copy a browser-supplied identity list. The application
+never inserts these approvals or links identities automatically.
+
+After JWT and local account validation, MS-01 obtains the current identity set
+from Supabase's authenticated `/user` endpoint using the verified bearer and
+public project key. Its user UUID must equal the JWT subject, and its nonempty
+identity set must exactly equal the approved local set. A new provider linked by
+Supabase therefore inherits no application access, even for the same email; it
+requires explicit review. Removed/replaced identities also require reconciliation.
+Provider failures/malformed responses deny access without logging their bodies.
+The bounded three-second remote identity check adds a provider dependency to each
+authenticated request; there is no cached allow decision or offline fallback.
 
 Configure the provider's access-token lifetime to at most 900 seconds. MS-01
 requires signature, exact issuer, configured audience, UUID subject, `iat`, `exp`,
@@ -59,7 +81,7 @@ RSA/EC keys in test memory and serve public JWKS on random loopback ports. They
 use the production signature verifier/filter chain; no test signer, token issuer
 or validation bypass is packaged in the application.
 
-To validate V1→V2 migration, constraints, JDBC identity lookup, disabling, replay
+To validate V1→V3 migration, constraints, JDBC identity/approval lookup, disabling, replay
 and retained synthetic data against a fresh PostgreSQL database, run from the repo:
 
 ```sh
@@ -76,7 +98,7 @@ integration task fails if these variables are absent; it is not silently skipped
 `docker build -t uio/accounts-access:local .` uses only this independent service
 context. PostgreSQL integration tests run separately from the image build.
 
-## Provider acceptance and SAML boundary
+## Provider acceptance and institutional boundary
 
 Automated isolated tests do not demonstrate a real Supabase login. Confirm the
 project and invitation, complete the web client's provider-verified invitation
@@ -87,9 +109,13 @@ validation is recorded in the [SCRUM-21 PR](https://github.com/RodneyAndrade3/UI
 invitation/password enrollment, protected sign-in, rejected credentials and
 provider-audited logout. Expiry and authorization negatives use isolated keys;
 direct real refresh-token replay and wall-clock expiry were not exercised.
-SAML/Active Directory
-configuration, institutional authorization and any plan/cost decision are separate
-pending acceptance; no subscription or AWS change is part of this increment.
+Google/Microsoft registration and exact redirect/Entra configuration are described
+in [provider setup](../../infra/auth/README.md). Their real end-to-end flows need
+separate acceptance; password login and isolated tests do not prove social login.
+Institutional Active Directory configuration, authorized tenant access and instructor
+acceptance of OIDC remain pending. Personal Microsoft accounts cannot satisfy that
+requirement. SAML is outside this implementation and does not block basic login;
+no subscription or AWS change is part of this increment.
 
 Implementation reference: [Spring Security JWT resource server](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
 and [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).

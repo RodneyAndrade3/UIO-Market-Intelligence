@@ -1,6 +1,7 @@
 package ec.uio.accountsaccess;
 
 import ec.uio.accountsaccess.adapters.out.JdbcAccountRepository;
+import ec.uio.accountsaccess.adapters.out.JdbcIdentityApprovalRepository;
 import ec.uio.accountsaccess.domain.*;
 import java.util.*;
 import org.flywaydb.core.Flyway;
@@ -32,7 +33,7 @@ class AccountMigrationTest {
         jdbc.execute("CREATE TABLE accounts.migration_sentinel (value TEXT PRIMARY KEY)");
         jdbc.update("INSERT INTO accounts.migration_sentinel VALUES ('synthetic-v1-data')");
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
         flyway.validate();
         UUID accountId = UUID.randomUUID();
         UUID subject = UUID.randomUUID();
@@ -40,6 +41,19 @@ class AccountMigrationTest {
         jdbc.update("INSERT INTO accounts.account(id) VALUES (?)", accountId);
         jdbc.update("INSERT INTO accounts.external_identity(issuer,subject,account_id) VALUES (?,?,?)", identity.issuer(), subject, accountId);
         var repository = new JdbcAccountRepository(jdbc);
+        var approvals = new JdbcIdentityApprovalRepository(jdbc);
+        assertThat(approvals.approved(identity)).isEmpty();
+        UUID providerIdentity = UUID.randomUUID();
+        jdbc.update("INSERT INTO accounts.approved_provider_identity VALUES (?,?,?,?)",
+                identity.issuer(), subject, "email", providerIdentity);
+        assertThat(approvals.approved(identity)).containsExactly(new ProviderIdentity("email", providerIdentity));
+        assertThat(approvals.approved(new ExternalIdentity(identity.issuer(), UUID.randomUUID()))).isEmpty();
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO accounts.approved_provider_identity VALUES (?,?,?,?)",
+                identity.issuer(), UUID.randomUUID(), "google", UUID.randomUUID()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO accounts.approved_provider_identity VALUES (?,?,?,?)",
+                identity.issuer(), subject, "unapproved-provider", UUID.randomUUID()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         var initial = repository.findByIdentity(identity).orElseThrow();
         assertThat(initial.canSignIn()).isFalse();
         assertThat(initial.active()).isFalse();
@@ -67,12 +81,19 @@ class AccountMigrationTest {
         assertThat(repository.findByIdentity(identity).orElseThrow().canSignIn()).isFalse();
         assertThat(jdbc.queryForList("SELECT column_name FROM information_schema.columns WHERE table_schema = 'accounts'", String.class))
                 .noneMatch(column -> column.contains("password"));
-        verifyRunningApplication(jdbc, accountId, identity);
+        verifyRunningApplication(jdbc, accountId, identity, providerIdentity);
     }
 
-    private void verifyRunningApplication(JdbcTemplate jdbc, UUID accountId, ExternalIdentity identity) throws Exception {
+    private void verifyRunningApplication(JdbcTemplate jdbc, UUID accountId, ExternalIdentity identity, UUID providerIdentity) throws Exception {
         var key = new RSAKeyGenerator(2048).keyID("postgres-runtime-test-only").generate();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/user", exchange -> {
+            byte[] bytes = ("{\"id\":\"" + identity.subject() + "\",\"identities\":[{\"provider\":\"email\",\"id\":\""
+                    + providerIdentity + "\"}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var out = exchange.getResponseBody()) { out.write(bytes); }
+        });
         server.createContext("/jwks", exchange -> {
             byte[] bytes = new JWKSet(key.toPublicJWK()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -80,12 +101,14 @@ class AccountMigrationTest {
             try (var out = exchange.getResponseBody()) { out.write(bytes); }
         });
         server.start();
-        Map<String, Object> isolated = Map.of(
+        Map<String, Object> isolated = new HashMap<>(Map.of(
                 "spring.datasource.url", required("TEST_DB_URL"), "spring.datasource.username", required("TEST_DB_USER"),
                 "spring.datasource.password", required("TEST_DB_PASSWORD"), "uio.auth.issuer", identity.issuer(),
                 "uio.auth.jwks-uri", "http://127.0.0.1:" + server.getAddress().getPort() + "/jwks",
                 "uio.auth.algorithm", "RS256", "uio.auth.audience", "authenticated", "server.port", "0",
-                "spring.main.banner-mode", "off");
+                "spring.main.banner-mode", "off"));
+        isolated.put("uio.auth.user-uri", "http://127.0.0.1:" + server.getAddress().getPort() + "/user");
+        isolated.put("uio.auth.publishable-key", "sb_publishable_test_only");
         try (var app = new SpringApplicationBuilder(AccountsAccessApplication.class).initializers(application ->
                 application.getEnvironment().getPropertySources().addFirst(
                         new org.springframework.core.env.MapPropertySource("isolated-runtime-test", isolated))).run()) {

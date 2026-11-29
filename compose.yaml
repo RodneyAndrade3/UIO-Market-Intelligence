@@ -44,6 +44,7 @@ services:
       SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:-}
       SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
       SUPABASE_JWT_ALGORITHM: ${SUPABASE_JWT_ALGORITHM:-ES256}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
     ports: ["127.0.0.1:8080:8080"]
     networks: [accounts-data, integration]
     depends_on:

@@ -5,6 +5,8 @@ owns credential verification and token renewal. MS-01 must accept the bearer
 session before the protected view appears; there is no study-creation control.
 Loading, invalid credentials, expired/rejected sessions, unavailable backend and
 remote sign-out failure have explicit states. There is no public signup.
+Enabled Google and Microsoft providers add their respective “Continuar con”
+buttons; unavailable providers do not block the invited-account form.
 
 Use Node >=22.12.0: `npm ci`, `npm test`, `npm run build`, optionally `npm run dev`.
 Vite proxies `/api/` to loopback MS-01 on port 8080. The production Nginx build
@@ -26,7 +28,21 @@ refresh token (`scope: local`). If the network fails, the UI reports that remote
 revocation is unconfirmed and allows retry. Supabase access JWTs remain valid until
 expiry, bounded by MS-01's 15-minute lifetime check; sign-out does not claim immediate
 global JWT revocation. The application never writes session tokens to URLs, logs
-or browser storage.
+or browser storage. The custom SDK storage adapter persists only PKCE verifiers
+and their flow index in this tab's `sessionStorage`, with a ten-minute deadline.
+It does not persist access/refresh tokens. A unique SDK storage key per document
+also prevents session broadcasts between documents. The authorization code is
+exchanged once outside React effects, then discarded; callback parameters are
+removed before rendering/provider requests. PKCE redirects use the SDK's stable
+default with exact URLs, without its experimental flow-id redirect option.
+
+Google/Microsoft OAuth uses `signInWithOAuth` and authorization code + PKCE, then
+`exchangeCodeForSession` on `/access/callback`. Supabase validates the provider
+response; MS-01 independently validates the resulting Supabase JWT and approved
+account/identity set before showing protected content. Callback errors and
+cancellation produce a neutral retry message. `SIGNED_OUT` invalidates pending
+password operations, queued provider events and account checks; only an explicit
+fresh sign-in can resume access. See [provider registration and redirect setup](../../infra/auth/README.md).
 
 Configure/approve an actual invited account as described in
 [MS-01](../../services/accounts-access/README.md). The invitation view consumes
@@ -44,11 +60,13 @@ confirmation/input clearing are presentation behavior; this client adds no passw
 database, public signup or recovery implementation. The default Supabase mailer
 restricts recipients to organization team members and has a low sending limit;
 SMTP for other recipients requires a separate approved provider configuration.
-Institutional SAML remains separate from invited-account acceptance.
+Institutional Active Directory acceptance remains pending; a personal Microsoft
+login provides no evidence of institutional federation. SAML is outside this increment.
 
 Tests mock provider/API transport only inside test files. They verify protected
 state, credentials errors, expiry, renewal, logout races, failed remote logout,
-safe public configuration, invitation validation/enrollment and rendered form
+safe public configuration, PKCE storage/SDK interoperability, OAuth callbacks,
+provider buttons, invitation validation/enrollment and rendered form
 behavior; they do not prove a real provider login or refresh-token revocation.
 
 Provider reference: [Supabase JavaScript sign-out](https://supabase.com/docs/reference/javascript/auth-signout).

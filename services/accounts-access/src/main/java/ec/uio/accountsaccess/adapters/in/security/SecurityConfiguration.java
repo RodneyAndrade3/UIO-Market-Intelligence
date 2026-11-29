@@ -2,6 +2,9 @@ package ec.uio.accountsaccess.adapters.in.security;
 
 import ec.uio.accountsaccess.application.AccountRepository;
 import ec.uio.accountsaccess.application.ResolveAccount;
+import ec.uio.accountsaccess.application.CheckIdentityApproval;
+import ec.uio.accountsaccess.application.IdentityApprovalRepository;
+import ec.uio.accountsaccess.adapters.out.SupabaseIdentityDirectory;
 import ec.uio.accountsaccess.domain.ExternalIdentity;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +27,11 @@ import org.springframework.web.client.RestTemplate;
 public class SecurityConfiguration {
     @Bean
     ResolveAccount resolveAccount(AccountRepository repository) { return new ResolveAccount(repository); }
+
+    @Bean
+    CheckIdentityApproval checkIdentityApproval(IdentityApprovalRepository repository, AuthSettings settings) {
+        return new CheckIdentityApproval(repository, new SupabaseIdentityDirectory(settings));
+    }
 
     @Bean
     public JwtDecoder jwtDecoder(AuthSettings settings) {
@@ -62,7 +70,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ResolveAccount accounts) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ResolveAccount accounts, CheckIdentityApproval approvals) throws Exception {
         http.csrf(csrf -> csrf.disable()) // Bearer headers only; no cookie/session authentication.
                 .logout(logout -> logout.disable())
                 .formLogin(form -> form.disable())
@@ -77,7 +85,9 @@ public class SecurityConfiguration {
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                     try {
                         var identity = new ExternalIdentity(token.getIssuer().toString(), UUID.fromString(token.getSubject()));
-                        return new AccountAuthentication(accounts.resolve(identity));
+                        var account = accounts.resolve(identity);
+                        approvals.check(identity, token.getTokenValue());
+                        return new AccountAuthentication(account);
                     } catch (ResolveAccount.AccountUnavailable error) {
                         throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token", "Invalid session", null));
                     }

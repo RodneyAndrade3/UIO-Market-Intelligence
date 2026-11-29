@@ -83,7 +83,9 @@ gRPC business handlers and the notification workflow remain subsequent work.
 
 SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
 route and tested [study authorization contracts](contracts/authorization/v1/README.md).
-The React client now has sign-in, sign-out and an initial protected study view.
+The React client has invited-account sign-in, configurable Google/Microsoft OAuth
+with PKCE, sign-out and an initial protected study view. Provider identity changes
+require explicit MS-01 approval, including identities automatically linked by Supabase.
 See [MS-01 configuration and provider acceptance](services/accounts-access/README.md)
 and [client configuration](clients/web/README.md). Study creation remains SCRUM-22.
 `scripts/setup_local.py` leaves provider access empty; configure an existing approved

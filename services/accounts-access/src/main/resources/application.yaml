@@ -24,6 +24,8 @@ uio:
     jwks-uri: ${SUPABASE_JWKS_URI}
     audience: ${SUPABASE_AUDIENCE:authenticated}
     algorithm: ${SUPABASE_JWT_ALGORITHM:ES256}
+    user-uri: ${SUPABASE_USER_URI:${SUPABASE_ISSUER}/user}
+    publishable-key: ${SUPABASE_PUBLISHABLE_KEY}
 
 management:
   endpoints:

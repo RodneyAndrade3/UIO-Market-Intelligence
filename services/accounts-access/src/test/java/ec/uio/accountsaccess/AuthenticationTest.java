@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpServer;
 import ec.uio.accountsaccess.adapters.in.CurrentAccountController;
 import ec.uio.accountsaccess.adapters.in.security.*;
 import ec.uio.accountsaccess.application.AccountRepository;
+import ec.uio.accountsaccess.application.IdentityApprovalRepository;
 import ec.uio.accountsaccess.domain.*;
 import java.net.InetSocketAddress;
 import java.time.Instant;
@@ -37,6 +38,13 @@ class AuthenticationTest {
     static final UUID ACCOUNT = UUID.randomUUID();
     static final String ISSUER = "https://provider.example.test/auth/v1";
     static final Map<ExternalIdentity, Account> ACCOUNTS = new HashMap<>();
+    static final ProviderIdentity EMAIL = new ProviderIdentity("email", UUID.randomUUID());
+    static final ProviderIdentity GOOGLE = new ProviderIdentity("google", UUID.randomUUID());
+    static final ProviderIdentity MICROSOFT = new ProviderIdentity("azure", UUID.randomUUID());
+    static Set<ProviderIdentity> approved;
+    static String providerBody;
+    static int providerStatus;
+    static int directoryRequests;
     static RSAKey key;
     static ECKey ecKey;
     static HttpServer jwks;
@@ -47,12 +55,22 @@ class AuthenticationTest {
     @Configuration @EnableWebMvc @EnableWebSecurity
     static class WebConfig {
         @Bean AccountRepository accountRepository() { return identity -> Optional.ofNullable(ACCOUNTS.get(identity)); }
+        @Bean IdentityApprovalRepository identityApprovalRepository() { return identity -> approved; }
     }
 
     @BeforeAll static void setup() throws Exception {
         key = new RSAKeyGenerator(2048).keyID("isolated-test-key").generate();
         ecKey = new ECKeyGenerator(Curve.P_256).keyID("isolated-ec-test-key").generate();
         jwks = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        jwks.createContext("/user", exchange -> {
+            directoryRequests++;
+            assertThat(exchange.getRequestHeaders().getFirst("apikey")).isEqualTo("sb_publishable_test_only");
+            assertThat(exchange.getRequestHeaders().getFirst("Authorization")).startsWith("Bearer ey");
+            byte[] body = providerBody.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(providerStatus, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+        });
         jwks.createContext("/jwks", exchange -> {
             byte[] body = new JWKSet(key.toPublicJWK()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -72,7 +90,9 @@ class AuthenticationTest {
         context.setServletContext(new MockServletContext());
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test-auth", Map.of(
                 "uio.auth.issuer", ISSUER, "uio.auth.jwks-uri", jwksUri,
-                "uio.auth.audience", "authenticated", "uio.auth.algorithm", "RS256")));
+                "uio.auth.audience", "authenticated", "uio.auth.algorithm", "RS256",
+                "uio.auth.user-uri", jwksUri.replace("/jwks", "/user"),
+                "uio.auth.publishable-key", "sb_publishable_test_only")));
         context.register(WebConfig.class, SecurityConfiguration.class, CurrentAccountController.class);
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
@@ -80,6 +100,9 @@ class AuthenticationTest {
     @AfterAll static void close() { if (context != null) context.close(); if (jwks != null) jwks.stop(0); }
     @BeforeEach void provision() {
         ACCOUNTS.clear();
+        approved = Set.of(EMAIL);
+        providerStatus = 200; directoryRequests = 0;
+        providerBody = userBody(SUBJECT, EMAIL);
         var identity = new ExternalIdentity(ISSUER, SUBJECT);
         ACCOUNTS.put(identity, new Account(ACCOUNT, identity, true, true, Set.of(Account.Role.STUDY_OWNER)));
     }
@@ -95,6 +118,55 @@ class AuthenticationTest {
         return token.serialize();
     }
     static String valid() throws Exception { return signed(claims().build(), key, JWSAlgorithm.RS256); }
+
+    static String userBody(UUID subject, ProviderIdentity... identities) {
+        String values = Arrays.stream(identities).map(i -> "{\"provider\":\"" + i.provider()
+                + "\",\"id\":\"" + i.id() + "\",\"identity_data\":{\"email\":\"same@example.test\"}}")
+                .collect(java.util.stream.Collectors.joining(","));
+        return "{\"id\":\"" + subject + "\",\"email\":\"same@example.test\",\"identities\":[" + values + "]}";
+    }
+    @Test void rejectsEmailAutoLinkedIdentityUntilExplicitApproval() throws Exception {
+        String token = valid();
+        providerBody = userBody(SUBJECT, EMAIL, GOOGLE);
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        approved = Set.of(EMAIL, GOOGLE);
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        // Another identity with the same email and provider does not inherit approval.
+        providerBody = userBody(SUBJECT, EMAIL, new ProviderIdentity("google", UUID.randomUUID()));
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+    }
+    @Test void microsoftRequiresItsOwnIdentityApprovalAndCurrentAccountStatus() throws Exception {
+        providerBody = userBody(SUBJECT, MICROSOFT);
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
+        approved = Set.of(MICROSOFT);
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isOk());
+        var identity = new ExternalIdentity(ISSUER, SUBJECT);
+        ACCOUNTS.put(identity, new Account(ACCOUNT, identity, false, true, Set.of(Account.Role.STUDY_OWNER)));
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
+    }
+    @Test void identityServiceFailureMismatchOrMalformedResponseFailsClosed() throws Exception {
+        String token = valid();
+        for (String body : List.of(userBody(UUID.randomUUID(), EMAIL), userBody(SUBJECT), "{}", "not-json",
+                userBody(SUBJECT, EMAIL, EMAIL))) {
+            providerBody = body;
+            mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        }
+        providerBody = userBody(SUBJECT, EMAIL);
+        for (int code : List.of(302, 401, 403, 503)) {
+            providerStatus = code;
+            mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+        }
+    }
+    @Test void unapprovedAccountAndInvalidSignatureNeverReachIdentityDirectory() throws Exception {
+        approved = Set.of();
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
+        assertThat(directoryRequests).isZero();
+        approved = Set.of(EMAIL);
+        var other = new RSAKeyGenerator(2048).keyID(key.getKeyID()).generate();
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + signed(claims().build(), other, JWSAlgorithm.RS256)))
+                .andExpect(status().isUnauthorized());
+        assertThat(directoryRequests).isZero();
+    }
 
     @Test void resolvesOnlyVerifiedIdentityAndDatabaseRoles() throws Exception {
         var token = claims().claim("user_metadata", Map.of("role", "ADMIN", "account_id", UUID.randomUUID().toString()));
@@ -168,19 +240,23 @@ class AuthenticationTest {
         mvc.perform(get("/api/v1/account").header("X-Owner-Id", ACCOUNT.toString())).andExpect(status().isUnauthorized());
     }
     @Test void cannotConfigureSymmetricAlgorithmsOrRemoteHttp() {
-        assertThatThrownBy(() -> new AuthSettings(ISSUER, jwksUri, "authenticated", "HS256")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new AuthSettings(ISSUER, "http://remote.example.test/jwks", "authenticated", "RS256"))
+        assertThatThrownBy(() -> new AuthSettings(ISSUER, jwksUri, "authenticated", "HS256", jwksUri.replace("/jwks", "/user"), "sb_publishable_test_only")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AuthSettings(ISSUER, "http://remote.example.test/jwks", "authenticated", "RS256", jwksUri.replace("/jwks", "/user"), "sb_publishable_test_only"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new AuthSettings(null, jwksUri, "authenticated", "RS256")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AuthSettings(null, jwksUri, "authenticated", "RS256", jwksUri.replace("/jwks", "/user"), "sb_publishable_test_only")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AuthSettings(ISSUER, jwksUri, "authenticated", "RS256",
+                "http://remote.example.test/user", "sb_publishable_test_only")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AuthSettings(ISSUER, jwksUri, "authenticated", "RS256",
+                jwksUri.replace("/jwks", "/user"), "sb_secret_test_only")).isInstanceOf(IllegalArgumentException.class);
     }
     @Test void jwksOutageFailsClosed() {
         var decoder = new SecurityConfiguration().jwtDecoder(new AuthSettings(ISSUER,
-                jwksUri.replace("/jwks", "/unavailable"), "authenticated", "RS256"));
+                jwksUri.replace("/jwks", "/unavailable"), "authenticated", "RS256", jwksUri.replace("/jwks", "/user"), "sb_publishable_test_only"));
         assertThatThrownBy(() -> decoder.decode(valid())).isInstanceOf(org.springframework.security.oauth2.jwt.JwtException.class);
     }
     @Test void supportsExplicitEs256AndRefreshesRotatedJwks() throws Exception {
         var decoder = new SecurityConfiguration().jwtDecoder(new AuthSettings(ISSUER,
-                jwksUri.replace("/jwks", "/ecjwks"), "authenticated", "ES256"));
+                jwksUri.replace("/jwks", "/ecjwks"), "authenticated", "ES256", jwksUri.replace("/jwks", "/user"), "sb_publishable_test_only"));
         var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).type(JOSEObjectType.JWT).keyID(ecKey.getKeyID()).build(), claims().build());
         token.sign(new ECDSASigner(ecKey));
         assertThat(decoder.decode(token.serialize()).getSubject()).isEqualTo(SUBJECT.toString());

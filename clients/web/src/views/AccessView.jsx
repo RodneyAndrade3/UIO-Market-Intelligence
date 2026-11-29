@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useAuthViewModel } from '../viewmodels/useAuthViewModel.js';
+import { useOAuthViewModel } from '../viewmodels/useOAuthViewModel.js';
 
-export function AccessView({ model }) {
+export function AccessView({ model, oauth }) {
   const { status, account, message, signIn, signOut } = useAuthViewModel(model);
+  const providerState = useOAuthViewModel(oauth);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const loading = status === 'loading';
+  const loading = status === 'loading' || providerState.redirecting;
   async function submit(event) {
     event.preventDefault();
     const submittedPassword = password;
@@ -26,6 +28,7 @@ export function AccessView({ model }) {
         <button type="button" onClick={signOut}>Cerrar sesión</button>
       </> : <>
         <p className="description">Inicia sesión con tu cuenta invitada.</p>
+        {oauth && <OAuthAccess state={providerState} disabled={loading} />}
         <form onSubmit={submit}>
           <label htmlFor="email">Correo electrónico</label>
           <input id="email" type="email" autoComplete="username" required value={email}
@@ -41,6 +44,21 @@ export function AccessView({ model }) {
     </section>
     <footer>La evidencia orienta. Tú tomas la decisión.</footer>
   </main>;
+}
+
+function OAuthAccess({ state, disabled }) {
+  const { providers, redirecting, message, signIn } = state;
+  if (!providers.length) return null;
+  const names = { google: 'Google', azure: 'Microsoft' };
+  return <div className="oauth-access">
+    {providers.map(provider => <button className="provider-button" type="button" key={provider}
+      disabled={disabled || redirecting} onClick={() => signIn(provider)}>
+      Continuar con {names[provider]}
+    </button>)}
+    {redirecting && <p role="status">Redirigiendo al proveedor…</p>}
+    {message && <p role="alert" className="status">{message}</p>}
+    <p className="help">O utiliza tu correo y contraseña.</p>
+  </div>;
 }
 
 export function ConfigurationView() {
