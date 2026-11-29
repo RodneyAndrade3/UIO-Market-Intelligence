@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import PropTypes from 'prop-types';
 
 export function InvitationView({ model }) {
   const { status, message, email } = useSyncExternalStore(model.subscribe, model.getSnapshot);
@@ -43,3 +44,13 @@ export function InvitationView({ model }) {
     <footer>La evidencia orienta. Tú tomas la decisión.</footer>
   </main>;
 }
+
+InvitationView.propTypes = {
+  model: PropTypes.shape({
+    subscribe: PropTypes.func.isRequired,
+    getSnapshot: PropTypes.func.isRequired,
+    start: PropTypes.func.isRequired,
+    stop: PropTypes.func.isRequired,
+    savePassword: PropTypes.func.isRequired,
+  }).isRequired,
+};

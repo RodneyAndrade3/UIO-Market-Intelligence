@@ -1,10 +1,15 @@
 package ec.uio.accountsaccess;
 
-import ec.uio.accountsaccess.domain.*;
-import java.util.*;
+import ec.uio.accountsaccess.domain.Account;
+import ec.uio.accountsaccess.domain.ExternalIdentity;
+import ec.uio.accountsaccess.domain.StudyAccessPolicy;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StudyAccessPolicyTest {
     final StudyAccessPolicy policy = new StudyAccessPolicy();

@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import PropTypes from 'prop-types';
+import { lifecycleModelProps } from './modelPropTypes.js';
 import { useAuthViewModel } from '../viewmodels/useAuthViewModel.js';
 import { useOAuthViewModel } from '../viewmodels/useOAuthViewModel.js';
 
@@ -47,6 +49,11 @@ export function AccessView({ model, oauth }) {
   </main>;
 }
 
+AccessView.propTypes = {
+  model: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired, signOut: PropTypes.func.isRequired }).isRequired,
+  oauth: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired }),
+};
+
 function OAuthAccess({ state, disabled }) {
   const { providers, redirecting, message, signIn } = state;
   if (!providers.length) return null;
@@ -61,6 +68,16 @@ function OAuthAccess({ state, disabled }) {
     <p className="help">O utiliza tu correo y contraseña.</p>
   </div>;
 }
+
+OAuthAccess.propTypes = {
+  state: PropTypes.shape({
+    providers: PropTypes.arrayOf(PropTypes.oneOf(['google', 'azure'])).isRequired,
+    redirecting: PropTypes.bool.isRequired,
+    message: PropTypes.string.isRequired,
+    signIn: PropTypes.func.isRequired,
+  }).isRequired,
+  disabled: PropTypes.bool.isRequired,
+};
 
 export function ConfigurationView() {
   return <main><header><span className="brand">UIO<span>Market Intelligence</span></span></header>

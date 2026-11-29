@@ -8,7 +8,13 @@ remote sign-out failure have explicit states. There is no public signup.
 Enabled Google and Microsoft providers add their respective “Continuar con”
 buttons; unavailable providers do not block the invited-account form.
 
-Use Node >=22.12.0: `npm ci`, `npm test`, `npm run build`, optionally `npm run dev`.
+Use Node >=22.12.0: `npm ci`, `npm run lint`, `npm test`, `npm run build`, optionally `npm run dev`.
+From the repository root, `python scripts/ci_tests.py web clients/web` runs
+`npm run test:ci` once and records actual executed/failed/skipped counts.
+Vitest writes `vitest.xml` directly into the supplied `CI_JUNIT_DIR` and exits
+nonzero on failures. Without that variable, the direct hook uses
+`.local/ci/web/junit/` at the repository root. CI uploads this report and
+`test-status.json`; neither is application source or a simulated login result.
 Vite proxies `/api/` to loopback MS-01 on port 8080. The production Nginx build
 proxies the same path to `accounts-access:8080`. Compose waits for MS-01 readiness
 before starting Nginx, avoiding an unresolved upstream during initial startup.

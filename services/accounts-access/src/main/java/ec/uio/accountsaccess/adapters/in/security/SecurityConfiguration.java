@@ -1,11 +1,17 @@
 package ec.uio.accountsaccess.adapters.in.security;
 
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jose.util.DefaultResourceRetriever;
 import ec.uio.accountsaccess.application.AccountRepository;
 import ec.uio.accountsaccess.application.ResolveAccount;
 import ec.uio.accountsaccess.application.CheckIdentityApproval;
 import ec.uio.accountsaccess.application.IdentityApprovalRepository;
 import ec.uio.accountsaccess.adapters.out.SupabaseIdentityDirectory;
 import ec.uio.accountsaccess.domain.ExternalIdentity;
+import java.net.MalformedURLException;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -13,14 +19,19 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.core.*;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.web.client.RestTemplate;
 
 @Configuration
 @EnableConfigurationProperties(AuthSettings.class)
@@ -35,11 +46,7 @@ public class SecurityConfiguration {
 
     @Bean
     public JwtDecoder jwtDecoder(AuthSettings settings) {
-        var requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(3000);
-        requestFactory.setReadTimeout(3000);
-        var decoder = NimbusJwtDecoder.withJwkSetUri(settings.jwksUri())
-                .restOperations(new RestTemplate(requestFactory))
+        var decoder = NimbusJwtDecoder.withJwkSource(jwkSource(settings))
                 .jwsAlgorithms(algorithms -> {
                     algorithms.clear();
                     algorithms.add(SignatureAlgorithm.from(settings.algorithm()));
@@ -48,6 +55,16 @@ public class SecurityConfiguration {
                 new JwtIssuerValidator(settings.issuer()), new JwtTimestampValidator(Duration.ZERO),
                 jwt -> validateClaims(jwt, settings)));
         return decoder;
+    }
+
+    private JWKSource<SecurityContext> jwkSource(AuthSettings settings) {
+        try {
+            return JWKSourceBuilder.<SecurityContext>create(URI.create(settings.jwksUri()).toURL(),
+                    new DefaultResourceRetriever(3000, 3000, 1024 * 1024))
+                    .refreshAheadCache(false).rateLimited(false).retrying(false).outageTolerant(false).build();
+        } catch (MalformedURLException error) {
+            throw new IllegalArgumentException("Invalid JWKS URI", error);
+        }
     }
 
     private OAuth2TokenValidatorResult validateClaims(Jwt jwt, AuthSettings settings) {

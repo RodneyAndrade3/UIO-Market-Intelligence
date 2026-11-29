@@ -1,5 +1,6 @@
 package ec.uio.accountsaccess.domain;
 
+import java.io.Serial;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ public final class StudyAccessPolicy {
         public ResourceScope { Objects.requireNonNull(resourceId); Objects.requireNonNull(studyId); }
     }
     public static final class PrivateResourceNotFound extends RuntimeException {
+        @Serial private static final long serialVersionUID = 1L;
         public PrivateResourceNotFound() { super("Resource not found"); }
     }
 
