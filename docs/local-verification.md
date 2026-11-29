@@ -1,6 +1,6 @@
 # Local verification
 
-## SCRUM-22 — 2026-11-29
+## SCRUM-22
 
 Verified locally with Temurin 25.0.3, Gradle 9.2.1, Docker Desktop Linux containers
 and disposable PostgreSQL 17.7. The branch starts from integrated SCRUM-21 at
