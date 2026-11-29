@@ -76,13 +76,18 @@ integration task fails if these variables are absent; it is not silently skipped
 `docker build -t uio/accounts-access:local .` uses only this independent service
 context. PostgreSQL integration tests run separately from the image build.
 
-## External acceptance still required
+## Provider acceptance and SAML boundary
 
 Automated isolated tests do not demonstrate a real Supabase login. Confirm the
 project and invitation, complete the web client's provider-verified invitation
 activation/password enrollment, approve its local mapping and demonstrate
 sign-in, protected access, rejected credentials, expiry and sign-out/renewal
-revocation before accepting real-provider authentication. SAML/Active Directory
+revocation before accepting real-provider authentication. The initial real-provider
+validation is recorded in the [SCRUM-21 PR](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/pull/6):
+invitation/password enrollment, protected sign-in, rejected credentials and
+provider-audited logout. Expiry and authorization negatives use isolated keys;
+direct real refresh-token replay and wall-clock expiry were not exercised.
+SAML/Active Directory
 configuration, institutional authorization and any plan/cost decision are separate
 pending acceptance; no subscription or AWS change is part of this increment.
 

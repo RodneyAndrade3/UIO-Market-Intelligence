@@ -55,11 +55,13 @@ a justified need for live updates, with authoritative reads/bounded polling for 
 ## Client and delivery sequencing
 
 `clients/web/src/models/`, `viewmodels/` and `views/` separate data, presentation
-state and React rendering. The current view is a welcome shell with no
-authentication or study functionality. Mobile and desktop shells are planned.
+state and React rendering. SCRUM-21 adds invitation enrollment, sign-in/sign-out
+and an initial protected study view. Study creation remains SCRUM-22; mobile and
+desktop shells are planned.
 
-Follow with contract design, MS-01 sign-in/access (SCRUM-21), MS-02 study behavior
-and durable messaging/n8n work in their own tasks. Independent service CI,
+SCRUM-21 supplies MS-01 sign-in/access and the owner authorization contract for
+review. Follow with MS-02 study behavior and durable messaging/n8n work in their
+own tasks. Independent service CI,
 immutable image releases and Learner Lab QA deployment belong to SCRUM-25.
 No cloud infrastructure is applied by this foundation.
 

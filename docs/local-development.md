@@ -10,8 +10,10 @@ The older foundation checks below verify infrastructure only, not real login.
 Flyway V2 adds the external account/role model, preserving applied V1 migrations.
 Run `npm test` and MS-01 `gradlew clean build`; validate PostgreSQL migrations with
 `python scripts/test_accounts_postgres.py --postgres-bin /path/to/postgresql/bin`.
-Real Supabase invitation/login and institutional SAML remain separate pending
-acceptance. No study creation or downstream endpoint is provided by SCRUM-21.
+Real invited-account login/logout validation is recorded in the
+[SCRUM-21 PR](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/pull/6),
+with explicit limits for provider replay/expiry checks. Institutional SAML remains
+pending separately. No study creation or downstream endpoint is provided by SCRUM-21.
 
 ## SCRUM-19 foundation reference
 
