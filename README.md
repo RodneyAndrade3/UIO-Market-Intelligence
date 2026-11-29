@@ -78,8 +78,18 @@ subsequent increments. Their design does not imply they are already implemented.
 
 SCRUM-19 supplies the executable two-service foundation: independent Gradle builds
 with Java 25 and Spring Boot 4.2.0, Flyway migrations, owned PostgreSQL instances,
-a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. Business endpoints,
-login, gRPC handlers and the notification workflow remain subsequent work.
+a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. Study creation,
+gRPC business handlers and the notification workflow remain subsequent work.
+
+SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
+route and tested [study authorization contracts](contracts/authorization/v1/README.md).
+The React client has invited-account sign-in, configurable Google/Microsoft OAuth
+with PKCE, sign-out and an initial protected study view. Provider identity changes
+require explicit MS-01 approval, including identities automatically linked by Supabase.
+See [MS-01 configuration and provider acceptance](services/accounts-access/README.md)
+and [client configuration](clients/web/README.md). Study creation remains SCRUM-22.
+`scripts/setup_local.py` leaves provider access empty; configure an existing approved
+project before starting MS-01. Missing provider configuration fails startup safely.
 
 With Docker Desktop/Engine (Linux containers), Compose v2 and Python 3.10+:
 

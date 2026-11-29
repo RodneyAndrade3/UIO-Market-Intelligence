@@ -82,16 +82,16 @@ README; Terraform validation is pending real configuration, without apply/destro
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.
-Existing Java tests will execute through Gradle `check`/JUnit Platform once
-SCRUM-21/SCRUM-22 integrate their test dependencies and `src/test/java` sources.
+MS-01 authentication/authorization tests execute through Gradle `check`/JUnit
+Platform. MS-02 remains explicitly unavailable until its own tests arrive.
 JUnit XML and HTML reports are uploaded even after a failing build. A declared
 suite without executed JUnit cases, malformed XML, assertion errors or test
 process failures fails the reporting gate. The six Python evidence tests verify
 these distinctions; they are tooling tests, not product feature tests.
 
-When frontend tests arrive, add `test:ci` in `clients/web/package.json`. It must
-run once, exit nonzero on failures, and write JUnit XML files directly under the
-`CI_JUNIT_DIR` supplied by `scripts/ci_tests.py`. A `test` script or test source
+The frontend `test:ci` hook runs the existing Vitest suites once, exits nonzero
+on failures, and writes `vitest.xml` directly under the `CI_JUNIT_DIR` supplied
+by `scripts/ci_tests.py`. A `test` script or test source
 without this hook fails instead of silently skipping the new suite. Add actual
 test dependencies and lock them in that feature increment. Additional Gradle
 functional/integration tasks must be attached to `check` and emit JUnit results;

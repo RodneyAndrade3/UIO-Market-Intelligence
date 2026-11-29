@@ -1,4 +1,25 @@
-# Local development (SCRUM-19)
+# Local development
+
+SCRUM-21 adds MS-01 authentication and the web access client to the SCRUM-19
+foundation below. Read [MS-01 setup](../services/accounts-access/README.md) and
+[client setup](../clients/web/README.md) before starting the stack. The credential
+generator leaves Supabase URLs/public key empty until an existing project is
+approved; MS-01 refuses to start with missing authentication configuration.
+`GET /api/v1/account` is now protected, and Nginx/Vite proxy `/api/` to MS-01.
+The older foundation checks below verify infrastructure only, not real login.
+Flyway V2 adds the external account/role model; V3 requires approval of the exact
+provider identity set, preserving applied migrations. Existing accounts require
+this explicit additional provisioning. Supply the public project key to MS-01.
+Run `npm test` and MS-01 `gradlew clean build`; validate PostgreSQL migrations with
+`python scripts/test_accounts_postgres.py --postgres-bin /path/to/postgresql/bin`.
+Real invited-account login/logout validation is recorded in the
+[SCRUM-21 PR](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/pull/6),
+with explicit limits for provider replay/expiry checks. Google/Microsoft OAuth setup
+is in [provider configuration](../infra/auth/README.md). Institutional Active Directory
+and instructor acceptance of OIDC remain pending; SAML is outside this increment.
+No study creation or downstream endpoint is provided by SCRUM-21.
+
+## SCRUM-19 foundation reference
 
 This is an executable foundation: two Spring Boot processes, their separate
 PostgreSQL instances, a minimal React/MVVM client, Kafka, RabbitMQ and n8n.

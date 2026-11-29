@@ -22,7 +22,9 @@ def main():
     for line in template.splitlines():
         if line and not line.startswith("#"):
             key, placeholder = line.split("=", 1)
-            template = template.replace(f"{key}={placeholder}", f"{key}={values[key]}")
+            # Leave provider placeholders empty until real access is configured.
+            value = values.get(key, "" if "replace" in placeholder else placeholder)
+            template = template.replace(f"{key}={placeholder}", f"{key}={value}")
     with target.open("x", encoding="utf-8", newline="\n") as output:
         output.write(template)
     target.chmod(0o600)
