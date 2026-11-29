@@ -82,6 +82,11 @@ status and local roles. A changed set fails closed until explicit review, includ
 for an already approved email/password account. Never call `linkIdentity()` or
 provision a local mapping from email equality.
 
+Approve the primary UUID from `auth.identities.id` through the trusted admin
+view. The Auth `/user` JSON exposes this UUID as `identity_id`; its JSON `id`
+is the provider's subject and must never substitute for the approval UUID.
+See the [Auth identity serialization contract](https://github.com/supabase/auth/blob/master/internal/models/identity.go).
+
 For each enabled provider, demonstrate a real redirect, consent/cancellation,
 callback, approved protected access and logout. Check an authenticated but
 unapproved identity remains denied; approve only after authorized identity review.

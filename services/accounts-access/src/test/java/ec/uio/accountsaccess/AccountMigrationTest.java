@@ -88,7 +88,7 @@ class AccountMigrationTest {
         var key = new RSAKeyGenerator(2048).keyID("postgres-runtime-test-only").generate();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/user", exchange -> {
-            byte[] bytes = ("{\"id\":\"" + identity.subject() + "\",\"identities\":[{\"provider\":\"email\",\"id\":\""
+            byte[] bytes = ("{\"id\":\"" + identity.subject() + "\",\"identities\":[{\"provider\":\"email\",\"id\":\"provider-subject\",\"identity_id\":\""
                     + providerIdentity + "\"}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);

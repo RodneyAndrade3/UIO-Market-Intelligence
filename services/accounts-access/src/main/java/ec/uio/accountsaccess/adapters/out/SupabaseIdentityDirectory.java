@@ -1,5 +1,6 @@
 package ec.uio.accountsaccess.adapters.out;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import ec.uio.accountsaccess.adapters.in.security.AuthSettings;
 import ec.uio.accountsaccess.application.IdentityDirectory;
 import ec.uio.accountsaccess.application.ResolveAccount;
@@ -40,7 +41,10 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
                     }).body(ProviderUser.class);
             if (user == null || !identity.subject().equals(user.id()) || user.identities() == null
                     || user.identities().isEmpty()) throw new ResolveAccount.AccountUnavailable();
-            var identities = new HashSet<>(user.identities());
+            var identities = new HashSet<ProviderIdentity>();
+            for (var entry : user.identities()) {
+                identities.add(new ProviderIdentity(entry.provider(), entry.id()));
+            }
             if (identities.size() != user.identities().size()) throw new ResolveAccount.AccountUnavailable();
             return Set.copyOf(identities);
         } catch (RuntimeException ignored) {
@@ -49,5 +53,8 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
         }
     }
 
-    private record ProviderUser(UUID id, List<ProviderIdentity> identities) {}
+    // Auth's JSON `id` is the provider subject, not auth.identities.id.
+    // Only `identity_id` is the UUID approved through the administrative channel.
+    private record ProviderUserIdentity(String provider, @JsonProperty("identity_id") UUID id) {}
+    private record ProviderUser(UUID id, List<ProviderUserIdentity> identities) {}
 }

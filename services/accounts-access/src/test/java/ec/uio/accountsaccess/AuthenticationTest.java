@@ -121,7 +121,7 @@ class AuthenticationTest {
 
     static String userBody(UUID subject, ProviderIdentity... identities) {
         String values = Arrays.stream(identities).map(i -> "{\"provider\":\"" + i.provider()
-                + "\",\"id\":\"" + i.id() + "\",\"identity_data\":{\"email\":\"same@example.test\"}}")
+                + "\",\"identity_id\":\"" + i.id() + "\",\"id\":\"provider-subject-not-an-identity-uuid\",\"identity_data\":{\"email\":\"same@example.test\"}}")
                 .collect(java.util.stream.Collectors.joining(","));
         return "{\"id\":\"" + subject + "\",\"email\":\"same@example.test\",\"identities\":[" + values + "]}";
     }
@@ -142,6 +142,13 @@ class AuthenticationTest {
         mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isOk());
         var identity = new ExternalIdentity(ISSUER, SUBJECT);
         ACCOUNTS.put(identity, new Account(ACCOUNT, identity, false, true, Set.of(Account.Role.STUDY_OWNER)));
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
+    }
+    @Test void providerSubjectCannotSubstituteForApprovedSupabaseIdentityUuid() throws Exception {
+        providerBody = userBody(SUBJECT, EMAIL).replace(EMAIL.id().toString(), UUID.randomUUID().toString())
+                .replace("provider-subject-not-an-identity-uuid", EMAIL.id().toString());
+        mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
+        providerBody = "{\"id\":\"" + SUBJECT + "\",\"identities\":[{\"provider\":\"email\",\"id\":\"" + EMAIL.id() + "\"}]}";
         mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + valid())).andExpect(status().isUnauthorized());
     }
     @Test void identityServiceFailureMismatchOrMalformedResponseFailsClosed() throws Exception {
