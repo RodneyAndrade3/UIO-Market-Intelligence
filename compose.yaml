@@ -154,6 +154,8 @@ services:
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
     ports: ["127.0.0.1:3000:80"]
     networks: [integration]
+    depends_on:
+      accounts-access: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/"]
       interval: 5s

@@ -78,11 +78,9 @@ context. PostgreSQL integration tests run separately from the image build.
 
 ## External acceptance still required
 
-On 2026-11-28 the available Supabase dashboard required sign-in; no accessible
-project, asymmetric key configuration or invited pilot account was confirmed.
-No Supabase variables were present in the local environment. Automated isolated
-tests do not demonstrate a real Supabase login. Confirm the project and invitation,
-complete invited-account activation, approve its local mapping and demonstrate
+Automated isolated tests do not demonstrate a real Supabase login. Confirm the
+project and invitation, complete the web client's provider-verified invitation
+activation/password enrollment, approve its local mapping and demonstrate
 sign-in, protected access, rejected credentials, expiry and sign-out/renewal
 revocation before accepting real-provider authentication. SAML/Active Directory
 configuration, institutional authorization and any plan/cost decision are separate

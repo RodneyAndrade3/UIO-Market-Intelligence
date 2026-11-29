@@ -8,7 +8,8 @@ remote sign-out failure have explicit states. There is no public signup.
 
 Use Node >=22.12.0: `npm ci`, `npm test`, `npm run build`, optionally `npm run dev`.
 Vite proxies `/api/` to loopback MS-01 on port 8080. The production Nginx build
-proxies the same path to `accounts-access:8080` without logging API access.
+proxies the same path to `accounts-access:8080`. Compose waits for MS-01 readiness
+before starting Nginx, avoiding an unresolved upstream during initial startup.
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in an ignored
 `clients/web/.env.local` for host builds. Compose passes these as public build
@@ -24,17 +25,30 @@ immediately hides protected content and asks Supabase to revoke this session's
 refresh token (`scope: local`). If the network fails, the UI reports that remote
 revocation is unconfirmed and allows retry. Supabase access JWTs remain valid until
 expiry, bounded by MS-01's 15-minute lifetime check; sign-out does not claim immediate
-global JWT revocation. No tokens are written to URLs, logs or browser storage.
+global JWT revocation. The application never writes session tokens to URLs, logs
+or browser storage.
 
 Configure/approve an actual invited account as described in
-[MS-01](../../services/accounts-access/README.md). Invitation link activation and
-password enrollment happen in the provider's approved flow outside this client;
-this application does not implement its own password or recovery system. Real
-Supabase access and institutional SAML remain pending external acceptance.
+[MS-01](../../services/accounts-access/README.md). The invitation view consumes
+Supabase's default `type=invite` URL fragment, or an optional one-use `token_hash`
+template pointing to `/access/invite`. Credentials are removed from the URL before
+rendering or making provider requests. Supabase verifies the session/link and
+`getUser()` confirms the current user and confirmed email before showing password
+enrollment. The view displays the provider-confirmed email and delegates the new
+password to `auth.updateUser()`, then signs out the activation session. MS-01
+account/role approval remains separate; accepting a link grants no study access.
+
+Nginx does not log request URLs/referers, and the document and responses use
+`Referrer-Policy: no-referrer`. Invitation credentials stay in memory. Password
+confirmation/input clearing are presentation behavior; this client adds no password
+database, public signup or recovery implementation. The default Supabase mailer
+restricts recipients to organization team members and has a low sending limit;
+SMTP for other recipients requires a separate approved provider configuration.
+Institutional SAML remains separate from invited-account acceptance.
 
 Tests mock provider/API transport only inside test files. They verify protected
 state, credentials errors, expiry, renewal, logout races, failed remote logout,
-safe public configuration and rendered form behavior; they do not prove a real
-provider login or refresh-token revocation.
+safe public configuration, invitation validation/enrollment and rendered form
+behavior; they do not prove a real provider login or refresh-token revocation.
 
 Provider reference: [Supabase JavaScript sign-out](https://supabase.com/docs/reference/javascript/auth-signout).
