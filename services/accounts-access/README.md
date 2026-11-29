@@ -3,11 +3,13 @@
 Independent Java 25 / Spring Boot 4.2.0 service, built with Gradle 9.2.1. Domain
 rules use plain Java; application ports resolve accounts; inbound Spring Security
 and REST adapters verify sessions; JDBC accesses only `accounts_db`. No password
-storage, signup route or study creation is implemented.
+storage or signup route is implemented. POST /api/v1/studies creates an owned Draft
+through the MS-02 gRPC contract; MS-01 never writes studies_db.
 
 `GET /api/v1/account` returns the verified internal `accountId` and current roles,
 with `Cache-Control: no-store`. Bearer headers are required. Health probes remain
-public management signals. Every other route is denied by default. MS-01 remains
+public management signals. POST /api/v1/studies requires STUDY_OWNER; authenticated
+GET /openapi.yaml serves its OpenAPI contract. Every other route is denied by default. MS-01 remains
 the sole public application facade; no public API is added to MS-02.
 
 ## Configuration and account approval
@@ -71,7 +73,8 @@ bounded timeouts. Do not enable HTTP/header/claim debug logging with real sessio
 The [authorization contract](../../contracts/authorization/v1/README.md) covers
 geography, evidence entry/import, gaps, survey drafts and reports. Later services
 must load authoritative owners/parents and authenticate internal workloads before
-using forwarded identity. No downstream transport or endpoint is claimed here.
+using forwarded identity. CreateStudy now uses the authenticated transport described
+in the [Studies contract](../studies/README.md).
 
 ## Build and tests
 
@@ -119,3 +122,20 @@ no subscription or AWS change is part of this increment.
 
 Implementation reference: [Spring Security JWT resource server](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
 and [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).
+
+## Study facade
+
+POST /api/v1/studies retains all JWT, account and provider approval checks on
+creation and replay. It derives the owner from the resolved account, rejects
+owner/actor fields and requires STUDY_OWNER even for ADMIN. Supply
+STUDIES_GRPC_HOST (default studies), STUDIES_GRPC_PORT (9091), SERVICE_CERTIFICATE,
+SERVICE_PRIVATE_KEY and SERVICE_TRUST_CERTIFICATE as PEM paths. The client checks
+the MS-02 certificate chain and hostname; plaintext is unsupported. The channel
+is initialized on first study use so login remains independent of MS-02 startup.
+
+The [OpenAPI](../../contracts/rest/studies-v1.openapi.yaml) and
+[Bruno example](../../contracts/rest/bruno/README.md) document 201 creation, 200
+replay, 400 validation, 409 conflict and retryable uncertain outcomes. Run
+`python scripts/test_studies.py` from the repository root for isolated real
+REST/gRPC/PostgreSQL tests, including the existing account migration suite.
+Institutional/provider acceptance pending above is unchanged by these tests.

@@ -78,8 +78,9 @@ subsequent increments. Their design does not imply they are already implemented.
 
 SCRUM-19 supplies the executable two-service foundation: independent Gradle builds
 with Java 25 and Spring Boot 4.2.0, Flyway migrations, owned PostgreSQL instances,
-a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. Study creation,
-gRPC business handlers and the notification workflow remain subsequent work.
+a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. SCRUM-22 adds
+Draft creation through authenticated REST/mTLS gRPC and an atomic pending outbox.
+Broker publication and notification delivery remain SCRUM-23.
 
 SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
 route and tested [study authorization contracts](contracts/authorization/v1/README.md).
@@ -87,7 +88,8 @@ The React client has invited-account sign-in, configurable Google/Microsoft OAut
 with PKCE, sign-out and an initial protected study view. Provider identity changes
 require explicit MS-01 approval, including identities automatically linked by Supabase.
 See [MS-01 configuration and provider acceptance](services/accounts-access/README.md)
-and [client configuration](clients/web/README.md). Study creation remains SCRUM-22.
+and [client configuration](clients/web/README.md). Study creation is described in
+the [MS-02 contract](services/studies/README.md).
 `scripts/setup_local.py` leaves provider access empty; configure an existing approved
 project before starting MS-01. Missing provider configuration fails startup safely.
 
@@ -95,6 +97,7 @@ With Docker Desktop/Engine (Linux containers), Compose v2 and Python 3.10+:
 
 ```sh
 python scripts/setup_local.py
+python scripts/study_tls.py
 docker compose up --build -d --wait --wait-timeout 240
 python scripts/smoke_local.py
 ```
@@ -102,6 +105,10 @@ python scripts/smoke_local.py
 Open the web shell at http://localhost:3000. The setup script creates ignored
 `.env` credentials from the placeholder-only `.env.example`; never overwrite
 credentials belonging to initialized volumes.
+
+For the study contract, Bruno request and isolated integration checks, see
+[MS-02 Studies](services/studies/README.md). Local synthetic certificates expire
+after two days; deployment certificate issuance/rotation remains external.
 
 See [local setup, ports, migrations and troubleshooting](docs/local-development.md),
 [ten-service boundaries and module plan](docs/module-plan.md),

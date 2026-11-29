@@ -83,7 +83,7 @@ README; Terraform validation is pending real configuration, without apply/destro
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.
 MS-01 authentication/authorization tests execute through Gradle `check`/JUnit
-Platform. MS-02 remains explicitly unavailable until its own tests arrive.
+Platform. MS-02 now has unit tests and a separate real PostgreSQL/mTLS integration gate.
 JUnit XML and HTML reports are uploaded even after a failing build. A declared
 suite without executed JUnit cases, malformed XML, assertion errors or test
 process failures fails the reporting gate. The six Python evidence tests verify
@@ -101,8 +101,8 @@ deployed E2E suites need their own bounded, explicitly authorized environment jo
 
 | Gate | Status and owner/dependency |
 | --- | --- |
-| MS-01 sign-in, authorization and rejection tests | Pending SCRUM-21 integration into `dev`; no feature code copied here |
-| MS-02 authenticated Draft creation, ownership, idempotency, REST/gRPC/event tests | Pending SCRUM-22 and its integrated dependencies |
+| MS-01 sign-in, authorization and rejection tests | Integrated SCRUM-21 regressions preserved; real provider and institutional acceptance remain separately pending |
+| MS-02 authenticated Draft creation, ownership, idempotency, REST/gRPC/outbox | SCRUM-22 adds executable unit and real PostgreSQL/mTLS integration checks; broker delivery remains SCRUM-23 |
 | Web sign-in/study unit, functional and E2E tests | Pending the corresponding SCRUM-21/SCRUM-22 client increments and real test runner |
 | Bounded notification/load suite (RNF-026) | Pending SCRUM-26 executable suite; no existing load suite is removed or represented as passing |
 | Geographic contracts, questionnaire/model schemas, evidence references, numerical checks | Later service increments own real schemas/fixtures; add isolated jobs, without paid geographic/model requests in foundation CI |
@@ -402,3 +402,18 @@ promotions, delete repository branches, or mark SCRUM-38 complete.
 References: [merged PR SHA semantics](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request),
 [branch protection metadata](https://docs.github.com/en/rest/branches/branches#list-branches),
 [explicit expected-ref leases](https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt).
+
+## SCRUM-22 study integration gate
+
+`Study REST gRPC PostgreSQL integration` runs `scripts/test_studies.py` on every
+service-CI event without path filtering. It creates its own disposable PostgreSQL
+container, separate databases, random credentials and temporary mTLS certificates.
+It preserves all existing jobs and adds canonical contract snapshot checks,
+real migration/rollback/concurrency cases, production JWT and approval regressions,
+REST to authenticated gRPC storage, service identity rejection and durable replay
+after restarting the packaged MS-02 process. JUnit XML and check reports are retained
+for seven days; secrets, private TLS material and session tokens are not artifacts.
+Integration tasks are attached to `check` with `-PstudyIntegration` in the runner;
+ordinary isolated image/unit checks continue without a database dependency.
+No real Supabase/MS-03 integration, institutional acceptance, Kafka publication,
+QA/AWS deployment or task completion is established by this gate.

@@ -21,7 +21,7 @@ build, image and release. Calls cross versioned contracts, never SQL/entity impo
 
 SCRUM-21 extends MS-01 with JWT verification, current account resolution and
 [study authorization contracts](../contracts/authorization/v1/README.md), and the
-web client with minimal access views. MS-02 remains a scaffold for SCRUM-22.
+web client with minimal access views. SCRUM-22 adds MS-02 Draft creation, mTLS gRPC, owned persistence and atomic outbox.
 The SCRUM-19 status column above records the original foundation. The eight planned paths above are a
 module plan, not claims that those services exist. Ten owned PostgreSQL databases
 plus one derived Valkey cache remain the full target. Brokers and n8n are
@@ -45,7 +45,7 @@ MS-01. SCRUM-19 starts the brokers and n8n, but does not implement that path.
 An eventual outbox needs atomic owner transaction writes, durable pending reads,
 publish acknowledgement handling, retry/recovery and deduplicated consumers.
 The educational example's incomplete relay is not reused or treated as delivery
-evidence. No placeholder outbox table or publisher is added here.
+evidence. SCRUM-22 implements the atomic pending outbox; its publisher remains SCRUM-23.
 
 MQTT remains the isolated MS-10 → n8n operational telemetry path: TLS, topic ACLs,
 QoS 1, event IDs, non-retained messages and bounded expiry; no study contents or

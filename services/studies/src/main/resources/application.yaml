@@ -33,3 +33,11 @@ management:
           include: readinessState,db
         liveness:
           include: livenessState
+
+uio:
+  environment: ${UIO_ENVIRONMENT:local}
+  grpc:
+    port: ${STUDIES_GRPC_PORT:9091}
+    certificate: ${SERVICE_CERTIFICATE}
+    private-key: ${SERVICE_PRIVATE_KEY}
+    trust-certificate: ${SERVICE_TRUST_CERTIFICATE}

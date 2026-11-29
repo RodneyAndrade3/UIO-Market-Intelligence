@@ -17,6 +17,8 @@ import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.uio.accountsaccess.adapters.in.CurrentAccountController;
+import ec.uio.accountsaccess.adapters.in.StudiesController;
+import ec.uio.accountsaccess.application.CreateStudyGateway;
 import ec.uio.accountsaccess.adapters.in.security.AuthSettings;
 import ec.uio.accountsaccess.adapters.in.security.SecurityConfiguration;
 import ec.uio.accountsaccess.application.AccountRepository;
@@ -82,6 +84,12 @@ class AuthenticationTest {
 
     @Configuration @EnableWebMvc @EnableWebSecurity
     static class WebConfig {
+        @Bean CreateStudyGateway createStudyGateway() {
+            return (actor, key, input, correlation) -> new CreateStudyGateway.Result(new CreateStudyGateway.Study(
+                    "synthetic-test-id", actor.id().toString(), "Draft", input.businessIdea(), input.objective(),
+                    input.geographicReference(), input.geographicVersion(), "synthetic", "SYNTHETIC_UNVERIFIED", true,
+                    input.proposedAudience(), "UNKNOWN", Instant.now().toString()), false);
+        }
         @Bean AccountRepository accountRepository() { return identity -> Optional.ofNullable(ACCOUNTS.get(identity)); }
         @Bean IdentityApprovalRepository identityApprovalRepository() { return identity -> approved; }
     }
@@ -121,7 +129,7 @@ class AuthenticationTest {
                 "uio.auth.audience", "authenticated", "uio.auth.algorithm", "RS256",
                 "uio.auth.user-uri", jwksUri.replace("/jwks", "/user"),
                 "uio.auth.publishable-key", "sb_publishable_test_only")));
-        context.register(WebConfig.class, SecurityConfiguration.class, CurrentAccountController.class);
+        context.register(WebConfig.class, SecurityConfiguration.class, CurrentAccountController.class, StudiesController.class);
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
@@ -270,8 +278,21 @@ class AuthenticationTest {
             mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
         }
     }
-    @Test void noStudyEndpointIsExposed() throws Exception {
-        mvc.perform(post("/api/v1/studies").header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+    @Test void studyCreationRequiresApprovedOwnerAndIgnoresSpoofedIdentityHeaders() throws Exception {
+        String body = "{\"businessIdea\":\"Coffee\",\"objective\":\"Assess competition\",\"geographicReference\":\"synthetic:quito-pilot\",\"geographicVersion\":1}";
+        mvc.perform(post("/api/v1/studies")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/studies").header("Authorization", "Bearer " + valid())
+                .header("Idempotency-Key", "synthetic-test").header("X-Owner-Id", UUID.randomUUID().toString())
+                .contentType("application/json").content(body)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ownerAccountId").value(ACCOUNT.toString()));
+        approved = Set.of();
+        mvc.perform(post("/api/v1/studies").header("Authorization", "Bearer " + valid())
+                .header("Idempotency-Key", "synthetic-test").contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        approved = Set.of(EMAIL);
+        var identity = new ExternalIdentity(ISSUER, SUBJECT);
+        ACCOUNTS.put(identity, new Account(ACCOUNT, identity, true, true, Set.of(Account.Role.ADMIN)));
+        mvc.perform(post("/api/v1/studies").header("Authorization", "Bearer " + valid())
+                .header("Idempotency-Key", "synthetic-test").contentType("application/json").content(body)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/account").header("X-Owner-Id", ACCOUNT.toString())).andExpect(status().isUnauthorized());
     }
     @Test void cannotConfigureSymmetricAlgorithmsOrRemoteHttp() {

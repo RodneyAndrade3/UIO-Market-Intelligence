@@ -1,0 +1,45 @@
+syntax = "proto3";
+package uio.studies.v1;
+option java_package = "ec.uio.contracts.studies.v1";
+option java_multiple_files = true;
+
+// Only the authenticated MS-01 workload may assert this verified actor.
+message Actor {
+  string account_id = 1;
+  string issuer = 2;
+  string subject = 3;
+  bool active = 4;
+  bool verified = 5;
+  repeated string roles = 6;
+  string correlation_id = 7;
+}
+message StudyInput {
+  string business_idea = 1;
+  string objective = 2;
+  string geographic_reference = 3;
+  int32 geographic_version = 4;
+  // Empty means UNKNOWN. Nonempty means PROPOSED, never validated evidence.
+  string proposed_audience = 5;
+}
+message CreateStudyRequest {
+  Actor actor = 1;
+  string idempotency_key = 2;
+  StudyInput input = 3;
+}
+message Study {
+  string id = 1;
+  string owner_account_id = 2;
+  string state = 3;
+  string business_idea = 4;
+  string objective = 5;
+  string geographic_reference = 6;
+  int32 geographic_version = 7;
+  string coverage = 8;
+  string geographic_status = 9;
+  bool synthetic = 10;
+  string proposed_audience = 11;
+  string audience_status = 12;
+  string created_at = 13;
+}
+message CreateStudyResponse { Study study = 1; bool replayed = 2; }
+service Studies { rpc CreateStudy(CreateStudyRequest) returns (CreateStudyResponse); }

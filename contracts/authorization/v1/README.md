@@ -1,7 +1,8 @@
 # Study authorization contract v1
 
-This contract defines authorization semantics for subsequent services. It adds no
-study REST routes, gRPC methods or database queries. SCRUM-22 owns study creation.
+This contract defines authorization semantics for subsequent services. SCRUM-22
+implements creation through REST and authenticated gRPC; the six later operations
+below remain contracts without endpoints.
 The executable MS-01 policy is `StudyAccessPolicy`; its tests cover every operation.
 
 ## Trusted inputs
@@ -13,12 +14,14 @@ every authenticated request. Email, request body owner fields, headers and
 `user_metadata` never establish identity or permissions. Unknown, disabled,
 unverified and roleless accounts receive HTTP 401 from the current account route.
 
-The future internal actor envelope must contain verified `accountId`, provider
+The CreateStudy v1 actor envelope contains verified `accountId`, provider
 `issuer` and `subject`, and correlation data. A service must authenticate the
 calling workload and trust this envelope only from the authorized MS-01 path.
-An arbitrary client-supplied envelope grants nothing. Future gRPC transport,
-workload authentication, deadlines and status mapping must be implemented and
-tested in their owning tasks before forwarding actor context.
+An arbitrary client-supplied envelope grants nothing. CreateStudy requires an
+MS-01 mTLS certificate and its authorized URI SAN before trusting the envelope;
+MS-02 also requires active, verified STUDY_OWNER context. Creation uses the same
+JWT/local/provider approval checks as current-account access. Owner fields are
+rejected in REST input. [Transport and retry contract](../../../services/studies/README.md).
 
 ## Owner and nested-resource rules
 

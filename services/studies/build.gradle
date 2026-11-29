@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'com.google.protobuf' version '0.9.5'
     id 'checkstyle'
     id 'org.springframework.boot' version '4.2.0'
 }
@@ -14,6 +15,11 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
+    implementation platform('io.grpc:grpc-bom:1.86.0')
+    implementation 'io.grpc:grpc-netty-shaded'
+    implementation 'io.grpc:grpc-protobuf'
+    implementation 'io.grpc:grpc-stub'
+    implementation 'com.google.protobuf:protobuf-java:4.35.0'
     implementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
@@ -21,6 +27,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 dependencyLocking {
@@ -47,3 +55,23 @@ tasks.withType(Test).configureEach {
 
 tasks.named('bootJar') { archiveFileName = 'studies.jar' }
 tasks.named('jar') { enabled = false }
+
+protobuf {
+    protoc { artifact = 'com.google.protobuf:protoc:4.35.0' }
+    plugins { grpc { artifact = 'io.grpc:protoc-gen-grpc-java:1.86.0' } }
+    generateProtoTasks { all().configureEach { plugins { grpc { option '@generated=omit' } } } }
+}
+checkstyleMain { exclude '**/ec/uio/contracts/**' }
+
+tasks.named('test') { useJUnitPlatform { excludeTags 'postgres' } }
+tasks.register('postgresTest', Test) {
+    description = 'Verify isolated real PostgreSQL migrations, concurrency and atomic rollback.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    useJUnitPlatform { includeTags 'postgres' }
+}
+if (providers.gradleProperty('studyIntegration').isPresent()) {
+    tasks.named('check') { dependsOn 'postgresTest' }
+}
