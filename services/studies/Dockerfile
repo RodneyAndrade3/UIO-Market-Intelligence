@@ -4,6 +4,7 @@ COPY gradlew ./
 COPY gradle ./gradle
 COPY settings.gradle build.gradle gradle.lockfile ./
 RUN chmod +x gradlew
+COPY config ./config
 COPY src ./src
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon clean build
 

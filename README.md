@@ -154,7 +154,8 @@ Syntax checks do not verify Jira issue existence, English quality or relevance.
    referencing the Jira task coordinating that promotion. Only these same-repository
    promotion paths are accepted. Use GitHub's default merge commit message for
    promotions to preserve ancestry; do not squash or rebase a promotion.
-6. Build and version service artifacts independently. Once SCRUM-25 supplies CI/CD,
+6. Build and version service artifacts independently. SCRUM-25 supplies foundation
+   CI builds; cloud publication and deployment remain pending. When available,
    promote the same accepted image digests instead of rebuilding for each environment.
 
 ### Enforced rules and pending gates

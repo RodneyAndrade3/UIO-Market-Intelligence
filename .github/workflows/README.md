@@ -6,6 +6,119 @@ Local application verification remains in `docs/local-development.md` and
 `docs/local-verification.md`.
 SCRUM-38 owns verified task-branch cleanup; it does not deploy or promote releases.
 
+## Independent foundation CI (SCRUM-25)
+
+`service-ci.yml` checks every PR into `dev`, `qa` and `main`, and pushes to these
+branches, without path filters. PR runs validate GitHub's merge candidate; image
+artifacts record the exact checked-out SHA. They do not certify a deployed target.
+The stable check names are:
+
+| Check | Gate and independent outputs |
+| --- | --- |
+| `Java CI / MS-01 Accounts and Access` | Strict Gradle locks, Checkstyle, compiler warnings as errors, available JUnit tests, `accounts-access.jar` |
+| `Java CI / MS-02 Studies` | Same gates in its own Gradle project, `studies.jar` |
+| `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
+| `Workflow and infrastructure lint` | actionlint with ShellCheck, redacted Gitleaks scan of the tracked tree, Compose configuration, policy and evidence regression tests |
+| `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
+| `Docker build / studies` | Independent Docker context and compressed image artifact |
+| `Docker build / web` | Independent Docker context and compressed image artifact |
+
+Java 25, Boot 4.2.0, Gradle 9.2.1 and the original application locks are preserved.
+Checkstyle 12.1.2 has separately locked dependencies in each service. The small
+ruleset checks unused/star imports, empty statements and equals/hashCode pairing;
+it does not impose a repository-wide formatting migration. ESLint tooling is
+exactly pinned in the existing npm lock, retaining original package versions and
+integrity hashes. Actions use full commit SHAs. actionlint 1.7.11 and Gitleaks
+8.30.0 archives have fixed SHA-256 checksums in `scripts/ci_tools.py`.
+
+All new jobs have only `contents: read`, ephemeral hosted runners, no persisted
+checkout credentials, no dependency caches and no cloud/registry credentials.
+PR code runs only on `pull_request`, never in a privileged target workflow.
+Titles and branch names are not interpolated into commands; shell parameters
+come from fixed matrices and are quoted. No AWS publication, deployment or
+permission/protection change occurs. The existing `Commit policy` and previews
+remain separate, and SCRUM-38 cleanup remains disabled.
+
+Artifacts retain Java/web/tooling results for seven days and separate Docker
+images for three days. Image artifacts contain `image.tar.gz`, its SHA-256,
+`docker image inspect` and the source SHA. These are local image IDs/archive
+checksums, **not registry manifest digests**. Base images still use the existing
+tags, so rebuilding is not a promise of identical image bytes. Later deployments
+must record registry digests and promote QA-accepted digests through normal PRs.
+Only synthetic data belongs in test output; never print tokens or participant
+data. Gitleaks is redacted and does not scan ignored local credentials.
+
+### Reproduce and extend the checks
+
+From the repository root (on Windows, use each service's `gradlew.bat`):
+
+```sh
+bash services/accounts-access/gradlew -p services/accounts-access --no-daemon --console=plain clean check bootJar
+bash services/studies/gradlew -p services/studies --no-daemon --console=plain clean check bootJar
+npm --prefix clients/web ci --no-audit --no-fund
+npm --prefix clients/web run lint
+npm --prefix clients/web run build
+python scripts/ci_tests.py java services/accounts-access
+python scripts/ci_tests.py java services/studies
+python scripts/ci_tests.py web clients/web
+node --test .github/scripts/commit-policy.test.cjs .github/scripts/branch-cleanup.test.cjs
+python -m unittest discover -s scripts -p ci_tests_test.py -v
+python scripts/ci_tools.py
+.local/tools/actionlint
+python scripts/setup_local.py
+docker compose config --quiet
+docker build -t uio/accounts-access:ci services/accounts-access
+docker build -t uio/studies:ci services/studies
+docker build -t uio/web:ci clients/web
+git diff --check
+```
+
+Use the workflow's `git archive HEAD` snapshot command for the Gitleaks scan;
+this scans all tracked source without ignored `.env`, tools or dependency trees.
+`setup_local.py` generates ignored local credentials and refuses to overwrite an
+existing environment. No containers or paid external API requests are needed for
+ordinary build/unit/lint CI. Terraform currently contains only a reservation
+README; Terraform validation is pending real configuration, without apply/destroy.
+
+`test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
+executed tests in job summaries and `test-status.json`; they are not test passes.
+Existing Java tests will execute through Gradle `check`/JUnit Platform once
+SCRUM-21/SCRUM-22 integrate their test dependencies and `src/test/java` sources.
+JUnit XML and HTML reports are uploaded even after a failing build. A declared
+suite without executed JUnit cases, malformed XML, assertion errors or test
+process failures fails the reporting gate. The six Python evidence tests verify
+these distinctions; they are tooling tests, not product feature tests.
+
+When frontend tests arrive, add `test:ci` in `clients/web/package.json`. It must
+run once, exit nonzero on failures, and write JUnit XML files directly under the
+`CI_JUNIT_DIR` supplied by `scripts/ci_tests.py`. A `test` script or test source
+without this hook fails instead of silently skipping the new suite. Add actual
+test dependencies and lock them in that feature increment. Additional Gradle
+functional/integration tasks must be attached to `check` and emit JUnit results;
+deployed E2E suites need their own bounded, explicitly authorized environment job.
+
+### Pending feature and release gates
+
+| Gate | Status and owner/dependency |
+| --- | --- |
+| MS-01 sign-in, authorization and rejection tests | Pending SCRUM-21 integration into `dev`; no feature code copied here |
+| MS-02 authenticated Draft creation, ownership, idempotency, REST/gRPC/event tests | Pending SCRUM-22 and its integrated dependencies |
+| Web sign-in/study unit, functional and E2E tests | Pending the corresponding SCRUM-21/SCRUM-22 client increments and real test runner |
+| Bounded notification/load suite (RNF-026) | Pending SCRUM-26 executable suite; no existing load suite is removed or represented as passing |
+| Geographic contracts, questionnaire/model schemas, evidence references, numerical checks | Later service increments own real schemas/fixtures; add isolated jobs, without paid geographic/model requests in foundation CI |
+| Desktop/mobile builds and packaging | Pending implemented native clients; web lint does not certify them |
+| Required status rules | Maintainer activation pending observed reliable checks and plan/administration support; this change does not edit rulesets, permissions or `main` |
+| ECR publication, QA deployment, production promotion | Deployment portion of SCRUM-25 pending SCRUM-20 access and explicit authorization; no credentials or resources configured here |
+
+For both QA and production, web, desktop and mobile each need their own release
+verification record: immutable artifact/image digest and source/integration SHA,
+build/unit/lint evidence, target-specific functional/E2E results and an explicit
+accepted/pending platform status. QA/production are environments, not test types.
+The release maintainer must run production verification with approved synthetic
+identities/data and bounded traffic. Until those environments and platforms
+exist, all deployed verification remains pending; a green foundation build does
+not establish a QA or production release or completion of SCRUM-25.
+
 ## Policy v1
 
 The versioned source is `.github/commit-policy.json`; both workflows use

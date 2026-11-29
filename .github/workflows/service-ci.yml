@@ -1,0 +1,186 @@
+name: Service CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev, qa, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: service-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  java:
+    name: Java CI / ${{ matrix.label }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: accounts-access
+            label: MS-01 Accounts and Access
+          - service: studies
+            label: MS-02 Studies
+    env:
+      SERVICE: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Independently lint, test and build with strict dependency locks
+        run: bash "services/$SERVICE/gradlew" -p "services/$SERVICE" --no-daemon --console=plain clean check bootJar
+      - name: Report executed tests or explicitly unavailable suites
+        if: always()
+        run: python3 scripts/ci_tests.py java "services/$SERVICE"
+      - name: Publish test status, JUnit and static analysis results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: java-results-${{ matrix.service }}
+          path: |
+            .local/ci/${{ matrix.service }}/test-status.json
+            services/${{ matrix.service }}/build/reports/
+            services/${{ matrix.service }}/build/test-results/**/TEST-*.xml
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish independent service artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jar-${{ matrix.service }}
+          path: services/${{ matrix.service }}/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 7
+
+  web:
+    name: Web CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Install exactly the locked frontend dependencies
+        working-directory: clients/web
+        run: npm ci --no-audit --no-fund
+      - name: Lint React and JavaScript
+        working-directory: clients/web
+        run: npm run lint
+      - name: Build the web client
+        working-directory: clients/web
+        run: npm run build
+      - name: Run available web tests or report the missing suite
+        run: python3 scripts/ci_tests.py web clients/web
+      - name: Publish web test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-test-results
+          path: .local/ci/web/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Publish web build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: clients/web/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  tooling:
+    name: Workflow and infrastructure lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Install checksum-verified actionlint and Gitleaks
+        run: python3 scripts/ci_tools.py
+      - name: Validate every workflow including shell scripts
+        run: actionlint -color
+      - name: Scan tracked source for secrets with redacted output
+        run: |
+          mkdir -p .local/scan
+          git archive HEAD | tar -x -C .local/scan
+          gitleaks dir .local/scan --redact --no-banner
+      - name: Validate local infrastructure using generated synthetic credentials
+        run: |
+          python3 scripts/setup_local.py
+          docker compose config --quiet
+      - name: Run policy and test-evidence regression suites
+        run: |
+          mkdir -p .local/ci/tooling
+          node --test --test-reporter=junit --test-reporter-destination=.local/ci/tooling/policy-tests.xml .github/scripts/commit-policy.test.cjs .github/scripts/branch-cleanup.test.cjs
+          python3 -m unittest discover -s scripts -p ci_tests_test.py -v 2>&1 | tee .local/ci/tooling/test-evidence.txt
+      - name: Publish tooling test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tooling-test-results
+          path: .local/ci/tooling/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  docker:
+    name: Docker build / ${{ matrix.component }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: accounts-access
+            context: services/accounts-access
+          - component: studies
+            context: services/studies
+          - component: web
+            context: clients/web
+    env:
+      COMPONENT: ${{ matrix.component }}
+      BUILD_CONTEXT: ${{ matrix.context }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build one image without registry login or push
+        run: docker build --tag "uio/$COMPONENT:ci" "$BUILD_CONTEXT"
+      - name: Export the image and record its source and checksum
+        run: |
+          mkdir -p .local/ci/image
+          docker image inspect "uio/$COMPONENT:ci" > .local/ci/image/inspect.json
+          git rev-parse HEAD > .local/ci/image/source-sha.txt
+          docker image save "uio/$COMPONENT:ci" | gzip > .local/ci/image/image.tar.gz
+          (cd .local/ci/image && sha256sum image.tar.gz > SHA256SUMS)
+      - name: Publish separate short-lived image artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docker-${{ matrix.component }}
+          path: .local/ci/image/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
