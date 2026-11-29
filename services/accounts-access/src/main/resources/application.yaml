@@ -18,6 +18,13 @@ server:
   port: 8080
   shutdown: graceful
 
+uio:
+  auth:
+    issuer: ${SUPABASE_ISSUER}
+    jwks-uri: ${SUPABASE_JWKS_URI}
+    audience: ${SUPABASE_AUDIENCE:authenticated}
+    algorithm: ${SUPABASE_JWT_ALGORITHM:ES256}
+
 management:
   endpoints:
     web:

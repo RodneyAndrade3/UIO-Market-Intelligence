@@ -1,23 +1,92 @@
-# accounts-access
+# Accounts and Access (MS-01)
 
-Independently built Java 25 / Spring Boot 4.2.0 foundation using Gradle 9.2.1.
+Independent Java 25 / Spring Boot 4.2.0 service, built with Gradle 9.2.1. Domain
+rules use plain Java; application ports resolve accounts; inbound Spring Security
+and REST adapters verify sessions; JDBC accesses only `accounts_db`. No password
+storage, signup route or study creation is implemented.
 
-- `domain/`: plain Java rules, independent of frameworks.
-- `application/`: use cases and ports, depends inward on domain.
-- `adapters/in/`: transport DTOs and validation mapped to input ports.
-- `adapters/out/`: owned persistence and broker implementations of output ports.
-- `src/main/resources/db/migration/`: Flyway entry point; append migrations, never edit applied versions.
+`GET /api/v1/account` returns the verified internal `accountId` and current roles,
+with `Cache-Control: no-store`. Bearer headers are required. Health probes remain
+public management signals. Every other route is denied by default. MS-01 remains
+the sole public application facade; no public API is added to MS-02.
 
-The layer packages are reserved scaffolding. Only bootstrap, database migration and
-Actuator health run in SCRUM-19. There are no account, login or study endpoints,
-entities or message relays yet. Domain objects must not become persistence or DTO objects.
-The service never imports another service's implementation.
+## Configuration and account approval
 
-From this directory, with JDK 25: `./gradlew clean build` (Windows: `./gradlew.bat clean build`).
-Build the image in isolation: `docker build -t uio/accounts-access:local .`.
-Run the complete foundation using the [local guide](../../docs/local-development.md).
+Supply `DB_URL`, `DB_USER`, `DB_PASSWORD`, `SUPABASE_ISSUER` and
+`SUPABASE_JWKS_URI` outside Git. Set `SUPABASE_AUDIENCE` (default `authenticated`)
+and `SUPABASE_JWT_ALGORITHM` (default `ES256`, alternatively `RS256`) to match the
+existing project's asymmetric signing configuration. The usual issuer is
+`https://<project-ref>.supabase.co/auth/v1`, with JWKS at
+`<issuer>/.well-known/jwks.json`. URLs require HTTPS except explicit loopback
+development providers. Missing configuration prevents startup. Symmetric signing,
+unsigned tokens and an algorithm selected by the token itself are not supported.
 
-Runtime requires `DB_URL`, `DB_USER`, `DB_PASSWORD` with no credential defaults.
-The local process applies only its own Flyway migrations before becoming ready.
-Only `/actuator/health`, `/actuator/health/readiness` and
-`/actuator/health/liveness` are exposed; all are management signals.
+Flyway V1 remains unchanged. V2 adds accounts, external identities and constrained
+roles, with inactive and unverified defaults. Use the owned database's authorized
+administrative connection and parameterized SQL to provision an approved account:
+
+1. Confirm access to the existing Supabase project. Disable public signup there,
+   invite the approved pilot account and confirm its email/activation in Supabase.
+   This implementation neither creates projects nor sends invitations.
+2. Generate an internal account UUID. Insert `accounts.account(id)` and bind
+   `accounts.external_identity(issuer, subject, account_id)` to the exact provider
+   issuer and user UUID; never bind by email or user-editable metadata.
+3. After verifying the invitation and confirmed email, set `email_verified = TRUE`,
+   grant the appropriate `accounts.account_role` and set `active = TRUE`. The
+   pilot study owner needs `STUDY_OWNER`. Do not auto-provision from JWT claims.
+4. Set `active = FALSE` to revoke application access immediately on the next
+   request. Role/status changes are read on each request. Provider-side disable
+   alone does not invalidate already issued offline-verified access tokens.
+
+Configure the provider's access-token lifetime to at most 900 seconds. MS-01
+requires signature, exact issuer, configured audience, UUID subject, `iat`, `exp`,
+valid `nbf` when present, a lifetime <=15 minutes, non-anonymous `authenticated`
+provider role and approved local account state. Timestamp validation has no
+expiry grace. Only the configured JWKS supplies signing keys; unknown keys trigger
+normal library refresh, and verification failures deny access. JWKS requests have
+bounded timeouts. Do not enable HTTP/header/claim debug logging with real sessions.
+
+The [authorization contract](../../contracts/authorization/v1/README.md) covers
+geography, evidence entry/import, gaps, survey drafts and reports. Later services
+must load authoritative owners/parents and authenticate internal workloads before
+using forwarded identity. No downstream transport or endpoint is claimed here.
+
+## Build and tests
+
+From this directory with JDK 25: `./gradlew clean build` (Windows: `gradlew.bat`).
+Ensure `JAVA_HOME` points to JDK 25. Unit and HTTP security tests generate private
+RSA/EC keys in test memory and serve public JWKS on random loopback ports. They
+use the production signature verifier/filter chain; no test signer, token issuer
+or validation bypass is packaged in the application.
+
+To validate V1→V2 migration, constraints, JDBC identity lookup, disabling, replay
+and retained synthetic data against a fresh PostgreSQL database, run from the repo:
+
+```sh
+python scripts/test_accounts_postgres.py --postgres-bin /path/to/postgresql/bin
+```
+
+The runner starts a new authenticated loopback-only cluster under ignored `.local`,
+uses random credentials and stops it in `finally`; it never connects to existing
+databases. PostgreSQL 17+ and the same JDK are required. Alternatively set
+`TEST_DB_URL`, `TEST_DB_USER`, `TEST_DB_PASSWORD` and run `./gradlew postgresTest`
+against a fresh database named `uio_accounts_test_<suffix>` only. The explicit
+integration task fails if these variables are absent; it is not silently skipped.
+
+`docker build -t uio/accounts-access:local .` uses only this independent service
+context. PostgreSQL integration tests run separately from the image build.
+
+## External acceptance still required
+
+On 2026-11-28 the available Supabase dashboard required sign-in; no accessible
+project, asymmetric key configuration or invited pilot account was confirmed.
+No Supabase variables were present in the local environment. Automated isolated
+tests do not demonstrate a real Supabase login. Confirm the project and invitation,
+complete invited-account activation, approve its local mapping and demonstrate
+sign-in, protected access, rejected credentials, expiry and sign-out/renewal
+revocation before accepting real-provider authentication. SAML/Active Directory
+configuration, institutional authorization and any plan/cost decision are separate
+pending acceptance; no subscription or AWS change is part of this increment.
+
+Implementation reference: [Spring Security JWT resource server](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
+and [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).

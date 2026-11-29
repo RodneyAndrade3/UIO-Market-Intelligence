@@ -40,6 +40,10 @@ services:
       DB_URL: jdbc:postgresql://accounts-db:5432/accounts_db
       DB_USER: ${ACCOUNTS_DB_USER:?Run python scripts/setup_local.py}
       DB_PASSWORD: ${ACCOUNTS_DB_PASSWORD:?Run python scripts/setup_local.py}
+      SUPABASE_ISSUER: ${SUPABASE_ISSUER:-}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:-}
+      SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
+      SUPABASE_JWT_ALGORITHM: ${SUPABASE_JWT_ALGORITHM:-ES256}
     ports: ["127.0.0.1:8080:8080"]
     networks: [accounts-data, integration]
     depends_on:
@@ -143,7 +147,11 @@ services:
 
   web:
     image: uio/web:local
-    build: ./clients/web
+    build:
+      context: ./clients/web
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
     ports: ["127.0.0.1:3000:80"]
     networks: [integration]
     healthcheck:

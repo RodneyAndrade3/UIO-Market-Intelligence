@@ -19,8 +19,10 @@ build, image and release. Calls cross versioned contracts, never SQL/entity impo
 | MS-09 | services/reports | reports_db | Source-grounded revisions, sample limitations, private PDF and human approval | Planned |
 | MS-10 | services/audit-retention | retention_db | Audit projections, retention/purge, backup verification and minimal operational MQTT publication | Planned |
 
-Only MS-01 and MS-02 have runnable artifacts in this task, and both are scaffolds
-for subsequent business implementation. The eight planned paths above are a
+SCRUM-21 extends MS-01 with JWT verification, current account resolution and
+[study authorization contracts](../contracts/authorization/v1/README.md), and the
+web client with minimal access views. MS-02 remains a scaffold for SCRUM-22.
+The SCRUM-19 status column above records the original foundation. The eight planned paths above are a
 module plan, not claims that those services exist. Ten owned PostgreSQL databases
 plus one derived Valkey cache remain the full target. Brokers and n8n are
 integration infrastructure, not additional application microservices.

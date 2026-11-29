@@ -81,6 +81,14 @@ with Java 25 and Spring Boot 4.2.0, Flyway migrations, owned PostgreSQL instance
 a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. Business endpoints,
 login, gRPC handlers and the notification workflow remain subsequent work.
 
+SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
+route and tested [study authorization contracts](contracts/authorization/v1/README.md).
+The React client now has sign-in, sign-out and an initial protected study view.
+See [MS-01 configuration and pending real-provider acceptance](services/accounts-access/README.md)
+and [client configuration](clients/web/README.md). Study creation remains SCRUM-22.
+`scripts/setup_local.py` leaves provider access empty; configure an existing approved
+project before starting MS-01. Missing provider configuration fails startup safely.
+
 With Docker Desktop/Engine (Linux containers), Compose v2 and Python 3.10+:
 
 ```sh
