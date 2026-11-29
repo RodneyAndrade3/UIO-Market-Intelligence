@@ -15,7 +15,7 @@ class TestEvidence(unittest.TestCase):
             return summarize([path], has_suite)
 
     def test_absent_suite_is_unavailable(self):
-        self.assertEqual(summarize([], False)["status"], "failed")
+        self.assertEqual(summarize([], False)["status"], "unavailable")
 
     def test_existing_suite_without_reports_fails(self):
         self.assertEqual(summarize([], True)["status"], "failed")
