@@ -45,6 +45,14 @@ services:
       SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
       SUPABASE_JWT_ALGORITHM: ${SUPABASE_JWT_ALGORITHM:-ES256}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      STUDIES_GRPC_HOST: studies
+      SERVICE_CERTIFICATE: /run/uio-tls/accounts.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/accounts.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    volumes:
+      - ./.local/study-tls/accounts.crt:/run/uio-tls/accounts.crt:ro
+      - ./.local/study-tls/accounts.key:/run/uio-tls/accounts.key:ro
+      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
     ports: ["127.0.0.1:8080:8080"]
     networks: [accounts-data, integration]
     depends_on:
@@ -63,6 +71,13 @@ services:
       DB_URL: jdbc:postgresql://studies-db:5432/studies_db
       DB_USER: ${STUDIES_DB_USER:?Run python scripts/setup_local.py}
       DB_PASSWORD: ${STUDIES_DB_PASSWORD:?Run python scripts/setup_local.py}
+      SERVICE_CERTIFICATE: /run/uio-tls/studies.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/studies.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    volumes:
+      - ./.local/study-tls/studies.crt:/run/uio-tls/studies.crt:ro
+      - ./.local/study-tls/studies.key:/run/uio-tls/studies.key:ro
+      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
     # Local management health only; MS-02 exposes no business REST API.
     ports: ["127.0.0.1:8081:8080"]
     networks: [studies-data, integration]

@@ -19,6 +19,40 @@ defaults:
     shell: bash
 
 jobs:
+  study-integration:
+    name: Study REST gRPC PostgreSQL integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify canonical contract snapshots
+        run: python3 scripts/check_study_contracts.py
+      - name: Run isolated real PostgreSQL and mutual TLS integration checks
+        run: python3 scripts/test_studies.py
+      - name: Report executed Java integration cases
+        if: always()
+        run: |
+          python3 scripts/ci_tests.py java services/accounts-access
+          python3 scripts/ci_tests.py java services/studies
+      - name: Publish integration evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: study-integration-results
+          path: |
+            services/*/build/test-results/**/TEST-*.xml
+            services/*/build/reports/
+            .local/ci/*/test-status.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   java:
     name: Java CI / ${{ matrix.label }}
     runs-on: ubuntu-24.04

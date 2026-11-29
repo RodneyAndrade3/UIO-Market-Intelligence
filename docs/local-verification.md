@@ -1,4 +1,36 @@
-# Local verification — SCRUM-19
+# Local verification
+
+## SCRUM-22
+
+Verified locally with Temurin 25.0.3, Gradle 9.2.1, Docker Desktop Linux containers
+and disposable PostgreSQL 17.7. The branch starts from integrated SCRUM-21 at
+`b456d25468d7163317b1f6f4d9415eae5529bac1`; its institutional/provider acceptance
+limitations remain recorded in the MS-01 README.
+
+| Check | Observed result |
+| --- | --- |
+| MS-01 Checkstyle, warnings-as-errors compile, tests and bootJar | Passed; 35 unit/security/policy cases plus 3 PostgreSQL/REST-gRPC/restart cases |
+| MS-02 equivalent checks and bootJar | Passed; 2 rule cases plus 1 real PostgreSQL integration case with multiple concurrency/rollback assertions |
+| `python scripts/test_studies.py` | Passed; disposable databases, V1 upgrades and replay, original data retained, actual REST→mTLS/gRPC→PostgreSQL, owner isolation, input/role/approval negatives |
+| Concurrent idempotency | Eight identical calls commit once; competing content under one key creates once and conflicts once; another owner has an independent namespace |
+| Outbox failure | Injected failing trigger after study/receipt inserts leaves no partial records; retry after removing the test trigger commits all three |
+| Durable replay | Packaged MS-02 process terminated/restarted; original creation snapshot and ID replayed unchanged |
+| Workload authentication | Valid MS-01 identity accepted; wrong URI SAN, untrusted CA, absent client certificate, plaintext and wrong server hostname rejected |
+| Web dependency install, ESLint, Vite build and Vitest | Passed; all 56 existing login/client tests |
+| Policy and test-evidence regression checks | 139 Node tests and 6 Python tests passed |
+| Docker builds | Separate accounts-access, studies and web contexts passed with strict locks |
+| Contracts, workflows, Compose and source hygiene | Canonical snapshot checks, actionlint, `docker compose config --quiet`, redacted Gitleaks on proposed source and `git diff --check` passed |
+
+The runner uses fabricated identities/JWKS/provider responses and temporary mTLS
+certificates. The geographic reference is a synthetic Quito contract fixture with
+`SYNTHETIC_UNVERIFIED` status; proposed/unknown audiences are not customer evidence.
+The outbox is committed but unpublished. Real MS-03 integration, SCRUM-23 broker
+delivery, real Google/Microsoft/institutional acceptance and QA/AWS deployment
+remain pending. The existing shared Compose stack was not recreated for this
+validation; integration uses only its own disposable cluster/processes. GitHub
+PR checks supply separate evidence for the remote merge candidate.
+
+## SCRUM-19 historical foundation evidence
 
 Verified on Windows with Docker Desktop Linux containers (amd64),
 Docker Engine 29.4.0 and Compose 5.1.1. Java containers ran Temurin 25.0.5.1.

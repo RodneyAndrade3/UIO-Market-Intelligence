@@ -17,13 +17,18 @@ Real invited-account login/logout validation is recorded in the
 with explicit limits for provider replay/expiry checks. Google/Microsoft OAuth setup
 is in [provider configuration](../infra/auth/README.md). Institutional Active Directory
 and instructor acceptance of OIDC remain pending; SAML is outside this increment.
-No study creation or downstream endpoint is provided by SCRUM-21.
+SCRUM-22 now provides POST /api/v1/studies through mTLS gRPC. See the
+[Studies contract and integration runner](../services/studies/README.md).
+Run `python scripts/study_tls.py` before starting Compose to create ignored,
+two-day synthetic local certificates. Existing TLS files are never overwritten;
+rotate expired files explicitly while services are stopped. Deployment
+certificates require managed issuance.
 
 ## SCRUM-19 foundation reference
 
 This is an executable foundation: two Spring Boot processes, their separate
 PostgreSQL instances, a minimal React/MVVM client, Kafka, RabbitMQ and n8n.
-Login, study creation, gRPC business handlers, relays and notification delivery are
+Relays and notification delivery are
 subsequent tasks. Health endpoints verify bootstrap and database connectivity.
 
 ## Prerequisites
@@ -95,7 +100,8 @@ database. These are disposable local settings, not a QA/production topology.
 
 Each service has an independent Gradle build, wrapper, lockfile, Dockerfile and
 `src/main/resources/db/migration/` entry point. Flyway V1 creates only the owned
-schema (`accounts` or `studies`); it creates no login or study business model.
+schema (`accounts` or `studies`). MS-01 V2/V3 add account/approval tables;
+MS-02 V2 adds Draft studies, receipts and pending outbox records.
 Apply future versions through that owner alone. Do not change an applied migration.
 
 PostgreSQL initialization mounts separate local SQL fixture files under

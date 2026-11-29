@@ -1,4 +1,4 @@
-"""Exercise the local foundation, not the future sign-in/study workflow."""
+"""Exercise local infrastructure; use test_studies.py for the authenticated study flow."""
 import argparse
 import base64
 import json
@@ -168,9 +168,11 @@ def main():
     for port in (8080, 8081):
         for probe in ("readiness", "liveness"):
             wait_status(f"http://127.0.0.1:{port}/actuator/health/{probe}", 200)
-        wait_status(f"http://127.0.0.1:{port}/api/studies", 404)
-        wait_status(f"http://127.0.0.1:{port}/login", 404)
-    print("PASS two service health probes; business and login routes remain absent")
+        expected = 401 if port == 8080 else 404
+        wait_status(f"http://127.0.0.1:{port}/api/studies", expected)
+        wait_status(f"http://127.0.0.1:{port}/login", expected)
+    wait_status("http://127.0.0.1:8080/api/v1/studies", 401)
+    print("PASS service health probes and unauthenticated facade rejection")
     database_checks(values)
     kafka_check()
     rabbitmq_check(values)
@@ -186,7 +188,7 @@ def main():
         persistence_check(values)
     if options.check_recovery:
         recovery_check()
-    print("Local foundation verified. No sign-in, study creation or n8n business workflow is implemented.")
+    print("Local infrastructure verified. Authenticated study flow uses test_studies.py; n8n delivery remains pending.")
 
 
 if __name__ == "__main__":

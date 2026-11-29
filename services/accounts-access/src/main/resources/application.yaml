@@ -19,6 +19,12 @@ server:
   shutdown: graceful
 
 uio:
+  studies:
+    host: ${STUDIES_GRPC_HOST:studies}
+    port: ${STUDIES_GRPC_PORT:9091}
+    certificate: ${SERVICE_CERTIFICATE:}
+    private-key: ${SERVICE_PRIVATE_KEY:}
+    trust-certificate: ${SERVICE_TRUST_CERTIFICATE:}
   auth:
     issuer: ${SUPABASE_ISSUER}
     jwks-uri: ${SUPABASE_JWKS_URI}

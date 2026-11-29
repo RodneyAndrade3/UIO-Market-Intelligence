@@ -1,6 +1,8 @@
 # Internal gRPC contracts
 
-Future schemas use owner namespaces and explicit versions (for example
-`uio/studies/v1/`). Add business protobuf definitions and code generation with
-the contract task. Authenticate callers and forward identity context; database
-ownership and local authorization remain with the service. No RPC is active yet.
+`uio/studies/v1/studies.proto` defines CreateStudy and its verified actor envelope.
+Both services generate Java stubs independently; source snapshots inside their
+Docker contexts must match this canonical file (`scripts/check_study_contracts.py`).
+The caller authenticates with mTLS and the exact MS-01 URI SAN, then forwards
+verified identity context. MS-02 keeps database ownership and local authorization.
+See [transport, errors and trust boundary](../../services/studies/README.md).
