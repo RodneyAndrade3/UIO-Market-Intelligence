@@ -22,19 +22,20 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'docker.n8n.io/n8nio/n8n:2.49.8'
 
 
-def main():
+def main(foundation=None):
     scratch = ROOT / '.local'
     scratch.mkdir(exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix='notification-', dir=scratch))
+    folder = Path(tempfile.mkdtemp(prefix='foundation-' if foundation else 'notification-', dir=scratch))
     tls = generate(folder / 'tls')
     suffix = uuid.uuid4().hex[:10]
+    runtime_image = 'uio/notification-runtime:acceptance-' + suffix
     password, token, secret = (secrets.token_urlsafe(36) for _ in range(3))
     env = {**os.environ, 'POSTGRES_PASSWORD': password, 'RABBITMQ_DEFAULT_PASS': password,
            'AUTOMATION_TOKEN': token, 'UIO_NOTIFICATION_CALLBACK_SECRET': secret,
            'N8N_ENCRYPTION_KEY': secrets.token_urlsafe(36)}
     containers = []
     network, volume = 'uio-notification-' + suffix, 'uio-n8n-' + suffix
-    suite = ET.Element('testsuite', name='real-n8n-notification')
+    suite = ET.Element('testsuite', name='foundation.integration.functional' if foundation else 'real-n8n-notification')
 
     def run(args, **kwargs):
         try:
@@ -103,12 +104,19 @@ def main():
     def launch(service, variables, http_port):
         env.update(variables)
         arguments = [arg for key in (*variables, 'UIO_NOTIFICATION_CALLBACK_SECRET') for arg in ('-e', key)]
+        if foundation and service == 'accounts-access':
+            name = f'uio-foundation-accounts-{suffix}'
+            run(['docker', 'run', '-d', '--name', name, '--network', 'container:' + foundation.provider,
+                 *arguments, '-v', f'{folder / (service + ".jar")}:/app/service.jar:ro',
+                 '-v', f'{tls}:/tls:ro', 'eclipse-temurin:25-jre', 'java', '-jar', '/app/service.jar'], capture_output=True)
+            containers.append(name)
+            return name
         return start(service, [*arguments, '-v', f'{folder / (service + ".jar")}:/app/service.jar:ro',
                                '-v', f'{tls}:/tls:ro', '-p', f'127.0.0.1:{http_port}:8080'],
                      'eclipse-temurin:25-jre', ['java', '-jar', '/app/service.jar'])
 
     try:
-        run(['docker', 'network', 'create', network], capture_output=True)
+        run(['docker', 'network', 'create', *(['--internal'] if foundation else []), network], capture_output=True)
         run(['docker', 'volume', 'create', volume], capture_output=True)
         pg_port, rabbit_port, n8n_port, destination_port, grpc_port, studies_port, accounts_port = (port() for _ in range(7))
         pg = start('postgres', ['-e', 'POSTGRES_PASSWORD', '-e', 'POSTGRES_USER=test_owner',
@@ -133,16 +141,22 @@ def main():
             shutil.copy2(ROOT / f'services/{service}/build/libs/{service}.jar', folder / (service + '.jar'))
         common = {'DB_USER': 'test_owner', 'DB_PASSWORD': password, 'UIO_ENVIRONMENT': 'test',
                   'SERVICE_TRUST_CERTIFICATE': '/tls/ca.crt'}
+        if foundation:
+            foundation.prepare(locals())
         study_env = {**common, 'DB_URL': 'jdbc:postgresql://postgres:5432/studies_test',
                      'SERVICE_CERTIFICATE': '/tls/studies.crt', 'SERVICE_PRIVATE_KEY': '/tls/studies.key',
                      'STUDIES_GRPC_PORT': '9091', 'SERVER_PORT': '8080', 'UIO_DELIVERY_ENABLED': 'false'}
-        launch('studies', study_env, studies_port)
+        if foundation:
+            study_env.update(foundation.delivery)
+        studies = launch('studies', study_env, studies_port)
         accounts_env = {**common, 'DB_URL': 'jdbc:postgresql://postgres:5432/accounts_test',
                         'SERVICE_CERTIFICATE': '/tls/accounts.crt', 'SERVICE_PRIVATE_KEY': '/tls/accounts.key',
                         'STUDIES_GRPC_HOST': 'studies', 'STUDIES_GRPC_PORT': '9091', 'SERVER_PORT': '8080',
                         'SUPABASE_ISSUER': 'https://synthetic.invalid/auth/v1',
                         'SUPABASE_JWKS_URI': 'https://synthetic.invalid/auth/v1/.well-known/jwks.json',
                         'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_test_only'}
+        if foundation:
+            accounts_env.update(foundation.auth)
         accounts = launch('accounts-access', accounts_env, accounts_port)
         for server_port in (studies_port, accounts_port):
             def ready():
@@ -151,13 +165,13 @@ def main():
         env.update(AUTOMATION_DB_URL=f'postgresql://automation:{password}@postgres:5432/automation_test',
                    CALLBACK_URL='http://faults:8091/api/v1/notification-outcomes',
                    FORWARD_CALLBACK='http://accounts-access:8080/api/v1/notification-outcomes')
-        run(['docker', 'build', '-t', 'uio/notification-runtime:scrum24', '-f',
+        run(['docker', 'build', '-t', runtime_image, '-f',
              'workflows/n8n/runtime/Dockerfile', '.'], cwd=ROOT, capture_output=True)
         proxy = start('faults', ['-e', 'FORWARD_CALLBACK', '-v', f'{ROOT / "scripts/notification_fault_proxy.py"}:/faults.py:ro'],
-                      'uio/notification-runtime:scrum24', ['python', '/faults.py'])
+                      runtime_image, ['python', '/faults.py'])
         adapter = start('automation', ['-e', 'AUTOMATION_DB_URL', '-e', 'AUTOMATION_TOKEN',
                                       '-e', 'UIO_NOTIFICATION_CALLBACK_SECRET', '-e', 'CALLBACK_URL',
-                                      '-e', 'UIO_ENVIRONMENT=test', '-p', f'127.0.0.1:{destination_port}:8090'], 'uio/notification-runtime:scrum24')
+                                      '-e', 'UIO_ENVIRONMENT=test', '-p', f'127.0.0.1:{destination_port}:8090'], runtime_image)
         auth = {'Authorization': 'Bearer ' + token}
         destination = f'http://127.0.0.1:{destination_port}'
         wait(lambda: request(destination, headers=auth)[0] == 200, 'Automation readiness')
@@ -235,6 +249,10 @@ await ch.waitForConfirms();if(returned)throw Error('Unroutable command');await c
                  'Callback not persisted in MS-02')
             wait(lambda: sql('automation_test', f"SELECT state FROM callback WHERE command_id='{data['commandId']}'") == 'DELIVERED',
                  'Callback delivery acknowledgement not persisted')
+
+        if foundation:
+            foundation.execute(locals())
+            return
 
         first = command()
 
@@ -453,6 +471,14 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
                           'failure', message=type(error).__name__).text = str(error)
         raise
     finally:
+        evidence_error = None
+        if foundation:
+            try:
+                foundation.finish(locals())
+            except Exception as error:
+                evidence_error = error
+                ET.SubElement(ET.SubElement(suite, 'testcase', name='artifact_identity_evidence'),
+                              'failure', message=type(error).__name__).text = 'Executed artifact metadata could not be recorded'
         suite.set('tests', str(len(suite)))
         suite.set('failures', str(len(suite.findall('.//failure'))))
         ET.ElementTree(suite).write(folder / 'TEST-real-n8n.xml', encoding='utf-8', xml_declaration=True)
@@ -468,11 +494,15 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
             subprocess.run(['docker', 'rm', '-f', '-v', name], capture_output=True, check=False)
         subprocess.run(['docker', 'volume', 'rm', volume], capture_output=True, check=False)
         subprocess.run(['docker', 'network', 'rm', network], capture_output=True, check=False)
+        if foundation:
+            foundation.cleanup()
         for log in folder.glob('*.log'):
             content = log.read_text(encoding='utf-8', errors='replace')
             for sensitive in (password, token, secret, env['N8N_ENCRYPTION_KEY']):
                 content = content.replace(sensitive, '[REDACTED]')
             log.write_text(content, encoding='utf-8')
+        if evidence_error is not None:
+            raise evidence_error
 
 
 if __name__ == '__main__':

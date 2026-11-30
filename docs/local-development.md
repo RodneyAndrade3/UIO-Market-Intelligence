@@ -190,3 +190,95 @@ mandatory; their roles and later work are recorded in [module plan](module-plan.
 See [dependency decisions](dependency-decisions.md) for verified build versions
 and the educational-reference review. CI/CD, AWS deployment, authentication,
 business contracts and the actual n8n notification are separate backlog work.
+## Foundation acceptance
+
+From `test/SCRUM-26-foundation-acceptance`, install the locked web dependencies
+with `npm ci --no-audit --no-fund` in `clients/web`, then run
+`npx playwright install chromium` there (Linux CI adds `--with-deps`). Use Java 25,
+Docker Linux containers, Python 3.10+ and OpenSSL as for the existing runners.
+
+```sh
+python scripts/test_foundation.py
+python scripts/test_foundation.py --load-duration 900
+```
+
+The default is a short 30-second load check. The second command runs the
+15-minute RNF-001 baseline; do not treat the short result as sustained acceptance.
+Both runs create disposable, uniquely named containers, databases, an n8n volume,
+temporary credentials and mTLS material under ignored `.local/foundation-*`.
+They reuse the SCRUM-24 bootstrap, production workflow, adapters and validators.
+They do not read the shared `.env`, modify shared volumes or connect to AWS.
+Only their own containers, networks and volume are removed.
+
+Application workloads use an internal Docker network without internet egress.
+A local ingress proxy exposes the web, synthetic identity provider, readiness
+and controlled destination on random loopback ports. It is the only container
+attached to both the private network and an ingress network. Images and package
+downloads happen during preparation, separately from the business runtime.
+
+Chromium exercises the existing anonymous view, wrong-password rejection,
+password login, protected study view and sign-out. The browser's signed session
+then creates a study through REST; no study-creation screen exists or is added.
+The runner verifies Kafka inbox records, RabbitMQ work, a successful persisted
+n8n execution, visible local notification, signed callback and MS-02 result.
+Authentication evidence uses an isolated RSA/JWKS/password provider implementing
+the required Supabase protocol subset. MS-01's issuer, signature, expiry, active
+account, role and exact provider-approval checks stay enabled. This is synthetic
+evidence; real Google/Microsoft and institutional SCRUM-21 acceptance stays pending.
+The synthetic issuer has an HTTPS identifier, while its explicitly configured
+JWKS/directory endpoints use the validator's existing loopback HTTP allowance.
+MS-01 shares only the disposable provider's network namespace for that loopback;
+provider TLS and real provider behavior are not established by this fixture.
+
+Negative cases cover missing/forged sessions, wrong role, revoked account/provider
+approval, owner-field injection, owner-scoped idempotency, conflicting payloads,
+idea/objective bounds and unsupported geography/version. The current REST
+contract has no separate activity field or owner read/update routes: unknown
+fields and access to those routes are rejected, rather than simulated as delivered
+product features. Existing gRPC authorization tests remain separate evidence.
+
+HTTP, Kafka, RabbitMQ and callback retries retain their identifiers and must keep
+one logical study, command, notification and result. The recovery case commits an
+HTTP request while both brokers are down, restarts MS-02 and the brokers, then
+reconciles the original IDs. It also exercises the destination and facade callback
+outages. After broker readiness, the runner explicitly restarts n8n and republishes
+the same stored workflow to clear trigger deactivation/backoff after lost broker DNS; this is operator-style runtime
+recovery, not a claim of immediate automatic n8n reconnection. It then verifies
+destination readiness and redelivers the exact original command, because bounded
+n8n attempts can dead-letter during that outage. This operator-style recovery must
+also deduplicate an original delivery still in flight. Callback retry after worker
+restart retains the exact durable body. Existing component suites retain
+their lost-acknowledgement, poison-message, lease and retry-exhaustion coverage.
+
+The load mix is 80% `/api/v1/account` reads, 19% idempotent
+`POST /api/v1/studies` replays and 1% new creations, across 20 synthetic owners. Twenty initial creates
+exercise the asynchronous pipeline, whose final cardinalities must match. An
+open arrival schedule targets 5 requests/s with at most 20 concurrent workers;
+the 30/900-second profiles cap measured requests at 150/4500. HTTP calls time out
+at 10 seconds and the existing gRPC deadline is 5 seconds. Stop after five
+unexpected errors or scheduling delay above two seconds. Route p95 must remain
+at most two seconds and unexpected errors below 1%, both by route and separately
+for reads, replays and new creations; workload truncation also
+fails. MS-01 restarts before measurement so protected JVM/JWKS/directory paths
+are cold; process-to-readiness time is outside interactive route latency. Provider
+sessions renew before their real expiry. This mix does not benchmark unique
+study creation at 5/s or establish capacity of unimplemented routes.
+The functional setup, seeds and measured traffic create at most 26/69 logical
+studies in the short/sustained profiles, below ten per owner, with
+the same number of logical events, commands, notifications and persisted outcomes.
+
+Reports include route latency samples, counts, errors, stop conditions, drain time,
+recovery timing, JUnit, screenshots, a sanitized correlation trace, executed JAR
+SHA-256 values, source SHA/dirty status and container image IDs/registry digests.
+JUnit distinguishes browser, integration/functional and load checks. Unit/security
+evidence also includes a real SQLite snapshot/file-release regression, so Windows
+can remove private n8n snapshots after exporting the sanitized execution records.
+Existing unit/security
+and component JUnit remain in their existing service/web jobs. Publish only the
+CI allowlist: never upload `.env`, TLS, n8n SQLite databases or credentials.
+
+Synthetic geography remains `SYNTHETIC_UNVERIFIED`, audiences remain hypotheses,
+and no paid geographic/model adapter, demand/demographic inference or survey
+publication participates. Local results do not satisfy RNF-026's QA saturation
+curve, QA/main release deployment or authorized production load checks. SCRUM-25
+deployment, desktop/mobile execution and complete product acceptance remain pending.

@@ -19,6 +19,47 @@ defaults:
     shell: bash
 
 jobs:
+  foundation:
+    name: Foundation browser integration and sustained local load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Install locked browser tooling
+        working-directory: clients/web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run complete isolated foundation and RNF-001 workload
+        run: python3 scripts/test_foundation.py --load-duration 900
+      - name: Publish allowlisted synthetic acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: foundation-acceptance-results
+          path: |
+            .local/foundation-*/TEST-*.xml
+            .local/foundation-*/foundation-trace.json
+            .local/foundation-*/artifact-identities.json
+            .local/foundation-*/n8n-executions.json
+            .local/foundation-*/load.json
+            .local/foundation-*/browser-study.json
+            .local/foundation-*/controlled-notifications.html
+            .local/foundation-*/*.png
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   notification:
     name: Real n8n notification and signed callback integration
     runs-on: ubuntu-24.04

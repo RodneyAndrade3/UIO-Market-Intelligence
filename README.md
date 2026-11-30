@@ -85,6 +85,11 @@ notification command delivery. SCRUM-24 adds the
 [real n8n workflow, controlled local destination and signed callback](workflows/n8n/README.md)
 with durable receipts and idempotent outcomes through MS-01/MS-02.
 
+SCRUM-26 supplies [integrated foundation acceptance](docs/local-development.md#foundation-acceptance):
+existing browser login, REST study creation, real Kafka/RabbitMQ/n8n delivery,
+visible local notification and signed persisted result, plus bounded load and recovery.
+Its provider and geography are synthetic; local/CI evidence does not certify a deployed environment.
+
 SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
 route and tested [study authorization contracts](contracts/authorization/v1/README.md).
 The React client has invited-account sign-in, configurable Google/Microsoft OAuth

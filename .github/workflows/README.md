@@ -18,6 +18,7 @@ The stable check names are:
 | `Java CI / MS-01 Accounts and Access` | Strict Gradle locks, Checkstyle, compiler warnings as errors, available JUnit tests, `accounts-access.jar` |
 | `Java CI / MS-02 Studies` | Same gates in its own Gradle project, `studies.jar` |
 | `Study Kafka RabbitMQ delivery integration` | Isolated real PostgreSQL/Kafka/RabbitMQ, recovery and failure tests with JUnit |
+| `Foundation browser integration and sustained local load` | Existing login in Chromium, REST through real services and brokers to n8n, signed result, recovery and 900-second bounded workload |
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
 | `Workflow and infrastructure lint` | actionlint with ShellCheck, redacted Gitleaks scan of the tracked tree, Compose configuration, policy and evidence regression tests |
 | `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
@@ -444,3 +445,25 @@ broker outages and persistence, and packaged MS-02 process recovery. The n8n
 workflow/callback, controlled notification destination and deployment acceptance
 remain outside this gate. All existing policy, lint, application and image checks
 remain active; branch cleanup stays in its existing disabled apply state.
+
+## SCRUM-26 integrated foundation gate
+
+The foundation job preserves every earlier check and runs on the same PR/push
+events. It installs locked Playwright/Chromium, then executes
+`python3 scripts/test_foundation.py --load-duration 900`. The workload uses 20
+synthetic owners at 5 requests/s, up to 20 workers and 4500 measured requests,
+with unchanged RNF-001 p95/error targets. It fails on truncated workload,
+unexpected errors, latency violations or inconsistent logical pipeline totals.
+This is an isolated runner workload, including on qa/main events; it is not a
+deployment or a production traffic generator.
+
+The artifact allowlist contains separate browser/load/integration JUnit reports,
+screenshots, the visible controlled destination, sanitized linked identifiers,
+route samples, real n8n execution records and executed JAR/image identities. It
+excludes private TLS, provider passwords/tokens, n8n credentials and SQLite files.
+PR artifacts identify the merge-candidate SHA; local dirty runs say so explicitly.
+See [workload, recovery and acceptance boundaries](../../docs/local-development.md#foundation-acceptance).
+Real provider/institutional acceptance stays with SCRUM-21. SCRUM-25 deployment,
+QA saturation/ramp and approved production load remain pending, along with
+desktop/mobile and complete product acceptance. No permissions, branch cleanup,
+cloud credentials or release environments are changed by this gate.
