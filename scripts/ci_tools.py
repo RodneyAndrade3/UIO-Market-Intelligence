@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import platform
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -35,7 +37,16 @@ def main():
     destination.mkdir(parents=True, exist_ok=True)
     for tool, (base_url, assets) in TOOLS.items():
         filename, checksum = assets[platform.system()]
-        with urllib.request.urlopen(base_url + filename, timeout=60) as response:
+        url = base_url + filename
+        try:
+            download = urllib.request.urlopen(url, timeout=60)
+        except urllib.error.HTTPError as error:
+            if error.code != 618:
+                raise
+            # GitHub returned an expired signed release redirect. Fetch a fresh one.
+            error.close()
+            download = urllib.request.urlopen(f"{url}?download={time.time_ns()}", timeout=60)
+        with download as response:
             data = response.read()
         if hashlib.sha256(data).hexdigest() != checksum:
             raise SystemExit(f"Checksum mismatch: {tool}")

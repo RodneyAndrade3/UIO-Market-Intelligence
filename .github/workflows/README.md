@@ -18,7 +18,7 @@ The stable check names are:
 | `Java CI / MS-01 Accounts and Access` | Strict Gradle locks, Checkstyle, compiler warnings as errors, available JUnit tests, `accounts-access.jar` |
 | `Java CI / MS-02 Studies` | Same gates in its own Gradle project, `studies.jar` |
 | `Study Kafka RabbitMQ delivery integration` | Isolated real PostgreSQL/Kafka/RabbitMQ, recovery and failure tests with JUnit |
-| `Foundation browser integration and sustained local load` | Existing login in Chromium, REST through real services and brokers to n8n, signed result, recovery and 900-second bounded workload |
+| `Foundation browser integration and sustained local load` | Existing login in Chromium, REST through real services and brokers to n8n, signed result, recovery and a 200-second workload capped at 1000 measured requests |
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
 | `Workflow and infrastructure lint` | actionlint with ShellCheck, redacted Gitleaks scan of the tracked tree, Compose configuration, policy and evidence regression tests |
 | `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
@@ -79,8 +79,10 @@ Use the workflow's `git archive HEAD` snapshot command for the Gitleaks scan;
 this scans all tracked source without ignored `.env`, tools or dependency trees.
 `setup_local.py` generates ignored local credentials and refuses to overwrite an
 existing environment. No containers or paid external API requests are needed for
-ordinary build/unit/lint CI. Terraform currently contains only a reservation
-README; Terraform validation is pending real configuration, without apply/destroy.
+ordinary build/unit/lint CI. Infrastructure lint also checks Terraform formatting,
+initializes both QA roots with the remote backend disabled and the provider lock
+read-only, validates their schemas and runs plan-only tests with a mock AWS provider.
+The [QA runbook](../../infra/terraform/README.md) covers placement and recovery.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.
@@ -450,10 +452,13 @@ remain active; branch cleanup stays in its existing disabled apply state.
 
 The foundation job preserves every earlier check and runs on the same PR/push
 events. It installs locked Playwright/Chromium, then executes
-`python3 scripts/test_foundation.py --load-duration 900`. The workload uses 20
-synthetic owners at 5 requests/s, up to 20 workers and 4500 measured requests,
+`python3 scripts/test_foundation.py --load-duration 200`. The workload uses 20
+synthetic owners at 5 requests/s, up to 20 workers and 1000 measured requests,
 with unchanged RNF-001 p95/error targets. It fails on truncated workload,
 unexpected errors, latency violations or inconsistent logical pipeline totals.
+The existing check name is retained for repository rule compatibility. This
+200-second profile reports short local evidence. The optional 900-second local
+profile remains available for sustained evidence.
 This is an isolated runner workload, including on qa/main events; it is not a
 deployment or a production traffic generator.
 

@@ -1,0 +1,168 @@
+mock_provider "aws" {}
+
+override_data {
+  target = data.aws_apigatewayv2_api.qa
+  values = {
+    protocol_type = "HTTP", disable_execute_api_endpoint = true
+    tags          = { Project = "UIO-Market-Intelligence", Environment = "qa" }
+  }
+}
+
+variables {
+  expected_account_id      = "000000000000"
+  owner                    = "fixture"
+  environment              = "qa"
+  network_cidr             = "10.42.0.0/16"
+  eks_version              = "1.35"
+  qa_api_id                = "synthetic"
+  bastion_ami              = "ami-00000000000000000"
+  origin_server_name       = "origin.example.invalid"
+  listener_certificate_arn = "arn:aws:acm:us-east-1:000000000000:certificate/fixture"
+  roles = {
+    cluster         = "arn:aws:iam::000000000000:role/test-cluster"
+    node            = "arn:aws:iam::000000000000:role/test-node"
+    bastion_profile = "test-bastion"
+  }
+  app_digests = {
+    accounts-access = "sha256:${sha256("accounts fixture")}"
+    studies         = "sha256:${sha256("studies fixture")}"
+  }
+  recovery = { for name in ["accounts-access", "studies", "automation"] : name => {
+    snapshot_arn = null, final_snapshot_name = "uio-qa-${name}-fixture"
+  } }
+  automation = {
+    execution_role_arn = "arn:aws:iam::000000000000:role/test-execution"
+    task_role_arn      = "arn:aws:iam::000000000000:role/test-task"
+    images             = { for name in ["automation-adapter", "n8n"] : name => "sha256:${sha256(name)}" }
+    secrets = { for name, keys in {
+      n8n                = ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY"]
+      automation-adapter = ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"]
+    } : name => { for key in keys : key => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/fixture-${key}" } }
+  }
+}
+
+run "isolated_capacity" {
+  command = plan
+  assert {
+    condition = length(aws_eks_node_group.pool) == 9 && alltrue([
+      for service in keys(var.app_digests) :
+      sum([for g in aws_eks_node_group.pool : g.scaling_config[0].min_size if g.labels[module.placement.pool_key] == service]) == 2 &&
+      sum([for g in aws_eks_node_group.pool : g.scaling_config[0].max_size if g.labels[module.placement.pool_key] == service]) == 3
+    ])
+    error_message = "Each service requires two dedicated baseline hosts and at most three."
+  }
+  assert {
+    condition = alltrue([for name, pool in local.pools :
+      pool.application ? alltrue([
+        one(aws_eks_node_group.pool[name].taint).value == pool.service,
+        one(aws_eks_node_group.pool[name].taint).key == module.placement.pool_key,
+        one(aws_eks_node_group.pool[name].taint).effect == "NO_SCHEDULE",
+        module.placement.deployments[pool.service].spec.template.spec.nodeSelector[module.placement.pool_key] == pool.service,
+        one(module.placement.deployments[pool.service].spec.template.spec.tolerations).value == pool.service,
+        module.placement.deployments[pool.service].spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey == "kubernetes.io/hostname",
+        module.placement.deployments[pool.service].spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable == "DoNotSchedule",
+        module.placement.support[pool.service].autoscaler.spec.minReplicas == 2,
+        module.placement.support[pool.service].autoscaler.spec.maxReplicas == 3,
+        endswith(one(module.placement.deployments[pool.service].spec.template.spec.containers).image, var.app_digests[pool.service])
+      ]) : length(aws_eks_node_group.pool[name].taint) == 0
+    ])
+    error_message = "Pool taints, workload placement, disruption and scale boundaries must match."
+  }
+  assert {
+    condition = aws_lb.internal.internal && !aws_instance.bastion.associate_public_ip_address && aws_ecs_service.automation.desired_count == 0 && alltrue([
+      for db in aws_db_instance.owned : db.multi_az && db.storage_encrypted && !db.publicly_accessible && !db.skip_final_snapshot
+    ])
+    error_message = "Use private infrastructure, protected recovery and staged task activation."
+  }
+}
+run "reject_wrong_environment" {
+  command = plan
+  variables { environment = "production" }
+  expect_failures = [var.environment]
+}
+
+run "private_automation_amqps" {
+  command = plan
+
+  override_resource {
+    target          = aws_security_group.client["automation"]
+    override_during = plan
+    values          = { id = "sg-00000000000000001" }
+  }
+  override_resource {
+    target          = aws_security_group.client["platform"]
+    override_during = plan
+    values          = { id = "sg-00000000000000002" }
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_egress_rule.automation_amqps.security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps.referenced_security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps.ip_protocol == "tcp" &&
+      aws_vpc_security_group_egress_rule.automation_amqps.from_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps.to_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv4 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv6 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps.prefix_list_id == null
+    )
+    error_message = "Automation AMQPS egress must allow exactly TCP 5671 to the platform broker security group."
+  }
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.referenced_security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.ip_protocol == "tcp" &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.from_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.to_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv4 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv6 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.prefix_list_id == null
+    )
+    error_message = "Broker ingress must accept only TCP 5671 from the automation security group."
+  }
+  assert {
+    condition = (
+      aws_ecs_service.automation.network_configuration[0].security_groups == toset([aws_security_group.client["automation"].id]) &&
+      !aws_ecs_service.automation.network_configuration[0].assign_public_ip
+    )
+    error_message = "Attach only the automation client group to private ECS tasks."
+  }
+  assert {
+    condition     = contains(aws_launch_template.worker["platform"].vpc_security_group_ids, aws_security_group.client["platform"].id)
+    error_message = "Platform broker workers must carry the AMQPS destination group."
+  }
+}
+run "reject_duplicate_application_images" {
+  command = plan
+  variables {
+    app_digests = { for service in ["accounts-access", "studies"] : service => "sha256:${sha256("same fixture")}" }
+  }
+  expect_failures = [var.app_digests]
+}
+run "broker_quorum_capacity" {
+  command = plan
+  assert {
+    condition = length(output.broker_members) == 6 && alltrue([
+      for member in values(output.broker_members) :
+      member.nodeSelector[module.placement.pool_key] == "platform" && member.claim.spec.resources.requests.storage == "20Gi"
+      ]) && output.broker_storage_class.reclaimPolicy == "Retain" && alltrue([
+      for name, pool in local.pools : pool.minimum == 1 if !pool.application
+    ])
+    error_message = "Prepare independent zonal storage for broker members outside application capacity."
+  }
+}
+run "reject_foreign_certificate" {
+  command = plan
+  variables { listener_certificate_arn = "arn:aws:acm:us-west-2:000000000000:certificate/fixture" }
+  expect_failures = [var.listener_certificate_arn]
+}
+run "reject_foreign_snapshot" {
+  command = plan
+  variables {
+    recovery = { for name in ["accounts-access", "studies", "automation"] : name => {
+      snapshot_arn = "arn:aws:rds:us-east-1:000000000001:snapshot:uio-qa-${name}-other", final_snapshot_name = "uio-qa-${name}-fixture"
+    } }
+  }
+  expect_failures = [var.recovery]
+}

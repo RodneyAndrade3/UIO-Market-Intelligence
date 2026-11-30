@@ -1,0 +1,72 @@
+variable "automation" {
+  type = object({
+    execution_role_arn = string
+    task_role_arn      = string
+    images             = map(string)
+    secrets            = map(map(string))
+  })
+  description = "Immutable QA image digests and Secrets Manager references, never secret values."
+  validation {
+    condition = toset(keys(var.automation.images)) == toset(["n8n", "automation-adapter"]) && alltrue([
+      for name, digest in var.automation.images : can(regex("^sha256:[0-9a-f]{64}$", digest))
+      ]) && toset(keys(var.automation.secrets)) == toset(["n8n", "automation-adapter"]) && alltrue(flatten([
+        for entries in values(var.automation.secrets) : [for arn in values(entries) : startswith(arn, "arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/")]
+    ])) && alltrue([for role in [var.automation.execution_role_arn, var.automation.task_role_arn] : startswith(role, "arn:aws:iam::${var.expected_account_id}:role/")]) && var.automation.execution_role_arn != var.automation.task_role_arn
+    error_message = "Supply separate approved roles, QA secrets and immutable digests for both containers."
+  }
+}
+
+resource "aws_ecs_cluster" "automation" {
+  name = "uio-qa-automation"
+  tags = { Service = "automation" }
+}
+
+resource "aws_ecs_task_definition" "automation" {
+  family                   = "uio-qa-automation"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "1024"
+  memory                   = "2048"
+  execution_role_arn       = var.automation.execution_role_arn
+  task_role_arn            = var.automation.task_role_arn
+  container_definitions = jsonencode([for name, digest in var.automation.images : {
+    name = name, essential = true
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group = "/uio/qa/automation", awslogs-region = "us-east-1", awslogs-stream-prefix = name
+      }
+    }
+    image = "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${name}@${digest}"
+    environment = concat([{ name = "UIO_ENVIRONMENT", value = "qa" }], name == "n8n" ? [
+      { name = "DB_TYPE", value = "postgresdb" },
+      { name = "AUTOMATION_URL", value = "http://127.0.0.1:8090" },
+      { name = "N8N_DIAGNOSTICS_ENABLED", value = "false" },
+      { name = "DB_POSTGRESDB_SSL_ENABLED", value = "true" },
+      { name = "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED", value = "true" }
+    ] : [])
+    secrets = [for key, arn in var.automation.secrets[name] : { name = key, valueFrom = arn }]
+  }])
+  lifecycle {
+    precondition {
+      condition     = alltrue([for key in ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY"] : contains(keys(var.automation.secrets["n8n"]), key)]) && alltrue([for key in ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"] : contains(keys(var.automation.secrets["automation-adapter"]), key)])
+      error_message = "Reference the durable n8n and adapter database, TLS, encryption and callback configuration."
+    }
+  }
+}
+resource "aws_ecs_service" "automation" {
+  name            = "automation"
+  cluster         = aws_ecs_cluster.automation.id
+  task_definition = aws_ecs_task_definition.automation.arn
+  launch_type     = "FARGATE"
+  # Activation follows broker, database, private routing and restoration checks.
+  desired_count                      = 0
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+  network_configuration {
+    subnets          = local.private_subnets
+    security_groups  = [aws_security_group.client["automation"].id]
+    assign_public_ip = false
+  }
+  tags = { Service = "automation" }
+}
