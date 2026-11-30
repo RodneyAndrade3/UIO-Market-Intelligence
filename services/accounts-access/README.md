@@ -139,3 +139,15 @@ replay, 400 validation, 409 conflict and retryable uncertain outcomes. Run
 `python scripts/test_studies.py` from the repository root for isolated real
 REST/gRPC/PostgreSQL tests, including the existing account migration suite.
 Institutional/provider acceptance pending above is unchanged by these tests.
+
+## Automation result callback
+
+`POST /api/v1/notification-outcomes` uses a separate HMAC identity, freshness
+window and durable nonce table, independent of user JWTs. Configure the shared
+`UIO_NOTIFICATION_CALLBACK_SECRET` outside source control and set
+`UIO_ENVIRONMENT` consistently with MS-02 and automation. Without a sufficiently
+long secret the route returns 503. Verified results cross the existing mTLS
+channel through `RecordNotificationOutcome`; no automation process receives
+accounts or studies database credentials. See the exact
+[signed-byte and retry contract](../../contracts/commands/README.md#notification-outcome-and-callback)
+and [real workflow acceptance runner](../../workflows/n8n/README.md).

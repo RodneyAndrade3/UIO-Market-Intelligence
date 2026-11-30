@@ -19,6 +19,36 @@ defaults:
     shell: bash
 
 jobs:
+  notification:
+    name: Real n8n notification and signed callback integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify canonical contracts
+        run: python3 scripts/check_study_contracts.py
+      - name: Execute real RabbitMQ n8n PostgreSQL notification and callback recovery
+        run: python3 scripts/test_notifications.py
+      - name: Publish synthetic workflow and JUnit evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: real-n8n-notification-results
+          path: |
+            .local/notification-*/TEST-real-n8n.xml
+            .local/notification-*/full-path.json
+            .local/notification-*/controlled-notifications.html
+            .local/notification-*/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   event-delivery:
     name: Study Kafka RabbitMQ delivery integration
     runs-on: ubuntu-24.04

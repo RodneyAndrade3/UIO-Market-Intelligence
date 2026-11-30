@@ -46,7 +46,7 @@ class AccountMigrationTest {
         jdbc.execute("CREATE TABLE accounts.migration_sentinel (value TEXT PRIMARY KEY)");
         jdbc.update("INSERT INTO accounts.migration_sentinel VALUES ('synthetic-v1-data')");
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
         flyway.validate();
         UUID accountId = UUID.randomUUID();
         UUID subject = UUID.randomUUID();

@@ -419,6 +419,20 @@ ordinary isolated image/unit checks continue without a database dependency.
 No real Supabase/MS-03 integration, institutional acceptance, Kafka publication,
 QA/AWS deployment or task completion is established by this gate.
 
+## SCRUM-24 real workflow gate
+
+`Real n8n notification and signed callback integration` adds an independent gate
+without removing existing lint, service, web, policy or SCRUM-21/22/23 checks.
+`scripts/test_notifications.py` imports and publishes the sanitized workflow in
+the pinned n8n image, delivers real AMQP commands with confirms, records the
+controlled local destination and forwards a signed callback through MS-01 and
+mTLS to MS-02's owned PostgreSQL database. Synthetic fault injection tests lost
+HTTP responses, destination/callback failures, concurrency and runtime restarts.
+The direct adapter protocol case is explicitly distinguished from real n8n
+executions. The job publishes JUnit, sanitized logs, visible HTML and correlated
+command/outcome/execution evidence, excluding credentials and n8n/TLS databases.
+This gate does not certify an external notification provider or QA/cloud release.
+
 `Study Kafka RabbitMQ delivery integration` independently runs
 `scripts/test_event_delivery.py` with `-PdeliveryIntegration check`, attaching
 `deliveryTest` to the MS-02 check task. It creates its own synthetic PostgreSQL,
