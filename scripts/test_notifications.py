@@ -412,11 +412,13 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
             assert count('studies.notification_outcome', data['commandId'], 'studies_test') == 1
         case('component_uncertain_destination_and_callback_acknowledgements', uncertain_results)
 
-        # Stop the real runtime cleanly before copying SQLite, retaining execution records without credentials.
-        run(['docker', 'exec', n8n, 'sh', '-c', "pkill -TERM -f 'n8n start$' || true"], capture_output=True)
-        wait(lambda: subprocess.run(['docker', 'exec', n8n, 'pgrep', '-f', 'n8n start$'],
-                                    capture_output=True).returncode == 1, 'n8n did not stop cleanly', seconds=45)
+        # Stop every process before taking a consistent SQLite + WAL snapshot. n8n changes its process
+        # title, so matching the original CLI command line is not a reliable shutdown boundary.
+        time.sleep(2)
+        run(['docker', 'stop', '--time=5', n8n], capture_output=True)
         run(['docker', 'cp', f'{n8n}:/home/node/.n8n/database.sqlite', str(folder / 'executions.sqlite')], capture_output=True)
+        subprocess.run(['docker', 'cp', f'{n8n}:/home/node/.n8n/database.sqlite-wal',
+                        str(folder / 'executions.sqlite-wal')], capture_output=True, check=False)
         db = sqlite3.connect(folder / 'executions.sqlite')
         try:
             records = db.execute('SELECT id, status, workflowId FROM execution_entity').fetchall()
@@ -425,7 +427,13 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
         assert any(r[1] == 'success' for r in records), 'No persisted real n8n execution'
         assert any(str(r[0]) == outcome['executionId'] and r[1] == 'success' for r in records), 'First outcome lacks successful persisted n8n execution'
         assert all(outcome[key] == first[key] for key in ('environment', 'commandId', 'eventId', 'correlationId'))
+        logical_runs = json.loads(sql('automation_test', "SELECT json_agg(json_build_object("
+            "'commandId', command_id, 'eventId', command->>'eventId', 'correlationId', command->>'correlationId', "
+            "'executionId', execution_id, 'state', state)) FROM receipt"))
+        persisted_ids = {str(row[0]) for row in records}
+        assert all(row['executionId'] in persisted_ids or row['executionId'] == '999999' for row in logical_runs), 'Missing real n8n execution record'
         evidence = {'workflowId': 'uioStudyNotificationV1', 'n8nVersion': '2.49.8', 'executions': records,
+                    'logicalRuns': logical_runs, 'componentOnlyExecutionIds': ['999999'],
                     'firstCommand': first, 'firstOutcome': outcome,
                     'n8nImageDigests': json.loads(run(['docker', 'image', 'inspect', IMAGE, '--format', '{{json .RepoDigests}}'],
                                                     capture_output=True, text=True).stdout),
@@ -436,6 +444,8 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
                     'callbackCount': int(sql('studies_test', 'SELECT count(*) FROM studies.notification_outcome'))}
         (folder / 'full-path.json').write_text(json.dumps(evidence, indent=2))
         (folder / 'executions.sqlite').unlink()  # Contains credential metadata; never publish it.
+        (folder / 'executions.sqlite-wal').unlink(missing_ok=True)
+        (folder / 'executions.sqlite-shm').unlink(missing_ok=True)
         print(f'Real n8n evidence: {folder}', flush=True)
     except Exception as error:
         if not suite.findall('.//failure'):
@@ -448,6 +458,8 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
         ET.ElementTree(suite).write(folder / 'TEST-real-n8n.xml', encoding='utf-8', xml_declaration=True)
         (folder / 'credentials.json').unlink(missing_ok=True)
         (folder / 'executions.sqlite').unlink(missing_ok=True)
+        (folder / 'executions.sqlite-wal').unlink(missing_ok=True)
+        (folder / 'executions.sqlite-shm').unlink(missing_ok=True)
         for name in reversed(containers):
             with (folder / (name + '.log')).open('w', encoding='utf-8') as log:
                 subprocess.run(['docker', 'logs', name], stdout=log, stderr=subprocess.STDOUT, check=False)
