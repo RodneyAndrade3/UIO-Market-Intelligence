@@ -271,6 +271,9 @@ Reports include route latency samples, counts, errors, stop conditions, drain ti
 recovery timing, JUnit, screenshots, a sanitized correlation trace, executed JAR
 SHA-256 values, source SHA/dirty status and container image IDs/registry digests.
 JUnit distinguishes browser, integration/functional and load checks. Unit/security
+evidence also includes a real SQLite snapshot/file-release regression, so Windows
+can remove private n8n snapshots after exporting the sanitized execution records.
+Existing unit/security
 and component JUnit remain in their existing service/web jobs. Publish only the
 CI allowlist: never upload `.env`, TLS, n8n SQLite databases or credentials.
 

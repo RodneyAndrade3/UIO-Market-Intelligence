@@ -3,6 +3,7 @@
 Run via test_foundation.py. Infrastructure and component checks are shared with SCRUM-24.
 """
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -20,6 +21,32 @@ STUDY = {'businessIdea': 'Synthetic coffee shop', 'objective': 'Inspect syntheti
          'proposedAudience': 'Hypothesis: commuters; requires actual evidence'}
 
 
+def execution_records(path):
+    # sqlite3's transaction context does not close its file handle on exit.
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute('SELECT id,status,workflowId FROM execution_entity').fetchall()
+
+
+def snapshot_cleanup_probe(folder):
+    suite = ET.Element('testsuite', name='foundation.unit.snapshot', tests='1', failures='0')
+    case = ET.SubElement(suite, 'testcase', classname='unit.sqlite', name='snapshot_read_releases_file_for_cleanup')
+    path = folder / ('snapshot-probe-' + uuid.uuid4().hex + '.sqlite')
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            db.execute('CREATE TABLE execution_entity(id TEXT,status TEXT,workflowId TEXT)')
+            db.execute("INSERT INTO execution_entity VALUES ('1','success','synthetic')")
+            db.commit()
+        assert execution_records(path) == [('1', 'success', 'synthetic')]
+        path.unlink()  # Windows rejects this while any SQLite reader still owns the file.
+        assert not path.exists()
+    except Exception as error:
+        suite.set('failures', '1')
+        ET.SubElement(case, 'failure', message=type(error).__name__).text = 'Snapshot reader or file release failed'
+        raise
+    finally:
+        ET.ElementTree(suite).write(folder / 'TEST-snapshot-unit.xml', encoding='utf-8', xml_declaration=True)
+
+
 class Foundation:
     def __init__(self, duration):
         self.duration = duration
@@ -34,6 +61,7 @@ class Foundation:
 
     def prepare(self, context):
         self.context = context
+        snapshot_cleanup_probe(context['folder'])
         run, start, port, env = (context[k] for k in ('run', 'start', 'port', 'env'))
         self.internal_network = run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', context['network']],
                                     capture_output=True, text=True).stdout.strip() == 'true'
@@ -415,8 +443,7 @@ class Foundation:
         c['run'](['docker', 'stop', '--time=5', c['n8n']], capture_output=True)
         c['run'](['docker', 'cp', f'{c["n8n"]}:/home/node/.n8n/database.sqlite', str(c['folder'] / 'executions.sqlite')], capture_output=True)
         subprocess.run(['docker', 'cp', f'{c["n8n"]}:/home/node/.n8n/database.sqlite-wal', str(c['folder'] / 'executions.sqlite-wal')], capture_output=True)
-        with sqlite3.connect(c['folder'] / 'executions.sqlite') as db:
-            records = db.execute('SELECT id,status,workflowId FROM execution_entity').fetchall()
+        records = execution_records(c['folder'] / 'executions.sqlite')
         successes = {str(row[0]) for row in records if row[1] == 'success'}
         logical = json.loads(self.sql('automation_test', "SELECT json_agg(json_build_object('executionId',execution_id,'commandId',command_id)) FROM receipt"))
         assert all(row['executionId'] in successes for row in logical), 'Logical result lacks successful real n8n execution'
