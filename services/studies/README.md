@@ -4,7 +4,8 @@ Java 25 / Spring Boot 4.2.0, independently built with Gradle 9.2.1. Plain Java
 domain rules and application ports sit inside gRPC and owned JDBC adapters.
 MS-02 alone writes `studies_db`; MS-01 has no study SQL or credentials. Flyway V1
 is preserved; V2 adds Draft studies, immutable receipts and pending outbox records.
-No business REST endpoint or broker publisher runs here.
+V3 adds durable fact delivery, inbox receipts and addressed notification work.
+MS-02 runs the relay/projection workers; MS-01 retains the public REST facade.
 
 ## CreateStudy v1 and service identity
 
@@ -59,9 +60,65 @@ failure rolls back all three. Original snapshots survive service restart.
 Outbox columns hold event identity, environment, schema/aggregate versions,
 correlation and occurrence time, alongside JSON payload. The
 [event schema](../../contracts/events/studies/v1/StudyCreated.schema.json)
-describes the envelope assembled from those columns. `published_at` stays null.
-Kafka/RabbitMQ relay, retry and delivery belong to SCRUM-23; a committed row does
-not establish publication.
+describes the envelope assembled from those columns. A committed row becomes
+eligible for the Kafka relay; commit alone does not establish publication.
+
+## Delivery and recovery
+
+The MS-02 workers publish committed facts to Kafka, project them into one
+logical command using the owned inbox/receipt transaction, and dispatch to
+RabbitMQ with confirms and mandatory routing. See the
+[event delivery contract](../../contracts/events/README.md) and
+[SCRUM-24 command/idempotency contract](../../contracts/commands/README.md).
+The n8n consumer and signed callback remain SCRUM-24.
+
+Each durable claim commits before broker I/O, increments attempts and holds a
+60-second lease with a unique fencing token. Concurrent workers use PostgreSQL
+`FOR UPDATE SKIP LOCKED`. A restart can reclaim expired leases; an expired final
+attempt becomes FAILED. Only the current token can finish or reschedule work.
+Five attempts use exponential backoff starting at two seconds, capped at five
+minutes. Broker calls have bounded timeouts. The scheduler polls every second;
+Kafka infrastructure failures back off up to one minute while keeping offsets
+uncommitted. Pending inbox rows are processed independently from Kafka replay.
+No payload/credential/exception message is logged; only failure class names are
+stored. SQL/broker outages cannot establish successful publication.
+
+Inspect failures using the owner's SQL connection:
+
+```sql
+SELECT event_id, delivery_state, attempts, next_attempt_at, last_error FROM studies.outbox
+WHERE delivery_state = 'FAILED';
+SELECT id, topic, partition_id, record_offset, attempts, last_error FROM studies.event_inbox
+WHERE delivery_state = 'FAILED';
+SELECT command_id, event_id, attempts, last_error FROM studies.notification_command
+WHERE delivery_state = 'FAILED';
+```
+
+Preserve failed rows and diagnostic evidence. Repair broker availability,
+topology/permissions or a deployed handler defect first. Confirm the original
+environment and identity, then reset only the reviewed FAILED row in a local
+transaction. For example, bind `:command_id` to the selected UUID:
+
+```sql
+BEGIN;
+SELECT command_id, event_id, body FROM studies.notification_command
+WHERE command_id = :command_id AND delivery_state = 'FAILED' FOR UPDATE;
+UPDATE studies.notification_command
+SET delivery_state = 'PENDING', attempts = 0, next_attempt_at = now(),
+    lease_token = NULL, lease_until = NULL
+WHERE command_id = :command_id AND delivery_state = 'FAILED';
+COMMIT;
+```
+
+Use the same procedure for `studies.outbox/event_id` or `studies.event_inbox/id`.
+Retain original bodies, event/command/correlation IDs and receipts; never delete
+receipts or regenerate IDs to retry. Malformed, foreign-environment or conflicting
+identity records stay quarantined unless a reviewed compatible handler can
+process the unchanged record. Poison work is never automatically requeued after
+its attempt budget. Kafka may advance past a terminal quarantine because the raw
+record is retained in SQL. Dead-lettered RabbitMQ consumer work follows the
+separate recovery contract. These guarantees establish one logical command and
+at least once physical delivery; they do not prove exactly once notification.
 
 ## Configuration and checks
 
@@ -71,10 +128,22 @@ on `STUDIES_GRPC_PORT` (9091 default), without a Compose host port. Health uses
 HTTP 8080. `UIO_ENVIRONMENT` defaults to local. Deployment must supply managed
 service certificates; no AWS or PKI deployment is performed.
 
+Delivery is enabled by default. Set `KAFKA_BOOTSTRAP_SERVERS`, `RABBITMQ_HOST`,
+`RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` and `RABBITMQ_VHOST`;
+Compose supplies the local values and scopes topics/queues to `UIO_ENVIRONMENT`
+(lowercase letters, digits and hyphens, at most 32 characters). The local worker
+creates a three-partition Kafka topic with replication factor one and durable
+RabbitMQ quorum topology. Broker ACLs, TLS, replication and provisioning for
+nonlocal deployments require deployment hardening. No cloud resources are changed.
+`UIO_DELIVERY_ENABLED=false` permits the independent REST/gRPC regression runner
+to test study persistence without brokers; the dedicated delivery suite always
+uses all three real dependencies.
+
 ```sh
 bash services/studies/gradlew -p services/studies --no-daemon clean check bootJar
 python scripts/check_study_contracts.py
 python scripts/test_studies.py
+python scripts/test_event_delivery.py
 docker build -t uio/studies:local services/studies
 ```
 
@@ -90,4 +159,17 @@ own container/processes; existing local databases are untouched.
 service check with explicit test variables; absent variables fail. Ordinary
 unit/image builds need no database. The CI integration job runs the full runner.
 
+The delivery runner creates only disposable, randomly named containers, loopback
+ports, synthetic credentials and its own database. JUnit exercises uncommitted
+and rolled-back studies, concurrent duplicate events, atomic projection rollback,
+lost Kafka/RabbitMQ confirms, expired leases and fencing, poison/conflicting
+events, bounded failure/recovery, mandatory returns, real broker outages, queue
+persistence after RabbitMQ restart and actual MS-02 process restart. It preserves
+logs under ignored `.local/delivery-*` and removes only its own containers.
+CI runs `deliveryTest` and uploads actual JUnit XML, reports and broker logs while
+retaining all existing checks. No n8n destination or external provider is called.
+
 Implementation reference: [gRPC Java TLS and client authentication](https://github.com/grpc/grpc-java/blob/master/SECURITY.md).
+Delivery references: [Kafka producer acknowledgements and idempotence](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/producer/KafkaProducer.html),
+[RabbitMQ publisher confirms](https://www.rabbitmq.com/docs/confirms) and
+[RabbitMQ Java client](https://www.rabbitmq.com/client-libraries/java-api-guide).

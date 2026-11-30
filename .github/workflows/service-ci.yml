@@ -19,6 +19,37 @@ defaults:
     shell: bash
 
 jobs:
+  event-delivery:
+    name: Study Kafka RabbitMQ delivery integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run isolated PostgreSQL Kafka and RabbitMQ recovery tests
+        run: python3 scripts/test_event_delivery.py
+      - name: Report executed delivery tests
+        if: always()
+        run: python3 scripts/ci_tests.py java services/studies
+      - name: Publish real JUnit and broker evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: event-delivery-results
+          path: |
+            services/studies/build/test-results/**/TEST-*.xml
+            services/studies/build/reports/
+            .local/ci/studies/test-status.json
+            .local/delivery-*/*.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   study-integration:
     name: Study REST gRPC PostgreSQL integration
     runs-on: ubuntu-24.04

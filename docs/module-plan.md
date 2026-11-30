@@ -45,7 +45,9 @@ MS-01. SCRUM-19 starts the brokers and n8n, but does not implement that path.
 An eventual outbox needs atomic owner transaction writes, durable pending reads,
 publish acknowledgement handling, retry/recovery and deduplicated consumers.
 The educational example's incomplete relay is not reused or treated as delivery
-evidence. SCRUM-22 implements the atomic pending outbox; its publisher remains SCRUM-23.
+evidence. SCRUM-22 implements the atomic pending outbox; SCRUM-23 adds its Kafka
+relay and the MS-02 inbox/command worker with durable RabbitMQ dispatch. See
+[delivery and recovery](../services/studies/README.md#delivery-and-recovery).
 
 MQTT remains the isolated MS-10 → n8n operational telemetry path: TLS, topic ACLs,
 QoS 1, event IDs, non-retained messages and bounded expiry; no study contents or

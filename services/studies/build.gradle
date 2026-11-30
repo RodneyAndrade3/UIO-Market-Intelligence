@@ -24,6 +24,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.apache.kafka:kafka-clients'
+    implementation 'com.rabbitmq:amqp-client'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
@@ -63,7 +65,7 @@ protobuf {
 }
 checkstyleMain { exclude '**/ec/uio/contracts/**' }
 
-tasks.named('test') { useJUnitPlatform { excludeTags 'postgres' } }
+tasks.named('test') { useJUnitPlatform { excludeTags 'postgres', 'delivery' } }
 tasks.register('postgresTest', Test) {
     description = 'Verify isolated real PostgreSQL migrations, concurrency and atomic rollback.'
     testClassesDirs = sourceSets.test.output.classesDirs
@@ -74,4 +76,16 @@ tasks.register('postgresTest', Test) {
 }
 if (providers.gradleProperty('studyIntegration').isPresent()) {
     tasks.named('check') { dependsOn 'postgresTest' }
+}
+tasks.register('deliveryTest', Test) {
+    description = 'Verify durable delivery against isolated real PostgreSQL, Kafka and RabbitMQ.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    useJUnitPlatform { includeTags 'delivery' }
+    dependsOn 'bootJar'
+}
+if (providers.gradleProperty('deliveryIntegration').isPresent()) {
+    tasks.named('check') { dependsOn 'deliveryTest' }
 }

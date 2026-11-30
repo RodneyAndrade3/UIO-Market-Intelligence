@@ -71,7 +71,8 @@ def main():
         env['TEST_STUDIES_PORT'] = str(grpc_port)
         service_env = {**env, 'DB_URL': env['STUDIES_TEST_DB_URL'], 'DB_USER': 'test_owner', 'DB_PASSWORD': password,
                        'SERVICE_CERTIFICATE': str(tls / 'studies.crt'), 'SERVICE_PRIVATE_KEY': str(tls / 'studies.key'),
-                       'STUDIES_GRPC_PORT': str(grpc_port), 'SERVER_PORT': str(http_port), 'UIO_ENVIRONMENT': 'test'}
+                       'STUDIES_GRPC_PORT': str(grpc_port), 'SERVER_PORT': str(http_port), 'UIO_ENVIRONMENT': 'test',
+                       'UIO_DELIVERY_ENABLED': 'false'}
         java = str(Path(env['JAVA_HOME']) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')) if env.get('JAVA_HOME') else 'java'
         with (folder / 'studies-runtime.log').open('w', encoding='utf-8') as log:
             for phase in ('create', 'restart'):

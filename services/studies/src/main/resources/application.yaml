@@ -36,6 +36,14 @@ management:
 
 uio:
   environment: ${UIO_ENVIRONMENT:local}
+  delivery:
+    enabled: ${UIO_DELIVERY_ENABLED:true}
+    kafka-bootstrap: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    rabbit-host: ${RABBITMQ_HOST:localhost}
+    rabbit-port: ${RABBITMQ_PORT:5672}
+    rabbit-user: ${RABBITMQ_USER:}
+    rabbit-password: ${RABBITMQ_PASSWORD:}
+    rabbit-vhost: ${RABBITMQ_VHOST:uio-local}
   grpc:
     port: ${STUDIES_GRPC_PORT:9091}
     certificate: ${SERVICE_CERTIFICATE}

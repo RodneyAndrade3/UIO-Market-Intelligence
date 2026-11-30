@@ -80,7 +80,8 @@ SCRUM-19 supplies the executable two-service foundation: independent Gradle buil
 with Java 25 and Spring Boot 4.2.0, Flyway migrations, owned PostgreSQL instances,
 a minimal React/MVVM welcome shell, Kafka, RabbitMQ and n8n. SCRUM-22 adds
 Draft creation through authenticated REST/mTLS gRPC and an atomic pending outbox.
-Broker publication and notification delivery remain SCRUM-23.
+SCRUM-23 adds the Kafka relay, durable inbox projection and confirmed RabbitMQ
+notification command delivery. The n8n workflow and callback remain SCRUM-24.
 
 SCRUM-21 adds configurable Supabase sign-in, the authenticated MS-01 account
 route and tested [study authorization contracts](contracts/authorization/v1/README.md).
