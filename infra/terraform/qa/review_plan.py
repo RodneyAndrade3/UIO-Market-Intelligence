@@ -14,7 +14,7 @@ PROFILE = "default"
 
 def read_aws(service, operation, *args):
     command = ["aws", service, operation, *args, "--profile", PROFILE, "--region", REGION,
-               "--output", "json", "--no-cli-pager"]
+               "--output", "json", "--no-cli-pager", "--cli-connect-timeout", "6", "--cli-read-timeout", "15"]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         code = re.search(r"\(([A-Za-z0-9.]+)\)", result.stderr)

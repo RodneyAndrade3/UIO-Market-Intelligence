@@ -260,7 +260,7 @@ jobs:
         run: actionlint -color
       - name: Validate temporary QA configuration with mocked AWS
         run: |
-          python3 -m unittest discover -s infra/terraform/qa -p test_review_plan.py
+          python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
           curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
@@ -271,6 +271,12 @@ jobs:
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
             "$RUNNER_TEMP/terraform" -chdir="$root" test
           done
+      - name: Render locked QA controllers without cluster access
+        run: |
+          curl --fail --silent --show-error --location https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz --output "$RUNNER_TEMP/helm.tgz"
+          echo "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  $RUNNER_TEMP/helm.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP" linux-amd64/helm
+          python3 infra/terraform/qa/render_controllers.py --helm "$RUNNER_TEMP/linux-amd64/helm" --vpc-id vpc-fixture --output .local/qa-controllers
       - name: Scan tracked source for secrets with redacted output
         run: |
           mkdir -p .local/scan

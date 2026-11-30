@@ -1,0 +1,97 @@
+{
+  "load-balancer": {
+    "version": "3.7.0",
+    "sha256": "18cf3fd4e3281cf52a4d925435ad1f85a4a7659e16ec83163edcaf333345d867",
+    "url": "https://aws.github.io/eks-charts/aws-load-balancer-controller-3.7.0.tgz",
+    "values": {
+      "serviceAccount": {
+        "create": true,
+        "name": "aws-load-balancer-controller"
+      },
+      "nodeSelector": {
+        "uio.example/service": "platform"
+      },
+      "replicaCount": 2,
+      "enableServiceMutatorWebhook": false,
+      "enableShield": false,
+      "enableWaf": false,
+      "enableWafv2": false,
+      "region": "us-east-1",
+      "clusterName": "uio-qa-session"
+    }
+  },
+  "secrets": {
+    "version": "1.6.2",
+    "sha256": "edd883f72bc915ca37c0cf0ca303de47ec15a13b281dd80282a2be271d322738",
+    "url": "https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts/secrets-store-csi-driver-1.6.2.tgz",
+    "values": {
+      "syncSecret": {
+        "enabled": false
+      },
+      "enableSecretRotation": true,
+      "tokenRequests": [
+        {
+          "audience": "pods.eks.amazonaws.com"
+        }
+      ],
+      "linux": {
+        "tolerations": [
+          {
+            "operator": "Exists"
+          }
+        ]
+      }
+    }
+  },
+  "ascp": {
+    "version": "3.2.0",
+    "sha256": "58a8fa3bf7c50bd5b073aebb2389aa390b050c7e86664753fe2058acbfc677aa",
+    "url": "https://github.com/aws/secrets-store-csi-driver-provider-aws/releases/download/3.2.0/secrets-store-csi-driver-provider-aws-3.2.0.tgz",
+    "values": {
+      "secrets-store-csi-driver": {
+        "install": false
+      },
+      "tolerations": [
+        {
+          "operator": "Exists"
+        }
+      ]
+    }
+  },
+  "metrics": {
+    "version": "3.14.0",
+    "sha256": "c2ca1185c01e6e7f53dd1b7d131f0c9b3fa50e003ed068b784563a1b5a3422a1",
+    "url": "https://github.com/kubernetes-sigs/metrics-server/releases/download/metrics-server-helm-chart-3.14.0/metrics-server-3.14.0.tgz",
+    "values": {
+      "nodeSelector": {
+        "uio.example/service": "platform"
+      },
+      "replicas": 2
+    }
+  },
+  "autoscaler": {
+    "version": "9.59.0",
+    "sha256": "90276dafe65cf5d4328ef8313baf6cfb9d130683e0c9f3c28a03b4d8a9ed8f6e",
+    "url": "https://github.com/kubernetes/autoscaler/releases/download/cluster-autoscaler-chart-9.59.0/cluster-autoscaler-9.59.0.tgz",
+    "values": {
+      "cloudProvider": "aws",
+      "awsRegion": "us-east-1",
+      "autoDiscovery": {
+        "clusterName": "uio-qa-session"
+      },
+      "rbac": {
+        "serviceAccount": {
+          "create": true,
+          "name": "cluster-autoscaler"
+        }
+      },
+      "nodeSelector": {
+        "uio.example/service": "platform"
+      },
+      "extraArgs": {
+        "balance-similar-node-groups": false,
+        "skip-nodes-with-system-pods": true
+      }
+    }
+  }
+}

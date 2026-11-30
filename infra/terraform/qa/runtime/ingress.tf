@@ -53,7 +53,7 @@ resource "aws_lb" "internal" {
   name                       = "uio-qa-session"
   internal                   = true
   load_balancer_type         = "application"
-  subnets                    = local.private_subnets
+  subnets                    = [for subnet in aws_subnet.ingress : subnet.id]
   security_groups            = [aws_security_group.alb.id]
   drop_invalid_header_fields = true
 }
@@ -82,7 +82,7 @@ resource "aws_lb_listener" "internal" {
 }
 resource "aws_apigatewayv2_vpc_link" "qa" {
   name               = "uio-qa-session"
-  subnet_ids         = local.private_subnets
+  subnet_ids         = [for subnet in aws_subnet.ingress : subnet.id]
   security_group_ids = [aws_security_group.link.id]
 }
 
