@@ -244,7 +244,10 @@ reconciles the original IDs. It also exercises the destination and facade callba
 outages. After broker readiness, the runner explicitly restarts n8n and republishes
 the same stored workflow to clear trigger deactivation/backoff after lost broker DNS; this is operator-style runtime
 recovery, not a claim of immediate automatic n8n reconnection. It then verifies
-durable retry after worker restart. Existing component suites retain
+destination readiness and redelivers the exact original command, because bounded
+n8n attempts can dead-letter during that outage. This operator-style recovery must
+also deduplicate an original delivery still in flight. Callback retry after worker
+restart retains the exact durable body. Existing component suites retain
 their lost-acknowledgement, poison-message, lease and retry-exhaustion coverage.
 
 The load mix is 80% `/api/v1/account` reads and 20% idempotent

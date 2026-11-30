@@ -229,6 +229,11 @@ class Foundation:
                  'Recovery command missing')
             run(['docker', 'start', c['adapter']], capture_output=True)
             command = self.command_for(delayed['id'])
+            wait(lambda: request(c['destination'], headers=c['auth'])[0] == 200, 'Destination recovery readiness')
+            # Bounded n8n attempts can dead-letter while the destination is offline.
+            # Operator redelivery uses the exact committed command, even if an earlier
+            # delivery is still in flight; the logical effect must remain singular.
+            c['publish'](command)
             c['completed'](command)
             run(['docker', 'stop', '--time=3', c['accounts']], capture_output=True)
             # Replay the durable callback with the same body while the facade is down.
