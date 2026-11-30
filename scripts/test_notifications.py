@@ -118,7 +118,8 @@ def main():
                                  '-p', f'127.0.0.1:{rabbit_port}:15672'], 'rabbitmq:4.2.1-management-alpine')
         wait(lambda: subprocess.run(['docker', 'exec', pg, 'pg_isready', '-h', '127.0.0.1', '-U', 'test_owner'],
                                     capture_output=True).returncode == 0, 'PostgreSQL readiness')
-        wait(lambda: subprocess.run(['docker', 'exec', rabbit, 'rabbitmq-diagnostics', '-q', 'ping'],
+        # Root diagnostics can race bootstrap and create a root-owned Erlang cookie.
+        wait(lambda: subprocess.run(['docker', 'exec', '--user', 'rabbitmq', rabbit, 'rabbitmq-diagnostics', '-q', 'ping'],
                                     capture_output=True).returncode == 0, 'RabbitMQ readiness')
         for database in ('accounts_test', 'studies_test', 'automation_test'):
             run(['docker', 'exec', pg, 'createdb', '-U', 'test_owner', database], capture_output=True)
@@ -352,7 +353,7 @@ console.log(q.messageCount);await c.close()})().catch(()=>process.exit(1));
             run(['docker', 'start', n8n], capture_output=True)
             run(['docker', 'exec', proxy, 'rm', '/tmp/hold-notify'], capture_output=True)
             run(['docker', 'restart', rabbit], capture_output=True)
-            wait(lambda: subprocess.run(['docker', 'exec', rabbit, 'rabbitmq-diagnostics', '-q', 'ping'],
+            wait(lambda: subprocess.run(['docker', 'exec', '--user', 'rabbitmq', rabbit, 'rabbitmq-diagnostics', '-q', 'ping'],
                                         capture_output=True).returncode == 0, 'Rabbit restart readiness')
             run(['docker', 'exec', '-d', n8n, 'sh', '-c', 'n8n start > /tmp/runtime.log 2>&1'], capture_output=True)
             completed(data)
