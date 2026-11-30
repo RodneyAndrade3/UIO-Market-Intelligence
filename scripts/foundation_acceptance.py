@@ -214,6 +214,7 @@ class Foundation:
             # n8n can retain activation backoff after broker DNS disappears. Restart the
             # runtime explicitly; the queue, workflow and original command stay durable.
             run(['docker', 'restart', c['n8n']], capture_output=True)
+            run(['docker', 'exec', c['n8n'], 'n8n', 'publish:workflow', '--id=uioStudyNotificationV1'], capture_output=True)
             run(['docker', 'exec', '-d', c['n8n'], 'sh', '-c', 'n8n start > /tmp/runtime.log 2>&1'], capture_output=True)
             wait(lambda: request(f'http://127.0.0.1:{c["n8n_port"]}/healthz/readiness')[0] == 200, 'n8n recovery readiness')
             c['completed'](command)

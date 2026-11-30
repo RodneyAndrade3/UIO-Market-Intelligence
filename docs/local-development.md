@@ -241,8 +241,8 @@ HTTP, Kafka, RabbitMQ and callback retries retain their identifiers and must kee
 one logical study, command, notification and result. The recovery case commits an
 HTTP request while both brokers are down, restarts MS-02 and the brokers, then
 reconciles the original IDs. It also exercises the destination and facade callback
-outages. After broker readiness, the runner explicitly restarts n8n to clear
-trigger activation backoff after lost broker DNS; this is operator-style runtime
+outages. After broker readiness, the runner explicitly restarts n8n and republishes
+the same stored workflow to clear trigger deactivation/backoff after lost broker DNS; this is operator-style runtime
 recovery, not a claim of immediate automatic n8n reconnection. It then verifies
 durable retry after worker restart. Existing component suites retain
 their lost-acknowledgement, poison-message, lease and retry-exhaustion coverage.
