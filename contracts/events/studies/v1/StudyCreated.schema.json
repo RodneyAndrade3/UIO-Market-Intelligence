@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:uio:studies:StudyCreated:v1",
-  "title": "StudyCreated outbox envelope v1 (relay pending SCRUM-23)",
+  "title": "StudyCreated committed fact v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["eventId", "eventType", "schemaVersion", "environment", "aggregateId", "aggregateVersion", "correlationId", "occurredAt", "payload"],

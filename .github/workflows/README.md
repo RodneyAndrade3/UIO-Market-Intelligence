@@ -17,6 +17,7 @@ The stable check names are:
 | --- | --- |
 | `Java CI / MS-01 Accounts and Access` | Strict Gradle locks, Checkstyle, compiler warnings as errors, available JUnit tests, `accounts-access.jar` |
 | `Java CI / MS-02 Studies` | Same gates in its own Gradle project, `studies.jar` |
+| `Study Kafka RabbitMQ delivery integration` | Isolated real PostgreSQL/Kafka/RabbitMQ, recovery and failure tests with JUnit |
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
 | `Workflow and infrastructure lint` | actionlint with ShellCheck, redacted Gitleaks scan of the tracked tree, Compose configuration, policy and evidence regression tests |
 | `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
@@ -102,7 +103,7 @@ deployed E2E suites need their own bounded, explicitly authorized environment jo
 | Gate | Status and owner/dependency |
 | --- | --- |
 | MS-01 sign-in, authorization and rejection tests | Integrated SCRUM-21 regressions preserved; real provider and institutional acceptance remain separately pending |
-| MS-02 authenticated Draft creation, ownership, idempotency, REST/gRPC/outbox | SCRUM-22 adds executable unit and real PostgreSQL/mTLS integration checks; broker delivery remains SCRUM-23 |
+| MS-02 authenticated Draft creation, ownership, idempotency, REST/gRPC/outbox | SCRUM-22 adds unit and PostgreSQL/mTLS checks; SCRUM-23 adds real broker delivery/recovery checks |
 | Web sign-in/study unit, functional and E2E tests | Pending the corresponding SCRUM-21/SCRUM-22 client increments and real test runner |
 | Bounded notification/load suite (RNF-026) | Pending SCRUM-26 executable suite; no existing load suite is removed or represented as passing |
 | Geographic contracts, questionnaire/model schemas, evidence references, numerical checks | Later service increments own real schemas/fixtures; add isolated jobs, without paid geographic/model requests in foundation CI |
@@ -417,3 +418,15 @@ Integration tasks are attached to `check` with `-PstudyIntegration` in the runne
 ordinary isolated image/unit checks continue without a database dependency.
 No real Supabase/MS-03 integration, institutional acceptance, Kafka publication,
 QA/AWS deployment or task completion is established by this gate.
+
+`Study Kafka RabbitMQ delivery integration` independently runs
+`scripts/test_event_delivery.py` with `-PdeliveryIntegration check`, attaching
+`deliveryTest` to the MS-02 check task. It creates its own synthetic PostgreSQL,
+Kafka and RabbitMQ containers and removes only those containers. Real JUnit XML,
+HTML reports and broker/process logs are retained for seven days. It verifies
+rollback visibility, duplicate/concurrent projection, lost confirmations, leases,
+bounded retries/quarantine, mandatory returns, RabbitMQ redelivery/dead-lettering,
+broker outages and persistence, and packaged MS-02 process recovery. The n8n
+workflow/callback, controlled notification destination and deployment acceptance
+remain outside this gate. All existing policy, lint, application and image checks
+remain active; branch cleanup stays in its existing disabled apply state.

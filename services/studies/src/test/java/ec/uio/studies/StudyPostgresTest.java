@@ -30,7 +30,7 @@ class StudyPostgresTest {
         jdbc.execute("CREATE TABLE studies.migration_sentinel (value TEXT)");
         jdbc.update("INSERT INTO studies.migration_sentinel VALUES ('synthetic existing data')");
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
         assertThat(jdbc.queryForObject("SELECT value FROM studies.migration_sentinel", String.class)).isEqualTo("synthetic existing data");

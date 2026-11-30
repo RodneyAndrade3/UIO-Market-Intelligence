@@ -71,6 +71,10 @@ services:
       DB_URL: jdbc:postgresql://studies-db:5432/studies_db
       DB_USER: ${STUDIES_DB_USER:?Run python scripts/setup_local.py}
       DB_PASSWORD: ${STUDIES_DB_PASSWORD:?Run python scripts/setup_local.py}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?Run python scripts/setup_local.py}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local.py}
       SERVICE_CERTIFICATE: /run/uio-tls/studies.crt
       SERVICE_PRIVATE_KEY: /run/uio-tls/studies.key
       SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
