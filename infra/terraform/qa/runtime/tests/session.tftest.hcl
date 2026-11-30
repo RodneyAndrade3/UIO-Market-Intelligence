@@ -80,6 +80,59 @@ run "reject_wrong_environment" {
   variables { environment = "production" }
   expect_failures = [var.environment]
 }
+
+run "private_automation_amqps" {
+  command = plan
+
+  override_resource {
+    target          = aws_security_group.client["automation"]
+    override_during = plan
+    values          = { id = "sg-00000000000000001" }
+  }
+  override_resource {
+    target          = aws_security_group.client["platform"]
+    override_during = plan
+    values          = { id = "sg-00000000000000002" }
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_egress_rule.automation_amqps.security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps.referenced_security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps.ip_protocol == "tcp" &&
+      aws_vpc_security_group_egress_rule.automation_amqps.from_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps.to_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv4 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv6 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps.prefix_list_id == null
+    )
+    error_message = "Automation AMQPS egress must allow exactly TCP 5671 to the platform broker security group."
+  }
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.referenced_security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.ip_protocol == "tcp" &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.from_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.to_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv4 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv6 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation.prefix_list_id == null
+    )
+    error_message = "Broker ingress must accept only TCP 5671 from the automation security group."
+  }
+  assert {
+    condition = (
+      aws_ecs_service.automation.network_configuration[0].security_groups == toset([aws_security_group.client["automation"].id]) &&
+      !aws_ecs_service.automation.network_configuration[0].assign_public_ip
+    )
+    error_message = "Attach only the automation client group to private ECS tasks."
+  }
+  assert {
+    condition     = contains(aws_launch_template.worker["platform"].vpc_security_group_ids, aws_security_group.client["platform"].id)
+    error_message = "Platform broker workers must carry the AMQPS destination group."
+  }
+}
 run "reject_duplicate_application_images" {
   command = plan
   variables {

@@ -18,6 +18,8 @@ The module renders Kubernetes Deployments, Services, HPAs, disruption budgets an
 
 Before activating MS-01, bind Spring HTTPS on 8080, the service-specific config and certificate references, QA Supabase issuer/JWKS, exact callback origins and DB TLS with hostname verification. MS-02 gRPC on 9091 requires its server SAN and the MS-01 SPIFFE identity. Verify nonlocal Kafka client TLS/ACLs, AMQPS, n8n workflow credentials and signed HTTPS callback through MS-01. The integrated clients and local workflow fixtures do not establish those settings. Keep bearer tokens, TLS keys, client passwords and n8n encryption material in scoped secret distribution, outside Terraform values, source, frontend and logs.
 
+The ECS automation task can initiate AMQPS on TCP 5671 to the platform-worker security group. Matching egress on automation and ingress on platform reference each other's security group, with no CIDR or prefix-list grants. The platform group is attached to the broker hosts. Workload network policies and RabbitMQ TLS listener, server certificate validation and client permissions remain required release checks for those shared platform hosts. The Terraform plan test checks both rules, the exact protocol/port, absence of address-based grants and the ECS/worker group associations.
+
 ## State and supervised session
 
 | Boundary | Contents | Retirement rule |
