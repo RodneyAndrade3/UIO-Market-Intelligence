@@ -318,8 +318,12 @@ class Foundation:
                 active += 1
                 peak = max(peak, active)
             route = '/api/v1/studies' if index % 5 == 0 else '/api/v1/account'
+            operation = 'create' if index % 100 == 0 else ('replay' if index % 5 == 0 else 'read')
+            expected = 201 if operation == 'create' else 200
             try:
-                if route.endswith('studies'):
+                if operation == 'create':
+                    status, _ = self.post(f'load-created-{index}', owner=(index // 100) % 20)
+                elif operation == 'replay':
                     status, _ = self.post('load-owner', owner=index % 20)
                 else:
                     status, _ = self.request(self.api + route, headers={'Authorization': 'Bearer ' + self.tokens[index % 20]})
@@ -328,10 +332,11 @@ class Foundation:
             finally:
                 with concurrency_lock:
                     active -= 1
-            sample = {'route': route, 'status': status, 'seconds': time.monotonic() - started,
+            sample = {'route': route, 'operation': operation, 'status': status, 'expected': expected,
+                      'seconds': time.monotonic() - started,
                       'queueSeconds': started - scheduled}
             samples.append(sample)
-            if sum(row['status'] != 200 for row in samples) >= 5 or sample['queueSeconds'] > 2:
+            if sum(row['status'] != row['expected'] for row in samples) >= 5 or sample['queueSeconds'] > 2:
                 stop.set()
         maximum = self.duration * 5
         with ThreadPoolExecutor(max_workers=20) as pool:
@@ -352,14 +357,19 @@ class Foundation:
         if not stop.is_set():
             time.sleep(max(0, began + self.duration - time.monotonic()))
         elapsed = time.monotonic() - began
-        routes = {}
-        for route in ('/api/v1/account', '/api/v1/studies'):
-            rows = [row for row in samples if row['route'] == route]
+        def metrics(rows):
+            if not rows:
+                return {'requests': 0, 'p50Seconds': None, 'p95Seconds': None, 'maxSeconds': None,
+                        'unexpectedErrors': 0}
             values = sorted(row['seconds'] for row in rows)
-            routes[route] = {'requests': len(rows), 'p50Seconds': values[math.ceil(len(values) * .5) - 1],
+            return {'requests': len(rows), 'p50Seconds': values[math.ceil(len(values) * .5) - 1],
                 'p95Seconds': values[math.ceil(len(values) * .95) - 1], 'maxSeconds': max(values),
-                'unexpectedErrors': sum(row['status'] != 200 for row in rows)}
-        errors = sum(row['status'] != 200 for row in samples)
+                'unexpectedErrors': sum(row['status'] != row['expected'] for row in rows)}
+        routes = {route: metrics([row for row in samples if row['route'] == route])
+                  for route in ('/api/v1/account', '/api/v1/studies')}
+        operations = {operation: metrics([row for row in samples if row['operation'] == operation])
+                      for operation in ('read', 'replay', 'create')}
+        errors = sum(row['status'] != row['expected'] for row in samples)
         drain_start = time.monotonic()
         c['wait'](lambda: self.sql('studies_test', 'SELECT count(*) FROM studies.outbox') ==
                   self.sql('studies_test', 'SELECT count(*) FROM studies.notification_outcome'), 'Load pipeline did not drain', seconds=180)
@@ -367,16 +377,21 @@ class Foundation:
             ('studies_test', 'studies.study'), ('studies_test', 'studies.outbox'),
             ('studies_test', 'studies.notification_command'), ('automation_test', 'notification'),
             ('studies_test', 'studies.notification_outcome'))}
+        expected_studies = 24 + math.ceil(maximum / 100)
         passed = (len(samples) == maximum and not stop.is_set() and errors / len(samples) < .01
-                  and all(route['p95Seconds'] <= 2 for route in routes.values()) and len(set(totals.values())) == 1)
+                  and all(row['requests'] and row['p95Seconds'] <= 2 and row['unexpectedErrors'] / row['requests'] < .01
+                          for row in (*routes.values(), *operations.values()))
+                  and set(totals.values()) == {expected_studies})
         report = {'classification': 'sustained local baseline' if self.duration == 900 else 'short local check',
                   'users': 20, 'maximumConcurrency': 20, 'targetRequestsPerSecond': 5,
                   'plannedSeconds': self.duration, 'elapsedSeconds': elapsed, 'maximumRequests': maximum,
-                  'actualRequests': len(samples), 'unexpectedErrors': errors, 'routes': routes,
+                  'actualRequests': len(samples), 'unexpectedErrors': errors, 'routes': routes, 'operations': operations,
                   'actualRequestsPerSecond': len(samples) / elapsed, 'peakInFlightRequests': peak,
                   'httpTimeoutSeconds': 10, 'grpcDeadlineSeconds': 5,
                   'stopCriteria': '5 unexpected errors or scheduling delay >2 seconds; fixed request/time ceiling',
-                  'stoppedEarly': stop.is_set(), 'mix': '80% account reads, 20% idempotent study replays; 20 pre-created studies',
+                  'stoppedEarly': stop.is_set(),
+                  'mix': '80% account reads, 19% idempotent study replays, 1% new creates; 20 pre-created studies',
+                  'maximumLogicalStudies': expected_studies,
                   'coldStart': 'MS-01 restarted; protected JVM/JWKS/directory paths receive no warm-up',
                   'pipelineDrainSeconds': time.monotonic() - drain_start, 'logicalTotals': totals,
                   'applicableTargetsPassed': passed, 'rnf001SustainedLocalEvidence': passed and self.duration == 900,
@@ -384,9 +399,9 @@ class Foundation:
                   'samples': samples}
         (c['folder'] / 'load.json').write_text(json.dumps(report, indent=2))
         suite = ET.Element('testsuite', name='foundation.load.' + ('sustained' if self.duration == 900 else 'short'))
-        for route, metrics in routes.items():
-            test = ET.SubElement(suite, 'testcase', classname='load', name=route, time=str(elapsed))
-            if metrics['p95Seconds'] > 2 or metrics['unexpectedErrors'] / metrics['requests'] >= .01:
+        for label, measured in (*routes.items(), *operations.items()):
+            test = ET.SubElement(suite, 'testcase', classname='load', name=label, time=str(elapsed))
+            if not measured['requests'] or measured['p95Seconds'] > 2 or measured['unexpectedErrors'] / measured['requests'] >= .01:
                 ET.SubElement(test, 'failure', message='RNF-001 p95 or unexpected error threshold exceeded')
         test = ET.SubElement(suite, 'testcase', classname='load', name='volume_stop_and_pipeline_integrity')
         if not passed:

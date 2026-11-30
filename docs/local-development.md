@@ -250,19 +250,21 @@ also deduplicate an original delivery still in flight. Callback retry after work
 restart retains the exact durable body. Existing component suites retain
 their lost-acknowledgement, poison-message, lease and retry-exhaustion coverage.
 
-The load mix is 80% `/api/v1/account` reads and 20% idempotent
-`POST /api/v1/studies` replays, across 20 synthetic owners. Twenty initial creates
+The load mix is 80% `/api/v1/account` reads, 19% idempotent
+`POST /api/v1/studies` replays and 1% new creations, across 20 synthetic owners. Twenty initial creates
 exercise the asynchronous pipeline, whose final cardinalities must match. An
 open arrival schedule targets 5 requests/s with at most 20 concurrent workers;
 the 30/900-second profiles cap measured requests at 150/4500. HTTP calls time out
 at 10 seconds and the existing gRPC deadline is 5 seconds. Stop after five
 unexpected errors or scheduling delay above two seconds. Route p95 must remain
-at most two seconds and unexpected errors below 1%; workload truncation also
+at most two seconds and unexpected errors below 1%, both by route and separately
+for reads, replays and new creations; workload truncation also
 fails. MS-01 restarts before measurement so protected JVM/JWKS/directory paths
 are cold; process-to-readiness time is outside interactive route latency. Provider
 sessions renew before their real expiry. This mix does not benchmark unique
 study creation at 5/s or establish capacity of unimplemented routes.
-The functional setup and load seeds create at most 24 logical studies, with
+The functional setup, seeds and measured traffic create at most 26/69 logical
+studies in the short/sustained profiles, below ten per owner, with
 the same number of logical events, commands, notifications and persisted outcomes.
 
 Reports include route latency samples, counts, errors, stop conditions, drain time,
