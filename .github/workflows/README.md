@@ -79,8 +79,10 @@ Use the workflow's `git archive HEAD` snapshot command for the Gitleaks scan;
 this scans all tracked source without ignored `.env`, tools or dependency trees.
 `setup_local.py` generates ignored local credentials and refuses to overwrite an
 existing environment. No containers or paid external API requests are needed for
-ordinary build/unit/lint CI. Terraform currently contains only a reservation
-README; Terraform validation is pending real configuration, without apply/destroy.
+ordinary build/unit/lint CI. Infrastructure lint also checks Terraform formatting,
+initializes both QA roots with the remote backend disabled and the provider lock
+read-only, validates their schemas and runs plan-only tests with a mock AWS provider.
+The [QA runbook](../../infra/terraform/README.md) covers placement and recovery.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.

@@ -258,6 +258,19 @@ jobs:
         run: python3 scripts/ci_tools.py
       - name: Validate every workflow including shell scripts
         run: actionlint -color
+      - name: Validate temporary QA configuration with mocked AWS
+        run: |
+          python3 -m unittest discover -s infra/terraform/qa -p test_review_plan.py
+          curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
+          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
+          for layer in retained runtime; do
+            root="infra/terraform/qa/$layer"
+            "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
+            "$RUNNER_TEMP/terraform" -chdir="$root" validate
+            "$RUNNER_TEMP/terraform" -chdir="$root" test
+          done
       - name: Scan tracked source for secrets with redacted output
         run: |
           mkdir -p .local/scan
