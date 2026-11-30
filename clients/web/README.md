@@ -79,3 +79,9 @@ provider buttons, invitation validation/enrollment and rendered form
 behavior; they do not prove a real provider login or refresh-token revocation.
 
 Provider reference: [Supabase JavaScript sign-out](https://supabase.com/docs/reference/javascript/auth-signout).
+
+The [foundation acceptance runner](../../docs/local-development.md#foundation-acceptance)
+adds real Chromium navigation against an isolated signed synthetic provider and the
+packaged services. Screenshots and JUnit distinguish browser login/protected-view
+checks from REST creation, which has no web screen yet. Playwright is exactly locked
+as development tooling. This does not replace real provider/institutional acceptance.
