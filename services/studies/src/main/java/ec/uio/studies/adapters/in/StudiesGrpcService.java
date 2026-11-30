@@ -4,6 +4,10 @@ import ec.uio.contracts.studies.v1.CreateStudyRequest;
 import ec.uio.contracts.studies.v1.CreateStudyResponse;
 import ec.uio.contracts.studies.v1.StudiesGrpc;
 import ec.uio.contracts.studies.v1.Study;
+import ec.uio.contracts.studies.v1.NotificationOutcome;
+import ec.uio.contracts.studies.v1.RecordNotificationOutcomeResponse;
+import ec.uio.studies.application.NotificationResult;
+import ec.uio.studies.application.NotificationResults;
 import ec.uio.studies.application.CreateStudy;
 import ec.uio.studies.application.StudyStore;
 import ec.uio.studies.domain.StudyCommand;
@@ -15,7 +19,23 @@ import org.springframework.dao.DataAccessException;
 
 public final class StudiesGrpcService extends StudiesGrpc.StudiesImplBase {
     private final CreateStudy useCase;
-    public StudiesGrpcService(CreateStudy useCase) { this.useCase = useCase; }
+    private final NotificationResults results;
+    public StudiesGrpcService(CreateStudy useCase) { this(useCase, null); }
+    public StudiesGrpcService(CreateStudy useCase, NotificationResults results) { this.useCase = useCase; this.results = results; }
+    @Override public void recordNotificationOutcome(NotificationOutcome request,
+                                                    StreamObserver<RecordNotificationOutcomeResponse> observer) {
+        try {
+            boolean replayed = results.record(new NotificationResult(request.getSchemaVersion(), request.getEnvironment(),
+                    request.getCommandId(), request.getEventId(), request.getCorrelationId(), request.getExecutionId(),
+                    request.getNotificationId(), request.getStatus(), request.getCompletedAt()));
+            observer.onNext(RecordNotificationOutcomeResponse.newBuilder().setReplayed(replayed).build());
+            observer.onCompleted();
+        } catch (IllegalArgumentException error) {
+            observer.onError(Status.FAILED_PRECONDITION.withDescription("OUTCOME_REJECTED").asRuntimeException());
+        } catch (RuntimeException error) {
+            observer.onError(Status.UNAVAILABLE.withDescription("OUTCOME_STORAGE_UNAVAILABLE").asRuntimeException());
+        }
+    }
     @Override public void createStudy(CreateStudyRequest request, StreamObserver<CreateStudyResponse> observer) {
         try {
             var actor = request.getActor();

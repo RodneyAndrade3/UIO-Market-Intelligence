@@ -3,6 +3,7 @@ package ec.uio.studies.adapters.in;
 import ec.uio.studies.application.CreateStudy;
 import ec.uio.studies.application.ScopeCatalog;
 import ec.uio.studies.application.StudyStore;
+import ec.uio.studies.application.NotificationResults;
 import io.grpc.Server;
 import io.grpc.ServerInterceptors;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
@@ -18,14 +19,14 @@ import org.springframework.context.annotation.Configuration;
 public class GrpcConfiguration {
     @Bean CreateStudy createStudy(ScopeCatalog scopes, StudyStore store) { return new CreateStudy(scopes, store); }
     @Bean(initMethod = "start", destroyMethod = "shutdownNow")
-    Server studiesGrpcServer(CreateStudy useCase, @Value("${uio.grpc.port:9091}") int port,
+    Server studiesGrpcServer(CreateStudy useCase, NotificationResults results, @Value("${uio.grpc.port:9091}") int port,
                              @Value("${uio.grpc.certificate}") File certificate,
                              @Value("${uio.grpc.private-key}") File privateKey,
                              @Value("${uio.grpc.trust-certificate}") File trustCertificate) throws IOException {
         var tls = GrpcSslContexts.forServer(certificate, privateKey).trustManager(trustCertificate)
                 .clientAuth(ClientAuth.REQUIRE).build();
         return NettyServerBuilder.forPort(port).sslContext(tls).maxInboundMessageSize(32 * 1024)
-                .addService(ServerInterceptors.intercept(new StudiesGrpcService(useCase),
+                .addService(ServerInterceptors.intercept(new StudiesGrpcService(useCase, results),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-01"))).build();
     }
 }

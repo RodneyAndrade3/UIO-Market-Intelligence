@@ -42,4 +42,20 @@ message Study {
   string created_at = 13;
 }
 message CreateStudyResponse { Study study = 1; bool replayed = 2; }
-service Studies { rpc CreateStudy(CreateStudyRequest) returns (CreateStudyResponse); }
+// Only the authenticated MS-01 workload can forward a verified automation outcome.
+message NotificationOutcome {
+  int32 schema_version = 1;
+  string environment = 2;
+  string command_id = 3;
+  string event_id = 4;
+  string correlation_id = 5;
+  string execution_id = 6;
+  string notification_id = 7;
+  string status = 8;
+  string completed_at = 9;
+}
+message RecordNotificationOutcomeResponse { bool replayed = 1; }
+service Studies {
+  rpc CreateStudy(CreateStudyRequest) returns (CreateStudyResponse);
+  rpc RecordNotificationOutcome(NotificationOutcome) returns (RecordNotificationOutcomeResponse);
+}

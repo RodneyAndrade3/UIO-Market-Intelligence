@@ -173,3 +173,14 @@ Implementation reference: [gRPC Java TLS and client authentication](https://gith
 Delivery references: [Kafka producer acknowledgements and idempotence](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/producer/KafkaProducer.html),
 [RabbitMQ publisher confirms](https://www.rabbitmq.com/docs/confirms) and
 [RabbitMQ Java client](https://www.rabbitmq.com/client-libraries/java-api-guide).
+
+## Notification result reception
+
+`Studies.RecordNotificationOutcome` is private and uses the same required MS-01
+mTLS workload identity as study creation. MS-02 verifies environment plus the
+existing command/event/correlation relationship before persisting one logical
+result in `studies.notification_outcome`. Concurrent identical callbacks replay;
+contradictory callbacks are rejected and recorded for review. Broker dispatch
+remains distinct from that result. A callback timeout does not authorize a new
+command or notification ID. See [callback protocol](../../contracts/commands/README.md)
+and [n8n execution, controlled destination and recovery](../../workflows/n8n/README.md).

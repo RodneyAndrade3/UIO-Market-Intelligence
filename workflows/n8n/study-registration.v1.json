@@ -1,0 +1,116 @@
+{
+  "id": "uioStudyNotificationV1",
+  "name": "UIO controlled study registration v1",
+  "active": false,
+  "nodes": [
+    {
+      "id": "rabbit",
+      "name": "Durable RabbitMQ command",
+      "type": "n8n-nodes-base.rabbitmqTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "queue": "={{ \"uio.\" + $env.UIO_ENVIRONMENT + \".n8n.study-registration.v1\" }}",
+        "options": {
+          "acknowledge": "executionFinishesSuccessfully",
+          "assertQueue": false,
+          "parallelMessages": 4,
+          "jsonParseBody": false,
+          "onlyContent": false
+        }
+      }
+    },
+    {
+      "id": "receive",
+      "name": "Persist receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOMATION_URL + \"/receive\" }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.AUTOMATION_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { command: JSON.parse($json.content), properties: $json.properties, executionId: $execution.id } }}",
+        "options": {
+          "timeout": 8000
+        }
+      }
+    },
+    {
+      "id": "notify",
+      "name": "Controlled notification and callback outbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AUTOMATION_URL + \"/notify\" }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ \"Bearer \" + $env.AUTOMATION_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { commandId: $json.commandId } }}",
+        "options": {
+          "timeout": 8000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Durable RabbitMQ command": {
+      "main": [
+        [
+          {
+            "node": "Persist receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist receipt": {
+      "main": [
+        [
+          {
+            "node": "Controlled notification and callback outbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "executionTimeout": 30
+  },
+  "pinData": {}
+}

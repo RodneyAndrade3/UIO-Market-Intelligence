@@ -34,4 +34,43 @@ to bypass deduplication. MS-02 publisher failures remain in its SQL FAILED state
 independent of the consumer dead-letter queue. See the
 [SQL recovery procedure](../../services/studies/README.md#delivery-and-recovery).
 
-No n8n workflow, callback, paid call or survey publication is activated here.
+## Notification outcome and callback
+
+[NotificationOutcome v1](studies/v1/NotificationOutcome.schema.json) carries the
+original environment, command, event and correlation identifiers, the first
+logical n8n execution ID, a stable controlled-destination notification UUID and
+the completion timestamp. `NOTIFIED` means the local destination committed its
+record. It does not mean MS-01 or MS-02 received the callback. `FAILED` is a
+terminal reviewed result; exhausted or uncertain transport attempts alone do
+not invent a failed notification result.
+
+MS-01 accepts `POST /api/v1/notification-outcomes` as UTF-8 JSON, at most 8192
+bytes. This route uses HMAC independently of end-user bearer authentication.
+`UIO_NOTIFICATION_CALLBACK_SECRET` must contain at least 32 characters and be
+configured outside the repository. An absent secret disables this route.
+`X-UIO-Signature` is lowercase hex HMAC-SHA256 over the following prefix followed
+immediately by the **original request bytes**, without JSON reserialization:
+
+```text
+v1\nPOST\n/api/v1/notification-outcomes\n<environment>\n<X-UIO-Timestamp>\n<X-UIO-Nonce>\n<body bytes>
+```
+
+Timestamp is Unix seconds; MS-01 accepts at most 300 seconds old or 30 seconds
+ahead. Nonce is a canonical UUID. Environment is the receiver's configured
+`UIO_ENVIRONMENT` and must also match the signed body. Comparison uses
+`MessageDigest.isEqual`. MS-01 commits the unique `(environment, nonce)` before
+forwarding. A reused nonce returns 409, including after a lost HTTP response.
+Retry with a fresh timestamp/nonce/signature and the **identical outcome**.
+Invalid signatures or stale requests return 401, invalid bodies return 400,
+logical conflicts return 409 and transient forwarding failures return 503.
+
+The private `Studies.RecordNotificationOutcome` RPC uses the existing mTLS
+contract and MS-01 SPIFFE identity enforcement. MS-02 validates the configured
+environment and the original command/event/correlation relationship, locks the
+command and commits one outcome per `(environment, commandId)`. Identical
+outcomes return the stored result; contradictory outcomes are rejected and
+recorded in `notification_outcome_conflict`. No adapter may query MS-02's
+database directly. The automation adapter owns a separate infrastructure store.
+
+See [workflow configuration and recovery](../../workflows/n8n/README.md).
+No paid call or survey publication is activated here.

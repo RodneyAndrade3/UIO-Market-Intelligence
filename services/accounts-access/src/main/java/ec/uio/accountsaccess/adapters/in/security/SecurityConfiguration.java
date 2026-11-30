@@ -88,7 +88,7 @@ public class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ResolveAccount accounts, CheckIdentityApproval approvals) throws Exception {
-        http.csrf(csrf -> csrf.disable()) // Bearer headers only; no cookie/session authentication.
+        http.csrf(csrf -> csrf.disable()) // Explicit bearer/HMAC headers; no cookie/session authentication.
                 .logout(logout -> logout.disable())
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
@@ -99,6 +99,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/liveness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/account", "/openapi.yaml").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/notification-outcomes").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {
                     try {
