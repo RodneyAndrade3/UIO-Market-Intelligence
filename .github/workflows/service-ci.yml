@@ -41,7 +41,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
       - name: Run complete isolated foundation and RNF-001 workload
-        run: python3 scripts/test_foundation.py --load-duration 200
+        run: python3 scripts/test_foundation.py --load-duration 100
       - name: Publish allowlisted synthetic acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

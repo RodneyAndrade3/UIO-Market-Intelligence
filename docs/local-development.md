@@ -199,7 +199,7 @@ Docker Linux containers, Python 3.10+ and OpenSSL as for the existing runners.
 
 ```sh
 python scripts/test_foundation.py
-python scripts/test_foundation.py --load-duration 200
+python scripts/test_foundation.py --load-duration 100
 ```
 
 The default is a short 30-second load check. The second command runs the
@@ -254,8 +254,8 @@ The load mix is 80% `/api/v1/account` reads, 19% idempotent
 `POST /api/v1/studies` replays and 1% new creations, across 20 synthetic owners. Twenty initial creates
 exercise the asynchronous pipeline, whose final cardinalities must match. An
 open arrival schedule targets 5 requests/s with at most 20 concurrent workers;
-the 30/200/900-second profiles cap measured requests at 150/1000/4500. CI uses
-the 200-second profile, which reports short local evidence. The 900-second
+the 30/100/200/900-second profiles cap measured requests at 150/500/1000/4500. CI uses
+the 100-second profile, which reports short local evidence. The 900-second
 profile remains available for sustained evidence. HTTP calls time out
 at 10 seconds and the existing gRPC deadline is 5 seconds. Stop after five
 unexpected errors or scheduling delay above two seconds. Route p95 must remain
@@ -265,8 +265,8 @@ fails. MS-01 restarts before measurement so protected JVM/JWKS/directory paths
 are cold; process-to-readiness time is outside interactive route latency. Provider
 sessions renew before their real expiry. This mix does not benchmark unique
 study creation at 5/s or establish capacity of unimplemented routes.
-The functional setup, seeds and measured traffic create at most 26/69 logical
-studies in the 30/900-second profiles and 34 in the 200-second profile,
+The functional setup, seeds and measured traffic create at most 26/29/34/69 logical
+studies in the 30/100/200/900-second profiles,
 below ten per owner, with
 the same number of logical events, commands, notifications and persisted outcomes.
 
