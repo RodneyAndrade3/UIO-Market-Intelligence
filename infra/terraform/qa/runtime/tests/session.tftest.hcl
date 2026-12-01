@@ -1,5 +1,114 @@
 mock_provider "aws" {}
 
+run "private_broker_endpoint" {
+  command = plan
+  override_resource {
+    target          = aws_subnet.automation_amqps["us-east-1a"]
+    override_during = plan
+    values          = { id = "subnet-aaa" }
+  }
+  override_resource {
+    target          = aws_subnet.automation_amqps["us-east-1b"]
+    override_during = plan
+    values          = { id = "subnet-bbb" }
+  }
+  override_resource {
+    target          = aws_subnet.automation_amqps["us-east-1c"]
+    override_during = plan
+    values          = { id = "subnet-ccc" }
+  }
+  override_resource {
+    target          = aws_security_group.client["automation"]
+    override_during = plan
+    values          = { id = "sg-00000000000000001" }
+  }
+  override_resource {
+    target          = aws_security_group.client["platform"]
+    override_during = plan
+    values          = { id = "sg-00000000000000002" }
+  }
+  override_resource {
+    target          = aws_security_group.rabbitmq_endpoint
+    override_during = plan
+    values          = { id = "sg-00000000000000003" }
+  }
+  assert {
+    condition = (
+      toset(aws_ecs_service.automation.network_configuration[0].subnets) == toset([for subnet in aws_subnet.automation_amqps : subnet.id]) &&
+      alltrue([for zone, index in local.zones : aws_subnet.automation_amqps[zone].cidr_block == cidrsubnet(var.network_cidr, 4, 12 + index)]) &&
+      alltrue([for subnet in aws_subnet.automation_amqps : !contains([for worker in aws_subnet.private : worker.cidr_block], subnet.cidr_block)]) &&
+      alltrue([for subnet in aws_subnet.automation_amqps : !subnet.map_public_ip_on_launch])
+    )
+    error_message = "ECS and NLB must use private automation subnets disjoint from EKS pod source ranges."
+  }
+  assert {
+    condition = alltrue([
+      for rule in [aws_vpc_security_group_egress_rule.automation_rabbitmq_endpoint, aws_vpc_security_group_ingress_rule.rabbitmq_endpoint,
+      aws_vpc_security_group_egress_rule.rabbitmq_endpoint_workers, aws_vpc_security_group_ingress_rule.rabbitmq_endpoint_workers] :
+      rule.from_port == 5671 && rule.to_port == 5671 && rule.ip_protocol == "tcp" && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null && rule.prefix_list_id == null
+    ])
+    error_message = "ECS/NLB/worker path must use SG references on TCP 5671 only."
+  }
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.rabbitmq_endpoint.referenced_security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_egress_rule.automation_rabbitmq_endpoint.referenced_security_group_id == aws_security_group.rabbitmq_endpoint.id &&
+      aws_vpc_security_group_egress_rule.rabbitmq_endpoint_workers.referenced_security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_endpoint_workers.referenced_security_group_id == aws_security_group.rabbitmq_endpoint.id
+    )
+    error_message = "Frontend and backend must match the explicit private NLB path."
+  }
+}
+
+run "stage_broker_owner_identities" {
+  command = plan
+  variables {
+    messaging = merge(var.messaging, { kafka_bootstrap_servers = [for i in range(3) : "kafka-${i}-0.kafka.uio-qa-messaging.svc.cluster.local:9093"] })
+    broker_identities = { for name in ["kafka-0", "kafka-1", "kafka-2", "rabbitmq-0", "rabbitmq-1", "rabbitmq-2"] : name => {
+      role_arn   = "arn:aws:iam::000000000000:role/qa-${name}"
+      secret_arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${name}-fixture"
+    } }
+  }
+  assert {
+    condition = length(aws_eks_pod_identity_association.broker) == 6 && alltrue([
+      for name, member in aws_eks_pod_identity_association.broker : member.namespace == "uio-qa-messaging" && member.service_account == name
+    ])
+    error_message = "Associate six distinct preapproved broker owner roles without granting IAM policies."
+  }
+}
+
+run "reject_partial_broker_owners" {
+  command = plan
+  variables {
+    broker_identities = { kafka-0 = { role_arn = "arn:aws:iam::000000000000:role/qa-kafka-0", secret_arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/kafka-0-fixture" } }
+  }
+  expect_failures = [var.broker_identities]
+}
+
+run "reject_crossed_broker_owner_secret" {
+  command = plan
+  variables {
+    messaging = merge(var.messaging, { kafka_bootstrap_servers = [for i in range(3) : "kafka-${i}-0.kafka.uio-qa-messaging.svc.cluster.local:9093"] })
+    broker_identities = { for name in ["kafka-0", "kafka-1", "kafka-2", "rabbitmq-0", "rabbitmq-1", "rabbitmq-2"] : name => {
+      role_arn   = "arn:aws:iam::000000000000:role/qa-${name}"
+      secret_arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/studies-fixture"
+    } }
+  }
+  expect_failures = [var.broker_identities]
+}
+
+run "reject_reused_application_broker_role" {
+  command = plan
+  variables {
+    messaging = merge(var.messaging, { kafka_bootstrap_servers = [for i in range(3) : "kafka-${i}-0.kafka.uio-qa-messaging.svc.cluster.local:9093"] })
+    broker_identities = { for name in ["kafka-0", "kafka-1", "kafka-2", "rabbitmq-0", "rabbitmq-1", "rabbitmq-2"] : name => {
+      role_arn   = name == "kafka-0" ? var.platform.roles.studies : "arn:aws:iam::000000000000:role/qa-${name}"
+      secret_arn = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${name}-fixture"
+    } }
+  }
+  expect_failures = [var.broker_identities]
+}
+
 override_data {
   target = data.aws_apigatewayv2_api.qa
   values = {
