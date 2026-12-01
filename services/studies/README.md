@@ -132,9 +132,8 @@ Delivery is enabled by default. Set `KAFKA_BOOTSTRAP_SERVERS`, `RABBITMQ_HOST`,
 `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD` and `RABBITMQ_VHOST`;
 Compose supplies the local values and scopes topics/queues to `UIO_ENVIRONMENT`
 (lowercase letters, digits and hyphens, at most 32 characters). The local worker
-creates a three-partition Kafka topic with replication factor one and durable
-RabbitMQ quorum topology. Broker ACLs, TLS, replication and provisioning for
-nonlocal deployments require deployment hardening. No cloud resources are changed.
+creates a three-partition Kafka topic and durable RabbitMQ quorum topology.
+Transport and topic validation follow the contract below. No cloud resources are changed.
 `UIO_DELIVERY_ENABLED=false` permits the independent REST/gRPC regression runner
 to test study persistence without brokers; the dedicated delivery suite always
 uses all three real dependencies.
@@ -144,6 +143,7 @@ bash services/studies/gradlew -p services/studies --no-daemon clean check bootJa
 python scripts/check_study_contracts.py
 python scripts/test_studies.py
 python scripts/test_event_delivery.py
+python scripts/test_event_delivery.py --local-plaintext
 docker build -t uio/studies:local services/studies
 ```
 
@@ -159,8 +159,9 @@ own container/processes; existing local databases are untouched.
 service check with explicit test variables; absent variables fail. Ordinary
 unit/image builds need no database. The CI integration job runs the full runner.
 
-The delivery runner creates only disposable, randomly named containers, loopback
-ports, synthetic credentials and its own database. JUnit exercises uncommitted
+The delivery runner defaults to mutual TLS and creates only disposable, randomly
+named containers, loopback ports, synthetic credentials and its own database.
+`--local-plaintext` explicitly selects the isolated local regression. JUnit exercises uncommitted
 and rolled-back studies, concurrent duplicate events, atomic projection rollback,
 lost Kafka/RabbitMQ confirms, expired leases and fencing, poison/conflicting
 events, bounded failure/recovery, mandatory returns, real broker outages, queue
@@ -168,6 +169,89 @@ persistence after RabbitMQ restart and actual MS-02 process restart. It preserve
 logs under ignored `.local/delivery-*` and removes only its own containers.
 CI runs `deliveryTest` and uploads actual JUnit XML, reports and broker logs while
 retaining all existing checks. No n8n destination or external provider is called.
+
+## Secure messaging contract
+
+Set `UIO_ENVIRONMENT=qa` and `MESSAGING_PROFILE=mtls` for QA. The default
+`local-isolated` profile permits plaintext only in `local`, `test` and `test-*`
+environments; it cannot start in QA or another nonlocal environment. These test
+names are reserved for disposable local fixtures. Never use them for a release.
+Nonlocal delivery cannot be disabled. Invalid profiles, missing credentials,
+missing explicit broker endpoints/vhost,
+unreadable/empty stores, invalid store passwords, expired client certificates
+and invalid quorum values fail startup before workers claim work. Error messages
+name the configuration field and omit its value and the underlying store exception.
+
+| Variable | Contract |
+| --- | --- |
+| `KAFKA_BOOTSTRAP_SERVERS` | Comma-separated private broker DNS names and TLS ports. Advertised broker names must also match server SANs. |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST` | Private AMQPS DNS name, explicit TLS port (normally 5671), owner-scoped vhost. |
+| `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Dedicated application credentials. RabbitMQ requires both the trusted client certificate and AMQP authentication/authorization. |
+| `KAFKA_TLS_TRUSTSTORE`, `RABBITMQ_TLS_TRUSTSTORE` | Readable PKCS#12 files with trusted issuing CA certificate entries, mounted for MS-02 only. |
+| `KAFKA_TLS_TRUSTSTORE_PASSWORD`, `RABBITMQ_TLS_TRUSTSTORE_PASSWORD` | Secret store passwords supplied through owner-specific secret distribution. |
+| `KAFKA_TLS_KEYSTORE`, `RABBITMQ_TLS_KEYSTORE` | PKCS#12 private-key entries and certificate chains for the MS-02 client identity; clientAuth EKU. |
+| `KAFKA_TLS_KEYSTORE_PASSWORD`, `RABBITMQ_TLS_KEYSTORE_PASSWORD` | Secret passwords; the key password must equal its store password. |
+| `KAFKA_REPLICATION_FACTOR`, `KAFKA_MIN_INSYNC_REPLICAS` | Nonlocal defaults 3 and 2, respectively; lower values are rejected. Local isolated defaults are 1 and 1; synthetic mTLS tests may explicitly use these too. min-ISR must be positive and no greater than RF. |
+
+Kafka producer, consumer and administrator share the same SSL identity/trust
+configuration, TLS 1.2/1.3 and mandatory HTTPS hostname identification. RabbitMQ
+uses a validating JSSE trust manager, client key manager and explicit hostname
+verification. There is no trust-all or hostname-verification bypass setting and
+no plaintext fallback after a TLS failure. Rotate mounted stores/passwords and
+restart the service to load a new identity; preserve the durable work and receipts.
+The table names are also the exact Spring property keys: the private mounted
+application.yaml may supply them as top-level keys instead of environment
+variables. The existing `uio.delivery.*` properties remain the local endpoint
+contract; nonlocal endpoints require the explicit table keys.
+
+Before publishing or consuming a topic, MS-02 creates it with explicit RF and
+min-ISR, or describes the existing topic and verifies every partition's replica
+count and the effective `min.insync.replicas`. An existing incompatible topic is
+rejected repeatedly, without marking it ready, publishing a fact, consuming an
+offset or spending a fact's retry budget. MS-02 does not reassign replicas or alter
+an existing topic to make it pass. Operators must review migration/reassignment
+and retained records first. Startup validation checks configuration; broker
+availability and topic checks retry with the existing bounded worker behavior.
+This is not a broker readiness or cloud acceptance signal.
+
+The mTLS suite exercises valid connections, wrong CA, wrong hostname and missing
+client certificates for the Kafka administrator, producer and consumer, plus
+RabbitMQ wrong credentials and transport failures. It rejects existing RF/min-ISR
+mismatches. The full delivery recovery/replay suite runs over the valid secure
+connections, including real broker and MS-02 process restarts, lost confirms,
+stable original IDs and one logical command per event. Physical at-least-once
+redelivery remains intentional. The fixtures use a single broker/member with
+RF=1/min-ISR=1; they do not establish QA quorum or zone-loss acceptance.
+
+### Infrastructure dependencies before QA
+
+The [QA runbook](../../infra/terraform/README.md) remains the deployment boundary.
+Provisioning brokers and changing Terraform are outside this application change.
+The release owner must supply three Kafka brokers with RF=3/min-ISR=2, private
+advertised/discovery DNS and serverAuth certificates matching every advertised
+name; require client certificates on every application listener, disable public
+or plaintext application access and bind the MS-02 certificate principal to
+scoped topic/group ACLs. MS-02 needs topic Create/Describe/DescribeConfigs, topic
+Write/Read and consumer-group permissions; do not grant cluster administration.
+Existing topics need reviewed replica reassignment and effective min-ISR checks.
+
+RabbitMQ needs a private TLS listener with peer verification and missing-client-
+certificate rejection, an MS-02 trust policy, dedicated AMQP user/vhost permissions
+and three-member durable quorum queues. The automation adapter/n8n consumer needs
+its own AMQPS trust, hostname checks and credentials before activation; this change
+configures MS-02 only. The existing notification/callback protocol is unchanged.
+The current ASCP owner bundle exposes application.yaml, tls.crt, tls.key, ca.crt
+and rds-ca.crt; it does not yet expose broker PKCS#12 files. Extend the MS-02-only
+owner secret/file mount contract, or provide a separately reviewed read-only
+broker store mount, before release. Keep passwords in scoped secret configuration
+and verify store paths and configuration in the release manifest without embedding
+secret values, private keys or store files in Git, Terraform values or artifacts.
+
+Approved messaging/availability choices, effective roles and quotas, DNS/origin
+controls, immutable image digests, broker data/offset/message and n8n recovery,
+zone-loss tests and deployed sign-in → study → notification → signed callback
+acceptance remain pending. Local success does not authorize AWS deployment,
+cleanup, IAM/DNS changes, ECR publication or promotion.
 
 Implementation reference: [gRPC Java TLS and client authentication](https://github.com/grpc/grpc-java/blob/master/SECURITY.md).
 Delivery references: [Kafka producer acknowledgements and idempotence](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/producer/KafkaProducer.html),

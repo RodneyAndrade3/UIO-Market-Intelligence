@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -60,9 +61,8 @@ class DeliveryIntegrationTest {
         topic = "uio." + environment + ".studies.StudyCreated.v1";
         store = freshStore();
         studies = new CreateStudy(new SyntheticScopeCatalog(), new JdbcStudyStore(jdbc, tx, environment));
-        rabbit = RabbitCommandPublisher.factory("127.0.0.1", Integer.parseInt(required("DELIVERY_RABBIT_PORT")),
-                required("DELIVERY_RABBIT_USER"), required("DELIVERY_RABBIT_PASSWORD"), "uio-test");
-        try (var admin = Admin.create(Map.of("bootstrap.servers", required("DELIVERY_KAFKA")))) {
+        rabbit = DeliveryTestConnections.settings().rabbit();
+        try (var admin = Admin.create(DeliveryTestConnections.settings().kafka())) {
             admin.createTopics(List.of(new NewTopic(topic, 3, (short) 1))).all().get(15, TimeUnit.SECONDS);
         }
         topology();
@@ -249,8 +249,9 @@ class DeliveryIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT published_at FROM studies.outbox", Object.class)).isNull();
         } finally { docker("start", kafkaContainer); }
         await(() -> {
-            try (var admin = Admin.create(Map.of("bootstrap.servers", required("DELIVERY_KAFKA"),
-                    "default.api.timeout.ms", 3000, "request.timeout.ms", 2000))) {
+            var config = new HashMap<String, Object>(DeliveryTestConnections.settings().kafka());
+            config.putAll(Map.of("default.api.timeout.ms", 3000, "request.timeout.ms", 2000));
+            try (var admin = Admin.create(config)) {
                 return !admin.describeCluster().nodes().get(4, TimeUnit.SECONDS).isEmpty();
             } catch (Exception error) { return false; }
         });
@@ -258,7 +259,7 @@ class DeliveryIntegrationTest {
         try (var publisher = publisher()) { new RelayDelivery(freshStore()).run(DeliveryStore.Stage.FACT, publisher); }
         assertThat(state("outbox")).isEqualTo("DELIVERED");
         // Poll and commit only after the local inbox projection transaction commits.
-        try (var runtime = new DeliveryRuntime(store, required("DELIVERY_KAFKA"), environment, rabbit)) {
+        try (var runtime = new DeliveryRuntime(store, DeliveryTestConnections.settings().kafka(), environment, rabbit, (short) 1, 1)) {
             await(() -> { runtime.consume(); return count("notification_command") == 1; });
         }
         var original = command();
@@ -313,7 +314,7 @@ class DeliveryIntegrationTest {
                 "SERVICE_CERTIFICATE", tls.resolve("studies.crt").toString(), "SERVICE_PRIVATE_KEY", tls.resolve("studies.key").toString(),
                 "SERVICE_TRUST_CERTIFICATE", tls.resolve("ca.crt").toString(), "STUDIES_GRPC_PORT", "0", "SERVER_PORT", "0"));
         builder.environment().putAll(Map.of("KAFKA_BOOTSTRAP_SERVERS", required("DELIVERY_KAFKA"),
-                "RABBITMQ_HOST", "127.0.0.1", "RABBITMQ_PORT", required("DELIVERY_RABBIT_PORT"),
+                "RABBITMQ_HOST", "localhost", "RABBITMQ_PORT", required("DELIVERY_RABBIT_PORT"),
                 "RABBITMQ_USER", required("DELIVERY_RABBIT_USER"), "RABBITMQ_PASSWORD", required("DELIVERY_RABBIT_PASSWORD"),
                 "RABBITMQ_VHOST", "uio-test", "UIO_DELIVERY_POLL_MS", "100"));
         return builder.redirectErrorStream(true).redirectOutput(Path.of(required("DELIVERY_LOG_DIR"),
@@ -335,15 +336,16 @@ class DeliveryIntegrationTest {
     private tools.jackson.databind.JsonNode command() {
         return json.readTree(jdbc.queryForObject("SELECT body::text FROM studies.notification_command", String.class));
     }
-    private KafkaFactPublisher publisher() { return new KafkaFactPublisher(required("DELIVERY_KAFKA"), topic); }
+    private KafkaFactPublisher publisher() { return new KafkaFactPublisher(DeliveryTestConnections.settings().kafka(), topic); }
     private RabbitCommandPublisher rabbitPublisher(String route) { return new RabbitCommandPublisher(rabbit, "uio." + environment + ".work.v1", route); }
     private String queue() { return "uio." + environment + ".n8n.study-registration.v1"; }
     private void topology() throws Exception {
         try (var connection = rabbit.newConnection(); var channel = connection.createChannel()) { RabbitCommandPublisher.topology(channel, environment); }
     }
     private KafkaConsumer<String, String> consumer() {
-        var consumer = new KafkaConsumer<String, String>(Map.of("bootstrap.servers", required("DELIVERY_KAFKA"),
-                "group.id", UUID.randomUUID().toString(), "auto.offset.reset", "earliest", "enable.auto.commit", false),
+        var config = new HashMap<String, Object>(DeliveryTestConnections.settings().kafka());
+        config.putAll(Map.of("group.id", UUID.randomUUID().toString(), "auto.offset.reset", "earliest", "enable.auto.commit", false));
+        var consumer = new KafkaConsumer<String, String>(config,
                 new StringDeserializer(), new StringDeserializer());
         consumer.subscribe(List.of(topic)); return consumer;
     }
