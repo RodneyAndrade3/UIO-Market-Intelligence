@@ -10,6 +10,12 @@ import tempfile
 
 OWNERS = {"accounts", "studies", "n8n", "automation"}
 
+
+def owners(stage):
+    if stage not in ("partial", "full"):
+        raise ValueError("Use an explicit supported QA recovery stage.")
+    return {"accounts", "studies"} if stage == "partial" else OWNERS
+
 # Namespace dependencies include views, sequences, functions, types and operators,
 # which pg_tables alone misses. Non-default schemas/extensions and event triggers
 # also make an existing database unsuitable for an isolated restore.
@@ -61,15 +67,18 @@ def validate_ledger(fence, ledger):
     return reconcile(json.loads(ledger))
 
 
-def backup(services, fence_path, destination, recipient, ledger_path):
-    if set(services) != OWNERS or len(set(services.values())) != 4:
-        raise ValueError("Provide separate libpq services for all four owned databases.")
+def backup(services, fence_path, destination, recipient, ledger_path, stage="full"):
+    expected = owners(stage)
+    if set(services) != expected or len(set(services.values())) != len(expected):
+        raise ValueError("Provide distinct libpq services for every owner in the explicit QA recovery stage.")
     fence = json.loads(fence_path.read_text())
     validate_fence(fence)
+    if fence.get("qaStage", "full") != stage:
+        raise ValueError("Recovery stage differs from the quiescence fence.")
     ledger = ledger_path.read_bytes()
     validate_ledger(fence, ledger)
     destination.mkdir(parents=True, exist_ok=False)
-    manifest = {"environment": "qa", "fence": fence, "databases": {}}
+    manifest = {"environment": "qa", "qaStage": stage, "fence": fence, "databases": {}}
     with tempfile.TemporaryDirectory() as temporary:
         source = Path(temporary) / "pending-ledger.json"
         source.write_bytes(ledger)
@@ -99,7 +108,9 @@ def backup(services, fence_path, destination, recipient, ledger_path):
 def verify(folder):
     manifest = json.loads((folder / "manifest.json").read_text())
     validate_fence(manifest["fence"])
-    if manifest.get("environment") != "qa" or set(manifest["databases"]) != OWNERS:
+    stage = manifest.get("qaStage", "full")
+    if (manifest.get("environment") != "qa" or set(manifest["databases"]) != owners(stage)
+            or manifest["fence"].get("qaStage", "full") != stage):
         raise ValueError("Incomplete QA database recovery set.")
     ledger = manifest.get("ledger", {})
     if ledger.get("file") != "pending-ledger.json.age" or hashlib.sha256(
@@ -115,6 +126,8 @@ def verify(folder):
 
 def restore(folder, owner, target_service, key):
     manifest = verify(folder)
+    if owner not in manifest["databases"]:
+        raise ValueError("Requested owner is outside this QA recovery stage.")
     env, name = database(target_service)
     if not name.startswith("uio_qa_restore_") or name == manifest["databases"][owner]["database"]:
         raise ValueError("Restore only into a separate uio_qa_restore_* database.")
@@ -189,6 +202,7 @@ def main():
     save.add_argument("folder", type=Path)
     save.add_argument("--recipient", required=True, help="Approved age public recipient")
     save.add_argument("--ledger", type=Path, required=True, help="Private reconciled ledger bound to the fence")
+    save.add_argument("--stage", choices=["partial", "full"], default="full")
     recover = sub.add_parser("restore")
     recover.add_argument("folder", type=Path)
     recover.add_argument("--owner", choices=sorted(OWNERS), required=True)
@@ -196,7 +210,7 @@ def main():
     recover.add_argument("--identity-file", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "backup":
-        backup(json.loads(args.services.read_text()), args.fence, args.folder, args.recipient, args.ledger)
+        backup(json.loads(args.services.read_text()), args.fence, args.folder, args.recipient, args.ledger, args.stage)
         print("Encrypted database recovery set verified. Broker, file and off-site recovery remain separate.")
     elif args.command == "verify":
         verify(args.folder)

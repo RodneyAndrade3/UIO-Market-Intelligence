@@ -5,6 +5,7 @@ import binascii
 import json
 from pathlib import Path
 import re
+from urllib.parse import parse_qs, urlsplit
 
 FILES = json.loads((Path(__file__).parents[1] / 'modules/application-placement/messaging-files.json').read_text())
 
@@ -27,6 +28,29 @@ def validate(bundle, contract=None):
     require(isinstance(config, dict), 'application')
     uio = config.get('uio', {})
     require(isinstance(uio, dict) and uio.get('environment') == 'qa', 'uio.environment')
+    stage = uio.get('qa-stage', 'full')
+    require(stage in ('partial', 'full'), 'uio.qa-stage')
+    if contract is not None:
+        require(contract.get('qa_stage', 'full') == stage, 'rendered QA stage')
+    if stage == 'partial':
+        require(uio.get('delivery', {}).get('enabled') is False, 'uio.delivery.enabled')
+        require(config.get('MESSAGING_PROFILE') == 'qa-partial', 'MESSAGING_PROFILE')
+        require(not any(key.startswith(('KAFKA_', 'RABBITMQ_')) for key in config), 'unexpected broker settings')
+        require(set(bundle) == {'application', 'tlsCert', 'tlsKey', 'caCert', 'rdsCa'}, 'owner bundle fields')
+        for field in ('tlsCert', 'tlsKey', 'caCert', 'rdsCa'):
+            require(isinstance(bundle.get(field), str) and bool(bundle[field].strip()), field)
+        database = config.get('spring', {}).get('datasource', {})
+        url = database.get('url', '')
+        require(url.startswith('jdbc:postgresql://'), 'PostgreSQL URL')
+        query = parse_qs(urlsplit(url[5:]).query)
+        require(query.get('sslmode') == ['verify-full'] and query.get('sslrootcert') == ['/run/uio-tls/rds-ca.crt']
+                and not any(key in query for key in ('ssl', 'sslfactory', 'sslhostnameverifier')), 'PostgreSQL verified TLS')
+        for field in ('username', 'password'):
+            require(isinstance(database.get(field), str) and bool(database[field].strip()), 'PostgreSQL '+field)
+        if contract is not None:
+            require(contract.get('studies_environment') == {'UIO_QA_STAGE': 'partial', 'UIO_DELIVERY_ENABLED': 'false',
+                    'MESSAGING_PROFILE': 'qa-partial'}, 'partial rendered references')
+        return {'owner': 'studies', 'stage': 'partial', 'stores': 0, 'delivery': 'deferred'}
     require(uio.get('delivery', {}).get('enabled') is True, 'uio.delivery.enabled')
     require(config.get('MESSAGING_PROFILE') == 'mtls', 'MESSAGING_PROFILE')
     require(config.get('KAFKA_REPLICATION_FACTOR') == 3, 'KAFKA_REPLICATION_FACTOR')
@@ -58,7 +82,8 @@ def validate(bundle, contract=None):
         expected = contract.get('studies_environment', {})
         require(bool(expected), 'rendered studies_environment')
         for field, value in expected.items():
-            actual = str(uio['delivery']['enabled']).lower() if field == 'UIO_DELIVERY_ENABLED' else str(config.get(field, ''))
+            actual = (str(uio['delivery']['enabled']).lower() if field == 'UIO_DELIVERY_ENABLED' else
+                      stage if field == 'UIO_QA_STAGE' else str(config.get(field, '')))
             require(actual == value, 'rendered reference ' + field)
     return {'owner': 'studies', 'stores': len(FILES), 'replication': 3, 'minIsr': 2}
 

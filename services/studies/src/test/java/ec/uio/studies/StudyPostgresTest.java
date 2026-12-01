@@ -23,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class StudyPostgresTest {
     @Test void upgradesPersistsSerializesAndRollsBackWithoutPartialRecords() throws Exception {
         var source = new DriverManagerDataSource(System.getenv("STUDIES_TEST_DB_URL"),
-                System.getenv("TEST_DB_USER"), System.getenv("TEST_DB_PASSWORD"));
+                System.getenv().getOrDefault("STUDIES_TEST_DB_USER", System.getenv("TEST_DB_USER")),
+                System.getenv().getOrDefault("STUDIES_TEST_DB_PASSWORD", System.getenv("TEST_DB_PASSWORD")));
         var jdbc = new JdbcTemplate(source);
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).startsWith("uio_studies_test_");
         assertThat(Flyway.configure().dataSource(source).target("1").load().migrate().migrationsExecuted).isEqualTo(1);

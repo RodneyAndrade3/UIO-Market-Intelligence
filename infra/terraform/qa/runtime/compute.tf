@@ -10,6 +10,7 @@ module "placement" {
   source                = "../../modules/application-placement"
   images                = { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
   messaging_environment = local.studies_messaging_environment
+  qa_stage              = var.qa_stage
 }
 
 variable "roles" {
@@ -65,7 +66,7 @@ resource "aws_eks_cluster" "qa" {
 }
 
 resource "aws_security_group" "client" {
-  for_each    = toset(["accounts-access", "studies", "automation", "platform", "bastion"])
+  for_each    = toset(concat(["accounts-access", "studies", "platform", "bastion"], var.qa_stage == "full" ? ["automation"] : []))
   name_prefix = "uio-qa-${each.key}-"
   vpc_id      = aws_vpc.qa.id
   tags        = { Service = each.key }

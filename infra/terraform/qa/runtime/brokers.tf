@@ -2,6 +2,7 @@
 # This root does not install unapproved broker software or claim quorum.
 
 resource "aws_vpc_security_group_egress_rule" "automation_amqps" {
+  count                        = var.qa_stage == "full" ? 1 : 0
   security_group_id            = aws_security_group.client["automation"].id
   referenced_security_group_id = aws_security_group.client["platform"].id
   ip_protocol                  = "tcp"
@@ -11,6 +12,7 @@ resource "aws_vpc_security_group_egress_rule" "automation_amqps" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rabbitmq_automation" {
+  count                        = var.qa_stage == "full" ? 1 : 0
   security_group_id            = aws_security_group.client["platform"].id
   referenced_security_group_id = aws_security_group.client["automation"].id
   ip_protocol                  = "tcp"
@@ -20,7 +22,7 @@ resource "aws_vpc_security_group_ingress_rule" "rabbitmq_automation" {
 }
 
 locals {
-  broker_members = merge([for broker in ["kafka", "rabbitmq"] : {
+  broker_members = merge({}, [for broker in(var.qa_stage == "full" ? ["kafka", "rabbitmq"] : []) : {
     for zone, index in local.zones : "${broker}-${index}" => {
       nodeSelector = { (module.placement.pool_key) = "platform", "topology.kubernetes.io/zone" = zone }
       claim = {
@@ -37,7 +39,7 @@ locals {
 }
 output "broker_members" { value = local.broker_members }
 output "broker_storage_class" {
-  value = {
+  value = var.qa_stage == "partial" ? null : {
     apiVersion    = "storage.k8s.io/v1", kind = "StorageClass", metadata = { name = "uio-qa-broker" }
     provisioner   = "ebs.csi.aws.com", volumeBindingMode = "WaitForFirstConsumer"
     reclaimPolicy = "Retain", parameters = { type = "gp3", encrypted = "true" }

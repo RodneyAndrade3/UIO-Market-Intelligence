@@ -25,7 +25,7 @@ locals {
       region = "us-east-1", usePodIdentity = "true"
       objects = yamlencode([{
         objectName = arn, objectType = "secretsmanager"
-        jmesPath = [for key, file in merge({ application = "application.yaml", tlsCert = "tls.crt", tlsKey = "tls.key", caCert = "ca.crt", rdsCa = "rds-ca.crt" }, name == "studies" ? { for key, entry in local.messaging_files : key => entry.encoded } : {}) : {
+        jmesPath = [for key, file in merge({ application = "application.yaml", tlsCert = "tls.crt", tlsKey = "tls.key", caCert = "ca.crt", rdsCa = "rds-ca.crt" }, name == "studies" && var.qa_stage == "full" ? { for key, entry in local.messaging_files : key => entry.encoded } : {}) : {
           path = key, objectAlias = file, filePermission = "0440"
         }]
       }])
@@ -58,12 +58,13 @@ locals {
       spec = {
         podSelector = { matchLabels = { app = "studies" } }, policyTypes = ["Ingress", "Egress"]
         ingress     = [{ from = [{ podSelector = { matchLabels = { app = "accounts-access" } } }], ports = [{ protocol = "TCP", port = 9091 }] }]
-        egress = [
+        egress = concat([
           local.dns_rule,
-          { to = [for subnet in aws_subnet.database : { ipBlock = { cidr = subnet.cidr_block } }], ports = [{ protocol = "TCP", port = 5432 }] },
+          { to = [for subnet in aws_subnet.database : { ipBlock = { cidr = subnet.cidr_block } }], ports = [{ protocol = "TCP", port = 5432 }] }
+          ], var.qa_stage == "full" ? [
           { to = [{ namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = "uio-qa-messaging" } }, podSelector = { matchLabels = { app = "kafka" } } }], ports = [{ protocol = "TCP", port = 9093 }] },
           { to = [{ namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = "uio-qa-messaging" } }, podSelector = { matchLabels = { app = "rabbitmq" } } }], ports = [{ protocol = "TCP", port = 5671 }] }
-        ]
+        ] : [])
       }
     }
   }

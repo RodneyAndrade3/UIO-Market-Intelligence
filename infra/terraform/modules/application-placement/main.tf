@@ -13,6 +13,15 @@ variable "messaging_environment" {
   type        = map(string)
 }
 
+variable "qa_stage" {
+  type    = string
+  default = "full"
+  validation {
+    condition     = contains(["partial", "full"], var.qa_stage)
+    error_message = "Use an explicit supported QA stage."
+  }
+}
+
 locals {
   messaging_files = jsondecode(file("${path.module}/messaging-files.json"))
   pool_key        = "uio.example/service"
@@ -40,7 +49,7 @@ locals {
             whenUnsatisfiable = "DoNotSchedule", labelSelector = { matchLabels = local.labels[service] }
           }]
           securityContext = { runAsNonRoot = true, runAsUser = 10001, runAsGroup = 10001, fsGroup = 10001, seccompProfile = { type = "RuntimeDefault" } }
-          initContainers = service == "studies" ? [{
+          initContainers = service == "studies" && var.qa_stage == "full" ? [{
             name = "prepare-messaging-stores", image = image
             command = concat(["/bin/sh", "-ec", file("${path.module}/prepare-messaging-stores.sh"), "prepare-stores"],
             [for entry in values(local.messaging_files) : entry.file])
@@ -63,9 +72,9 @@ locals {
             startupProbe    = { httpGet = { path = "/actuator/health/liveness", port = 8080, scheme = service == "accounts-access" ? "HTTPS" : "HTTP" }, periodSeconds = 5, failureThreshold = 36 }
             securityContext = { allowPrivilegeEscalation = false, readOnlyRootFilesystem = true, capabilities = { drop = ["ALL"] } }
             resources       = { requests = { cpu = "500m", memory = "768Mi" }, limits = { cpu = "1500m", memory = "1536Mi" } }
-            volumeMounts    = concat([{ name = "tls", mountPath = "/run/uio-tls", readOnly = true }, { name = "tmp", mountPath = "/tmp", readOnly = false }], service == "studies" ? [{ name = "messaging", mountPath = "/run/uio-messaging", readOnly = true }] : [])
+            volumeMounts    = concat([{ name = "tls", mountPath = "/run/uio-tls", readOnly = true }, { name = "tmp", mountPath = "/tmp", readOnly = false }], service == "studies" && var.qa_stage == "full" ? [{ name = "messaging", mountPath = "/run/uio-messaging", readOnly = true }] : [])
           }]
-          volumes = concat([{ name = "tls", csi = { driver = "secrets-store.csi.k8s.io", readOnly = true, volumeAttributes = { secretProviderClass = service } } }, { name = "tmp", emptyDir = { sizeLimit = "256Mi" } }], service == "studies" ? [{ name = "messaging", emptyDir = { medium = "Memory", sizeLimit = "8Mi" } }] : [])
+          volumes = concat([{ name = "tls", csi = { driver = "secrets-store.csi.k8s.io", readOnly = true, volumeAttributes = { secretProviderClass = service } } }, { name = "tmp", emptyDir = { sizeLimit = "256Mi" } }], service == "studies" && var.qa_stage == "full" ? [{ name = "messaging", emptyDir = { medium = "Memory", sizeLimit = "8Mi" } }] : [])
         }
       }
     }

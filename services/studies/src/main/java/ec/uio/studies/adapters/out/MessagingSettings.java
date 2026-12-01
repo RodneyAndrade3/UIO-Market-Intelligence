@@ -24,6 +24,16 @@ public final class MessagingSettings {
     public static MessagingSettings from(Environment env) {
         String environment = env.getProperty("uio.environment", "local");
         String profile = env.getProperty("MESSAGING_PROFILE", "local-isolated");
+        String stage = env.getProperty("uio.qa-stage", "full");
+        if (!stage.equals("full") && !stage.equals("partial")) throw invalid("uio.qa-stage");
+        if (stage.equals("partial")) {
+            if (!environment.equals("qa") || !profile.equals("qa-partial")
+                    || !Boolean.FALSE.equals(env.getProperty("uio.delivery.enabled", Boolean.class))) {
+                throw invalid("QA partial stage");
+            }
+            // Creation still writes its durable outbox. No broker factory or client is constructed.
+            return new MessagingSettings(Map.of(), null, (short) 0, 0);
+        }
         boolean local = profile.equals("local-isolated");
         boolean isolated = environment.equals("local") || environment.equals("test") || environment.startsWith("test-");
         if (!environment.matches("[a-z][a-z0-9-]{0,31}") || (!local && !profile.equals("mtls"))

@@ -8,7 +8,7 @@ variable "data_key_arn" {
 }
 
 resource "aws_ecr_repository" "image" {
-  for_each             = toset(["accounts-access", "studies", "automation-adapter", "n8n"])
+  for_each             = toset(concat(["accounts-access", "studies"], var.qa_stage == "full" ? ["automation-adapter", "n8n"] : []))
   name                 = "uio/qa/${each.key}"
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false

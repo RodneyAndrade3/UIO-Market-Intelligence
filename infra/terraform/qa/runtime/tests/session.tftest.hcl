@@ -1,5 +1,51 @@
 mock_provider "aws" {}
 
+run "partial_qa_only_two_services" {
+  command = plan
+  variables {
+    qa_stage   = "partial"
+    messaging  = null
+    automation = null
+    recovery   = { for name, value in var.recovery : name => value if name != "automation" }
+    platform = {
+      roles    = { for name, arn in var.platform.roles : name => arn if name != "ebs" }
+      versions = { for name, version in var.platform.versions : name => version if name != "aws-ebs-csi-driver" }
+    }
+  }
+  assert {
+    condition = (length(aws_ecs_cluster.automation) == 0 && length(aws_ecs_task_definition.automation) == 0 && length(aws_ecs_service.automation) == 0 &&
+      length(aws_vpc_security_group_egress_rule.automation_amqps) == 0 && length(aws_vpc_security_group_ingress_rule.rabbitmq_automation) == 0 &&
+      !contains(keys(aws_security_group.client), "automation") && length(local.broker_members) == 0 && output.broker_storage_class == null &&
+    toset(keys(aws_db_instance.owned)) == toset(["accounts-access", "studies"]))
+    error_message = "Partial QA must not create automation compute, database, SGs, AMQPS grants or broker claims/storage class."
+  }
+  assert {
+    condition = (length(aws_eks_node_group.pool) == 9 && alltrue([for name, db in aws_db_instance.owned : db.multi_az && db.storage_encrypted && !db.publicly_accessible && !db.skip_final_snapshot]) &&
+    alltrue([for service in ["accounts-access", "studies"] : module.placement.deployments[service].spec.replicas == 2 && module.placement.deployments[service].spec.template.spec.nodeSelector[module.placement.pool_key] == service]))
+    error_message = "Keep dedicated service capacity, both replicas and protected Multi-AZ data. Platform capacity is unchanged."
+  }
+  assert {
+    condition = (local.studies_messaging_environment == tomap({ UIO_QA_STAGE = "partial", UIO_DELIVERY_ENABLED = "false", MESSAGING_PROFILE = "qa-partial" }) &&
+      length(module.placement.deployments.studies.spec.template.spec.initContainers) == 0 &&
+      !contains([for mount in one(module.placement.deployments.studies.spec.template.spec.containers).volumeMounts : mount.name], "messaging") &&
+      length(yamldecode(local.secret_providers.studies.spec.parameters.objects)[0].jmesPath) == 5 &&
+    length(local.network_policies.studies.spec.egress) == 2 && !contains(keys(aws_eks_addon.runtime), "aws-ebs-csi-driver"))
+    error_message = "Keep QA identity and only DNS/DB egress, with no messaging init/files/driver or broker endpoints."
+  }
+}
+
+run "partial_qa_rejects_automation_configuration" {
+  command = plan
+  variables { qa_stage = "partial" }
+  expect_failures = [var.automation, var.messaging, var.recovery, var.platform]
+}
+
+run "reject_unknown_qa_stage" {
+  command = plan
+  variables { qa_stage = "preview" }
+  expect_failures = [var.qa_stage]
+}
+
 override_data {
   target = data.aws_apigatewayv2_api.qa
   values = {
@@ -86,7 +132,7 @@ run "isolated_capacity" {
     error_message = "Pool taints, workload placement, disruption and scale boundaries must match."
   }
   assert {
-    condition = aws_lb.internal.internal && !aws_instance.bastion.associate_public_ip_address && aws_ecs_service.automation.desired_count == 0 && alltrue([
+    condition = aws_lb.internal.internal && !aws_instance.bastion.associate_public_ip_address && aws_ecs_service.automation[0].desired_count == 0 && alltrue([
       for db in aws_db_instance.owned : db.multi_az && db.storage_encrypted && !db.publicly_accessible && !db.skip_final_snapshot
     ])
     error_message = "Use private infrastructure, protected recovery and staged task activation."
@@ -114,34 +160,34 @@ run "private_automation_amqps" {
 
   assert {
     condition = (
-      aws_vpc_security_group_egress_rule.automation_amqps.security_group_id == aws_security_group.client["automation"].id &&
-      aws_vpc_security_group_egress_rule.automation_amqps.referenced_security_group_id == aws_security_group.client["platform"].id &&
-      aws_vpc_security_group_egress_rule.automation_amqps.ip_protocol == "tcp" &&
-      aws_vpc_security_group_egress_rule.automation_amqps.from_port == 5671 &&
-      aws_vpc_security_group_egress_rule.automation_amqps.to_port == 5671 &&
-      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv4 == null &&
-      aws_vpc_security_group_egress_rule.automation_amqps.cidr_ipv6 == null &&
-      aws_vpc_security_group_egress_rule.automation_amqps.prefix_list_id == null
+      aws_vpc_security_group_egress_rule.automation_amqps[0].security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].referenced_security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].ip_protocol == "tcp" &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].from_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].to_port == 5671 &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].cidr_ipv4 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].cidr_ipv6 == null &&
+      aws_vpc_security_group_egress_rule.automation_amqps[0].prefix_list_id == null
     )
     error_message = "Automation AMQPS egress must allow exactly TCP 5671 to the platform broker security group."
   }
   assert {
     condition = (
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.security_group_id == aws_security_group.client["platform"].id &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.referenced_security_group_id == aws_security_group.client["automation"].id &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.ip_protocol == "tcp" &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.from_port == 5671 &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.to_port == 5671 &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv4 == null &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.cidr_ipv6 == null &&
-      aws_vpc_security_group_ingress_rule.rabbitmq_automation.prefix_list_id == null
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].security_group_id == aws_security_group.client["platform"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].referenced_security_group_id == aws_security_group.client["automation"].id &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].ip_protocol == "tcp" &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].from_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].to_port == 5671 &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].cidr_ipv4 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].cidr_ipv6 == null &&
+      aws_vpc_security_group_ingress_rule.rabbitmq_automation[0].prefix_list_id == null
     )
     error_message = "Broker ingress must accept only TCP 5671 from the automation security group."
   }
   assert {
     condition = (
-      aws_ecs_service.automation.network_configuration[0].security_groups == toset([aws_security_group.client["automation"].id]) &&
-      !aws_ecs_service.automation.network_configuration[0].assign_public_ip
+      aws_ecs_service.automation[0].network_configuration[0].security_groups == toset([aws_security_group.client["automation"].id]) &&
+      !aws_ecs_service.automation[0].network_configuration[0].assign_public_ip
     )
     error_message = "Attach only the automation client group to private ECS tasks."
   }
@@ -263,12 +309,12 @@ run "secure_messaging_files_and_environment" {
     error_message = "The mounted store paths and exact MS-02 transport property names must match the secure client contract."
   }
   assert {
-    condition = alltrue([for container in jsondecode(aws_ecs_task_definition.automation.container_definitions) :
+    condition = alltrue([for container in jsondecode(aws_ecs_task_definition.automation[0].container_definitions) :
       container.name != "n8n" ? !contains([for env in container.environment : env.name], "UIO_N8N_MESSAGING_PROFILE") : (
         container.entryPoint == ["tini", "--", "node", "/opt/uio/qa/messaging.cjs"] &&
         one([for env in container.environment : env.value if env.name == "UIO_N8N_MESSAGING_PROFILE"]) == "mtls-external" &&
         one([for env in container.environment : env.value if env.name == "UIO_N8N_RABBITMQ_PORT"]) == "5671"
-    )]) && aws_ecs_service.automation.desired_count == 0
+    )]) && aws_ecs_service.automation[0].desired_count == 0
     error_message = "n8n alone must bootstrap its own verified AMQPS EXTERNAL credential; activation stays closed."
   }
 }
@@ -299,7 +345,7 @@ run "reject_missing_n8n_identity" {
       n8n = { for key, arn in var.automation.secrets.n8n : key => arn if key != "UIO_N8N_RABBITMQ_CLIENT_KEY" }
     }) })
   }
-  expect_failures = [aws_ecs_task_definition.automation]
+  expect_failures = [aws_ecs_task_definition.automation[0]]
 }
 run "reject_shared_application_bundle" {
   command = plan

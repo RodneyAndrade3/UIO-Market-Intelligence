@@ -36,6 +36,7 @@ management:
 
 uio:
   environment: ${UIO_ENVIRONMENT:local}
+  qa-stage: ${UIO_QA_STAGE:full}
   delivery:
     enabled: ${UIO_DELIVERY_ENABLED:true}
     kafka-bootstrap: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}

@@ -1,4 +1,5 @@
 variable "automation" {
+  default = null
   type = object({
     execution_role_arn = string
     task_role_arn      = string
@@ -7,7 +8,7 @@ variable "automation" {
   })
   description = "Immutable QA image digests and Secrets Manager references, never secret values."
   validation {
-    condition = toset(keys(var.automation.images)) == toset(["n8n", "automation-adapter"]) && alltrue([
+    condition = var.automation == null ? var.qa_stage == "partial" : var.qa_stage == "full" && toset(keys(var.automation.images)) == toset(["n8n", "automation-adapter"]) && alltrue([
       for name, digest in var.automation.images : can(regex("^sha256:[0-9a-f]{64}$", digest))
       ]) && toset(keys(var.automation.secrets)) == toset(["n8n", "automation-adapter"]) && alltrue(flatten([
         for entries in values(var.automation.secrets) : [for arn in values(entries) : startswith(arn, "arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/")]
@@ -15,13 +16,13 @@ variable "automation" {
     error_message = "Supply separate approved roles, QA secrets and immutable digests for both containers."
   }
   validation {
-    condition = alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
+    condition = var.automation == null ? true : alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
       startswith(arn, "arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/${key == "AUTOMATION_TOKEN" ? "automation-shared" : owner}-")
     ]]))
     error_message = "Only AUTOMATION_TOKEN may reference the shared automation bundle; every other secret must belong to its container owner."
   }
   validation {
-    condition = alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
+    condition = var.automation == null ? true : alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
       can(regex("^arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/[A-Za-z0-9/_+=.@-]+:${key}::[A-Za-z0-9-]{32,64}$", arn))
     ]]))
     error_message = "Pin each owner JSON field to its exact environment key and immutable secret version ID; moving AWSCURRENT references are not a release contract."
@@ -29,11 +30,13 @@ variable "automation" {
 }
 
 resource "aws_ecs_cluster" "automation" {
-  name = "uio-qa-automation"
-  tags = { Service = "automation" }
+  count = var.qa_stage == "full" ? 1 : 0
+  name  = "uio-qa-automation"
+  tags  = { Service = "automation" }
 }
 
 resource "aws_ecs_task_definition" "automation" {
+  count                    = var.qa_stage == "full" ? 1 : 0
   family                   = "uio-qa-automation"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
@@ -68,9 +71,10 @@ resource "aws_ecs_task_definition" "automation" {
   }
 }
 resource "aws_ecs_service" "automation" {
+  count            = var.qa_stage == "full" ? 1 : 0
   name             = "automation"
-  cluster          = aws_ecs_cluster.automation.id
-  task_definition  = aws_ecs_task_definition.automation.arn
+  cluster          = aws_ecs_cluster.automation[0].id
+  task_definition  = aws_ecs_task_definition.automation[0].arn
   launch_type      = "FARGATE"
   platform_version = "1.4.0"
   # Activation follows broker, database, private routing and restoration checks.
