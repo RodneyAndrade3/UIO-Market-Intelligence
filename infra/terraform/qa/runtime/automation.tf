@@ -78,7 +78,7 @@ resource "aws_ecs_service" "automation" {
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
   network_configuration {
-    subnets          = local.private_subnets
+    subnets          = [for subnet in aws_subnet.automation_amqps : subnet.id]
     security_groups  = [aws_security_group.client["automation"].id]
     assign_public_ip = false
   }

@@ -245,7 +245,7 @@ jobs:
   tooling:
     name: Workflow and infrastructure lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -258,6 +258,8 @@ jobs:
         run: python3 scripts/ci_tools.py
       - name: Validate every workflow including shell scripts
         run: actionlint -color
+      - name: Validate secure QA broker manifests without cluster access
+        run: python3 infra/terraform/qa/brokers/validate_render.py
       - name: Validate temporary QA configuration with mocked AWS
         run: |
           UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
@@ -300,6 +302,21 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+
+  broker-quorum:
+    name: Secure three-member broker recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify real TLS ACL quorum member loss and cold recovery locally
+        run: UIO_QA_BROKER_TEST=1 python3 -u -m unittest discover -s infra/terraform/qa -p test_brokers.py -v
 
   docker:
     name: Docker build / ${{ matrix.component }}

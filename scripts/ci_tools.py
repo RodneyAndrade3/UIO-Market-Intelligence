@@ -13,6 +13,13 @@ import zipfile
 
 
 TOOLS = {
+    "kubeconform": (
+        "https://github.com/yannh/kubeconform/releases/download/v0.7.0/",
+        {
+            "Linux": ("kubeconform-linux-amd64.tar.gz", "c31518ddd122663b3f3aa874cfe8178cb0988de944f29c74a0b9260920d115d3"),
+            "Windows": ("kubeconform-windows-amd64.zip", "9cb75551d81c909c2241ab383ced2be68363b5bfb15fd989badcc5a63bea5d7e"),
+        },
+    ),
     "actionlint": (
         "https://github.com/rhysd/actionlint/releases/download/v1.7.11/",
         {
