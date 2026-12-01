@@ -51,8 +51,8 @@ run "two_private_application_hosts" {
   command = plan
   assert {
     condition = (!aws_lb.facade.internal && aws_lb.facade.load_balancer_type == "application" && length(aws_subnet.public) == 2 &&
-      aws_lb_listener.https.protocol == "HTTPS" && aws_lb_listener.https.port == 443 &&
-      aws_lb_listener.https.default_action[0].type == "fixed-response" && aws_lb_listener.https.default_action[0].fixed_response[0].status_code == "404" &&
+      aws_lb_listener.https[0].protocol == "HTTPS" && aws_lb_listener.https[0].port == 443 &&
+      aws_lb_listener.https[0].default_action[0].type == "fixed-response" && aws_lb_listener.https[0].default_action[0].fixed_response[0].status_code == "404" &&
     toset(keys(aws_lb_listener_rule.api)) == toset(["account", "study"]) && output.qa_entry.dns_record == "CNAME")
     error_message = "Use the public ALB DNS name with HTTPS and a default-closed API allowlist; no public EC2 IP or extra fixed-IP balancer."
   }
@@ -88,6 +88,55 @@ run "reject_full_stage" {
   command = plan
   variables { qa_stage = "full" }
   expect_failures = [var.qa_stage]
+}
+run "dns_handoff_keeps_public_access_closed" {
+  command = plan
+  variables {
+    qa_public_hostname       = null
+    listener_certificate_arn = null
+  }
+  assert {
+    condition = (!aws_lb.facade.internal && length(aws_lb_listener.https) == 0 && length(aws_lb_listener_rule.api) == 0 &&
+    length(aws_vpc_security_group_ingress_rule.https_entry) == 0 && output.qa_entry.url == null && !output.qa_entry.https_enabled)
+    error_message = "DNS handoff must not expose HTTP/plaintext or accept public traffic before domain and certificate are configured."
+  }
+}
+run "official_amazon_host_avoids_a_custom_image_bake" {
+  command = plan
+  variables {
+    host_ami_origin            = "amazon-ecs"
+    host_ami_parameter_version = 164
+  }
+  override_data {
+    target = data.aws_ssm_parameter.host[0]
+    values = { value = "{\"image_id\":\"ami-00000000000000000\"}" }
+  }
+  assert {
+    condition     = alltrue([for host in values(aws_instance.application) : host.root_block_device[0].volume_size == 30 && strcontains(host.user_data, "systemctl disable --now ecs.service")])
+    error_message = "The pinned official AL2023 host needs its 30 GiB root and must not activate ECS."
+  }
+}
+run "reject_unmatched_official_image" {
+  command = plan
+  variables {
+    host_ami_origin            = "amazon-ecs"
+    host_ami_parameter_version = 164
+  }
+  override_data {
+    target = data.aws_ssm_parameter.host[0]
+    values = { value = "{\"image_id\":\"ami-11111111111111111\"}" }
+  }
+  expect_failures = [aws_instance.application]
+}
+run "reject_hostname_without_certificate" {
+  command = plan
+  variables { listener_certificate_arn = null }
+  expect_failures = [var.listener_certificate_arn]
+}
+run "reject_certificate_without_hostname" {
+  command = plan
+  variables { qa_public_hostname = null }
+  expect_failures = [var.listener_certificate_arn]
 }
 run "reject_wrong_environment" {
   command = plan

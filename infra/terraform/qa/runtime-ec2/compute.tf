@@ -1,13 +1,34 @@
 variable "host_ami" {
   type        = string
-  description = "Approved account-owned AL2023 x86_64 image with Docker, AWS CLI v2, Python 3, OpenSSL, iptables and SSM Agent installed."
+  description = "Reviewed owned or version-pinned official Amazon AL2023 x86_64 image with Docker, AWS CLI v2, Python 3, OpenSSL, iptables and SSM Agent installed."
   validation {
     condition     = can(regex("^ami-[0-9a-f]{17}$", var.host_ami))
     error_message = "Supply the reviewed regional container-host AMI."
   }
 }
+variable "host_ami_origin" {
+  type    = string
+  default = "owned"
+  validation {
+    condition     = contains(["owned", "amazon-ecs"], var.host_ami_origin)
+    error_message = "Use an owned image or the pinned official Amazon ECS AL2023 image."
+  }
+}
+variable "host_ami_parameter_version" {
+  type    = number
+  default = null
+  validation {
+    condition     = var.host_ami_origin == "owned" ? var.host_ami_parameter_version == null : (var.host_ami_parameter_version == null ? false : var.host_ami_parameter_version > 0 && floor(var.host_ami_parameter_version) == var.host_ami_parameter_version)
+    error_message = "Official AMIs require the exact reviewed public SSM parameter version; owned images use null."
+  }
+}
+data "aws_ssm_parameter" "host" {
+  count           = var.host_ami_origin == "amazon-ecs" ? 1 : 0
+  name            = "/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended:${var.host_ami_parameter_version}"
+  with_decryption = false
+}
 data "aws_ami" "host" {
-  owners = [var.expected_account_id]
+  owners = var.host_ami_origin == "amazon-ecs" ? ["amazon"] : [var.expected_account_id]
   filter {
     name   = "image-id"
     values = [var.host_ami]
@@ -98,6 +119,7 @@ resource "aws_instance" "application" {
     #!/bin/bash
     set -euo pipefail
     for tool in docker aws python3 openssl iptables; do command -v "$tool" >/dev/null; done
+    if systemctl cat ecs.service >/dev/null 2>&1; then systemctl disable --now ecs.service; fi
     systemctl enable --now docker.service amazon-ssm-agent.service
   BOOT
   metadata_options {
@@ -111,11 +133,15 @@ resource "aws_instance" "application" {
     encrypted   = true
     kms_key_id  = var.data_key_arn
     volume_type = "gp3"
-    volume_size = 20
+    volume_size = var.host_ami_origin == "amazon-ecs" ? 30 : 20
   }
   tags        = { Name = "uio-qa-${each.key}", Service = each.key }
   volume_tags = { Service = each.key }
   lifecycle {
+    precondition {
+      condition     = var.host_ami_origin == "amazon-ecs" ? data.aws_ami.host.id == jsondecode(data.aws_ssm_parameter.host[0].value).image_id : true
+      error_message = "The official image must match the exact reviewed Amazon SSM parameter version."
+    }
     precondition {
       condition     = data.aws_ami.host.architecture == "x86_64" && data.aws_ami.host.root_device_type == "ebs" && data.aws_ami.host.virtualization_type == "hvm"
       error_message = "The approved host image must be compatible with the encrypted x86_64 EC2 runtime."

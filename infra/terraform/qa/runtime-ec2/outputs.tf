@@ -19,7 +19,7 @@ output "future_messaging_attachment" {
     private_subnet_ids         = { for zone, subnet in aws_subnet.application : zone => subnet.id }
     service_security_group_ids = { for owner, group in aws_security_group.client : owner => group.id }
     private_zone_id            = aws_route53_zone.service.zone_id
-    studies_hostname           = "studies.${var.private_domain}", public_origin = "https://${var.qa_public_hostname}"
+    studies_hostname           = "studies.${var.private_domain}", public_origin = local.https_enabled ? "https://${var.qa_public_hostname}" : null
     owner_secret_arns          = { for owner, bundle in var.application_secrets : owner => bundle.arn }
     preserve                   = ["application hosts", "owned databases", "original QA pending event IDs and payloads", "retained images and recovery assets"]
   }
