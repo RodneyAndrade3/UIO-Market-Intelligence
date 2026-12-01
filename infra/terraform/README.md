@@ -118,7 +118,7 @@ This command prints no values and checks completeness, exact paths, owner fields
 
 ### n8n AMQPS preparation
 
-Use the QA image built from workflows/n8n/qa/Dockerfile, not an unmodified mirror of the upstream image. It pins the tested n8n 2.49.8 registry digest and adds a credential bootstrapper. Build for local review only:
+Use the QA image built from workflows/n8n/qa/Dockerfile, not an unmodified mirror of the upstream image. It pins the tested n8n 2.49.8 registry digest from the official ghcr.io/n8n-io/n8n repository and adds a credential bootstrapper. The GHCR manifest digest is identical to the previously tested docker.n8n.io image; this avoids that endpoint's Docker Hub anonymous pull limit without changing image contents or introducing registry credentials. Build for local review only:
 
 ```sh
 docker build -f workflows/n8n/qa/Dockerfile -t uio/n8n-qa:local .
