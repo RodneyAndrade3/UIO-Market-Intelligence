@@ -1,7 +1,7 @@
 # Only nonsecret release references/code enter the SSM document or Terraform state.
 # Updating the image/bundle document updates the service in place, not the EC2 host.
 resource "aws_ssm_document" "application" {
-  for_each        = local.services
+  for_each        = local.boot_config
   name            = "uio-qa-${each.key}"
   document_type   = "Command"
   document_format = "JSON"
@@ -22,7 +22,7 @@ resource "aws_ssm_document" "application" {
   tags = { Service = each.key }
 }
 resource "aws_ssm_association" "application" {
-  for_each         = local.services
+  for_each         = local.boot_config
   association_name = "uio-qa-${each.key}"
   name             = aws_ssm_document.application[each.key].name
   document_version = aws_ssm_document.application[each.key].latest_version

@@ -1,13 +1,34 @@
 variable "host_ami" {
   type        = string
-  description = "Approved account-owned AL2023 x86_64 image with Docker, AWS CLI v2, Python 3, OpenSSL, iptables and SSM Agent installed."
+  description = "Reviewed owned or version-pinned official Amazon AL2023 x86_64 image with Docker, AWS CLI v2, Python 3, OpenSSL, iptables and SSM Agent installed."
   validation {
     condition     = can(regex("^ami-[0-9a-f]{17}$", var.host_ami))
     error_message = "Supply the reviewed regional container-host AMI."
   }
 }
+variable "host_ami_origin" {
+  type    = string
+  default = "owned"
+  validation {
+    condition     = contains(["owned", "amazon-ecs"], var.host_ami_origin)
+    error_message = "Use an owned image or the pinned official Amazon ECS AL2023 image."
+  }
+}
+variable "host_ami_parameter_version" {
+  type    = number
+  default = null
+  validation {
+    condition     = var.host_ami_origin == "owned" ? var.host_ami_parameter_version == null : (var.host_ami_parameter_version == null ? false : var.host_ami_parameter_version > 0 && floor(var.host_ami_parameter_version) == var.host_ami_parameter_version)
+    error_message = "Official AMIs require the exact reviewed public SSM parameter version; owned images use null."
+  }
+}
+data "aws_ssm_parameter" "host" {
+  count           = var.host_ami_origin == "amazon-ecs" ? 1 : 0
+  name            = "/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended"
+  with_decryption = false
+}
 data "aws_ami" "host" {
-  owners = [var.expected_account_id]
+  owners = var.host_ami_origin == "amazon-ecs" ? ["amazon"] : [var.expected_account_id]
   filter {
     name   = "image-id"
     values = [var.host_ami]
@@ -17,14 +38,22 @@ data "aws_ami" "host" {
     values = ["available"]
   }
 }
+variable "iam_mode" {
+  type    = string
+  default = "owned"
+  validation {
+    condition     = contains(["owned", "academy"], var.iam_mode)
+    error_message = "Use scoped owner identities or the explicit academic shared LabRole mode."
+  }
+}
 variable "instance_profiles" {
   type        = map(string)
   description = "Distinct, preapproved owner profiles; SSM/ECR/own bundle only. Terraform creates no IAM roles."
   validation {
-    condition = toset(keys(var.instance_profiles)) == toset(["accounts-access", "studies"]) && length(distinct(values(var.instance_profiles))) == 2 && alltrue([
+    condition = toset(keys(var.instance_profiles)) == toset(["accounts-access", "studies"]) && (var.iam_mode == "academy" ? alltrue([for name in values(var.instance_profiles) : name == "LabInstanceProfile"]) : length(distinct(values(var.instance_profiles))) == 2) && alltrue([
       for name in values(var.instance_profiles) : can(regex("^[A-Za-z0-9+=,.@_-]{1,128}$", name))
     ])
-    error_message = "Supply two distinct reviewed application instance-profile names."
+    error_message = "Use distinct owner profiles, or exactly LabInstanceProfile for both owners in explicit Academy mode."
   }
 }
 data "aws_iam_instance_profile" "application" {
@@ -32,24 +61,26 @@ data "aws_iam_instance_profile" "application" {
   name     = each.value
 }
 variable "app_digests" {
-  type = map(string)
+  type    = map(string)
+  default = null
   validation {
-    condition = toset(keys(var.app_digests)) == toset(["accounts-access", "studies"]) && length(distinct(values(var.app_digests))) == 2 && alltrue([
+    condition = var.app_digests == null ? !var.enable_application_release : var.enable_application_release && toset(keys(var.app_digests)) == toset(["accounts-access", "studies"]) && length(distinct(values(var.app_digests))) == 2 && alltrue([
       for digest in values(var.app_digests) : can(regex("^sha256:[0-9a-f]{64}$", digest))
     ])
     error_message = "Supply distinct published manifest digests for exactly the two application owners."
   }
 }
 data "aws_ecr_image" "application" {
-  for_each        = var.app_digests
+  for_each        = var.app_digests == null ? {} : var.app_digests
   registry_id     = var.expected_account_id
   repository_name = "uio/qa/${each.key}"
   image_digest    = each.value
 }
 variable "application_secrets" {
-  type = map(object({ arn = string, version_id = string }))
+  type    = map(object({ arn = string, version_id = string }))
+  default = null
   validation {
-    condition = toset(keys(var.application_secrets)) == toset(["accounts-access", "studies"]) && length(distinct([for secret in values(var.application_secrets) : secret.arn])) == 2 && alltrue([
+    condition = var.application_secrets == null ? !var.enable_application_release : var.enable_application_release && toset(keys(var.application_secrets)) == toset(["accounts-access", "studies"]) && length(distinct([for secret in values(var.application_secrets) : secret.arn])) == 2 && alltrue([
       for owner, secret in var.application_secrets : startswith(secret.arn, "arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/${owner}-") && can(regex("^[a-zA-Z0-9-]{32,64}$", secret.version_id))
     ])
     error_message = "Supply the owner-scoped secret ARN and exact immutable version ID for each application; never private values."
@@ -72,9 +103,14 @@ variable "qa_auth" {
     error_message = "Supply the approved HTTPS QA identity endpoints and audience."
   }
 }
+variable "enable_application_release" {
+  type        = bool
+  default     = true
+  description = "Explicit false provisions only host/network/database infrastructure, with no application release or public entry."
+}
 locals {
-  images = { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
-  boot_config = { for service in keys(local.services) : service => {
+  images = var.app_digests == null ? {} : { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
+  boot_config = !var.enable_application_release ? {} : { for service in keys(local.services) : service => {
     owner      = service, region = "us-east-1", image = local.images[service]
     secret_arn = var.application_secrets[service].arn, secret_version = var.application_secrets[service].version_id
     hostname   = "${service}.${var.private_domain}", studies_hostname = "studies.${var.private_domain}"
@@ -98,6 +134,7 @@ resource "aws_instance" "application" {
     #!/bin/bash
     set -euo pipefail
     for tool in docker aws python3 openssl iptables; do command -v "$tool" >/dev/null; done
+    if systemctl cat ecs.service >/dev/null 2>&1; then systemctl disable --now ecs.service; fi
     systemctl enable --now docker.service amazon-ssm-agent.service
   BOOT
   metadata_options {
@@ -111,11 +148,15 @@ resource "aws_instance" "application" {
     encrypted   = true
     kms_key_id  = var.data_key_arn
     volume_type = "gp3"
-    volume_size = 20
+    volume_size = var.host_ami_origin == "amazon-ecs" ? 30 : 20
   }
   tags        = { Name = "uio-qa-${each.key}", Service = each.key }
   volume_tags = { Service = each.key }
   lifecycle {
+    precondition {
+      condition     = var.host_ami_origin == "amazon-ecs" ? data.aws_ami.host.id == jsondecode(data.aws_ssm_parameter.host[0].value).image_id && data.aws_ssm_parameter.host[0].version == var.host_ami_parameter_version : true
+      error_message = "The official image must match the exact reviewed Amazon SSM parameter version."
+    }
     precondition {
       condition     = data.aws_ami.host.architecture == "x86_64" && data.aws_ami.host.root_device_type == "ebs" && data.aws_ami.host.virtualization_type == "hvm"
       error_message = "The approved host image must be compatible with the encrypted x86_64 EC2 runtime."
@@ -123,8 +164,8 @@ resource "aws_instance" "application" {
     precondition {
       condition = alltrue([for profile in values(data.aws_iam_instance_profile.application) : startswith(profile.arn, "arn:aws:iam::${var.expected_account_id}:instance-profile/") && startswith(profile.role_arn, "arn:aws:iam::${var.expected_account_id}:role/")]) && length(distinct([
         for profile in values(data.aws_iam_instance_profile.application) : profile.role_arn
-      ])) == 2
-      error_message = "Both profiles must resolve to distinct owner roles in the approved account."
+      ])) == (var.iam_mode == "academy" ? 1 : 2) && (var.iam_mode != "academy" || alltrue([for profile in values(data.aws_iam_instance_profile.application) : profile.role_arn == "arn:aws:iam::${var.expected_account_id}:role/LabRole" && profile.arn == "arn:aws:iam::${var.expected_account_id}:instance-profile/LabInstanceProfile"]))
+      error_message = "Require distinct target-account roles, or the exact unmodified LabRole in explicit Academy mode."
     }
   }
   depends_on = [aws_route_table_association.application]
