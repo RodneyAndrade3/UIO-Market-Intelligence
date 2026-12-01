@@ -1,4 +1,14 @@
 mock_provider "aws" {}
+
+run "partial_retained_assets" {
+  command = plan
+  variables { qa_stage = "partial" }
+  assert {
+    condition = (toset(keys(aws_ecr_repository.image)) == toset(["accounts-access", "studies"]) &&
+    toset(keys(aws_cloudwatch_log_group.session)) == toset(["/aws/eks/uio-qa-session/cluster"]))
+    error_message = "Partial retained state must exclude automation images and logs while retaining protected recovery assets."
+  }
+}
 variables {
   expected_account_id = "000000000000"
   environment         = "qa"

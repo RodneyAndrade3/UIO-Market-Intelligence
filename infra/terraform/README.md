@@ -2,7 +2,56 @@
 
 The review candidate runs MS-01 and MS-02 during supervised sessions in us-east-1. Development uses its local fixtures. Production requires its own authorization, identity, endpoints, state, secrets and data. The QA roots accept only `environment=qa`. A shared credit pool, cross-account trust and cross-account routing are outside this design.
 
-## Placement and security
+## Partial QA: MS-01 and MS-02 only
+
+Select `qa_stage = "partial"` explicitly in both Terraform roots and keep `environment=qa` / UIO_ENVIRONMENT=qa. The default remains full and retains its secure messaging requirements. This first pass demonstrates authentication → MS-01 → mTLS gRPC → MS-02 → persisted study and pending event. It does not accept notifications or the complete messaging flow. PR #17 remains a separate draft with its recovery finding; its changes and three-member broker drill are outside this stage.
+
+| Included in the partial plan | Purpose and preserved controls |
+| --- | --- |
+| Two independent application digests and two replicas per service | Four dedicated baseline application hosts; unchanged zonal groups, taints/anti-affinity, HPA 2–3, disruption budgets and rollout limits. No application co-location or availability reduction. |
+| Three private platform nodes, one per AZ | CoreDNS/kube-proxy, strict CNI policies, Pod Identity, load balancer registration, read-only Secrets Store CSI/ASCP mounts, Metrics Server and Autoscaler support the two services and their existing scaling/availability requirements. They run no brokers. |
+| Two private encrypted Multi-AZ PostgreSQL deployments | Separate owner instances/databases and non-admin application credentials; unchanged 20 GiB, backup retention and final-snapshot controls. No automation database. |
+| Private EKS API, HTTPS ALB/API integration, VPC link, zonal networking/NAT and SSM bastion | Preserve the approved access path, isolation and operational access. The retained edge remains externally supplied. |
+| Two protected image repositories, EKS control-plane logs and encrypted recovery storage | Keep independent immutable artifacts and separated runtime/retained state, keys and data. |
+
+Partial creates no ECS cluster/task/service, n8n/adapter repository or automation log group, automation SG/database, AMQPS grants, broker claims/storage class or broker-only EBS CSI add-on/role. Encrypted worker OS disks remain necessary. All five locked controller charts remain needed; Secrets Store CSI is distinct from the omitted EBS volume driver. Mock plans assert the exclusions and unchanged dedicated capacity, replicas and Multi-AZ data. Reprice this two-database stage including unchanged EKS/platform/NAT/edge costs before authorizing creation.
+
+Supply `messaging=null`, `automation=null` and only accounts-access/studies recovery entries. Partial platform roles are cni, load-balancer, autoscaler, accounts-access and studies; add-on versions cover vpc-cni, eks-pod-identity-agent, coredns and kube-proxy. Full still requires its prior broker/automation inputs, six roles and five add-ons. Partial rejects incompatible full-stage inputs instead of ignoring them.
+
+MS-02 receives UIO_QA_STAGE=partial, UIO_DELIVERY_ENABLED=false and MESSAGING_PROFILE=qa-partial. Its private document must match uio.environment=qa, uio.qa-stage=partial, uio.delivery.enabled=false and MESSAGING_PROFILE=qa-partial. It constructs no broker factory, administrator, producer, consumer or delivery worker. Partial is rejected outside QA, with enabled delivery or a mismatched profile. Complete QA and production still reject disabled/insecure delivery. Study validation, authorization, atomic study/receipt/outbox writes and idempotency remain unchanged; no notification success is simulated.
+
+Both owner bundles retain application, tlsCert, tlsKey, caCert and rdsCa, mounted read-only under /run/uio-tls with the existing non-root identity and 0440 CSI permissions. Partial has no broker PKCS#12 fields, decoder init container, messaging volume or broker egress. Keep the studies PostgreSQL URL with sslmode=verify-full and sslrootcert=/run/uio-tls/rds-ca.crt and its own credentials; reject insecure SSL overrides, missing trust and crossed owners. Keep gRPC server/client certificates and the MS-01 SPIFFE identity check. MS-01 retains HTTPS, owned DB TLS and all issuer/JWKS/audience/provider-session/account-role checks. Validate the private studies JSON/YAML subset with `validate_messaging.py` against the exported stage contract. Never pass private document, certificate or key values through Terraform, Git or shared artifacts.
+
+### Stage-bound preparation and acceptance
+
+Partial keys are qa/partial/runtime/terraform.tfstate and qa/partial/retained/terraform.tfstate; full keys stay unchanged. `review_plan.py --stage partial` selects these keys, verifies the existing saved stage and rejects another initialized stage state. Terraform also binds the saved stage through an immutable checked input. Creation plans reject deletions/replacements, imports and address moves. Do not initialize a second runtime against existing QA assets, adopt them, or bypass the fence. Inventory the target first. A future full-stage expansion requires its own preservation/state decision; this PR performs no automatic transition, migration or removal. Pre-existing unlabelled states, including old singleton ECS/AMQPS addresses, require separate review rather than automatic address migration.
+
+For later authorized read-only plan preparation, use `python infra/terraform/qa/review_plan.py retained /private/qa-partial-retained.tfvars --stage partial` and the corresponding runtime command. Backend bucket/KMS/locks, account/profile/region guards and retained/runtime separation remain mandatory. No such target command, apply/destroy or provisioning was executed here.
+
+After an authorized deployment, verify both image digests and two Ready replicas per service on different dedicated hosts/AZs, read-only owner mounts and negative cross-owner/network access. Readiness/liveness use /actuator/health/readiness and /actuator/health/liveness on pod port 8080: HTTPS for MS-01; MS-02 HTTP health stays private and its application API remains mTLS gRPC on studies.uio-qa.svc.cluster.local:9091. Use protected private diagnostics, not a public MS-02/health endpoint. Collect sanitized statuses/counts; detailed logs and identifiers stay protected.
+
+At the approved HTTPS QA API origin, verify GET /api/v1/account and POST /api/v1/studies. Reject missing/invalid credentials and unauthorized owners, then create one bounded synthetic study with a stable Idempotency-Key. Expect 201 initially, 200 with Idempotency-Replayed on repeat, and 409 for conflicting contents. Correlate the private study ID with studies.study, its receipt and exactly one outbox row: environment=qa, delivery_state=PENDING, attempts=0, published_at/lease_token/lease_until null. Restart/replay must retain event_id, aggregate_id, correlation_id and payload. No messaging receipt/command/outcome should exist. Pending is deferred durable work, not completed notification acceptance.
+
+Using an owned read-only libpq service with verified TLS, observe count/age and unexpected claims without publishing payloads:
+
+```sql
+SELECT count(*) AS pending_events, min(occurred_at) AS oldest_pending,
+       count(*) FILTER (WHERE attempts <> 0 OR published_at IS NOT NULL
+         OR lease_token IS NOT NULL OR lease_until IS NOT NULL) AS unexpected_claims
+FROM studies.outbox WHERE environment = 'qa' AND delivery_state = 'PENDING';
+```
+
+Bound intake by backlog age/count and retained DB capacity. Before retirement close intake, quiesce producers/consumers/callbacks and reconcile every original event. `recovery.py backup ... --stage partial` requires separate accounts/studies libpq services and qaStage=partial in its fence and completion manifest. Full still requires four owners and rejects a two-owner shortcut. Preserve encrypted DB dumps, the reconciled pending ledger and checked replay artifacts together; encryption, checksums, transactional restoration and empty isolated target guards remain intact. Verify an encrypted isolated/off-site restore before any removal. The local restart test is not that drill.
+
+For the later messaging stage, freeze and reconcile the backlog before any approved expansion. Supply full-mode TLS stores/ACLs/quorum/private discovery and resume the existing relay against the preserved environment=qa outbox. Do not recreate studies, rewrite environments/IDs/payloads or mark work delivered manually. Delivery is acknowledged by the broker before the outbox advances; downstream inbox/receipt/command deduplication remains required. Reconcile every original pending event as delivered, retained or explicitly failed, then separately accept real n8n execution and signed callbacks. This stage activates none of that machinery.
+
+### Local checks and external inputs
+
+Run `python scripts/test_studies.py --qa-partial` with JDK 25/Docker. It uses two separate PostgreSQL instances, non-admin application owners, distinct credentials and synthetic two-day certificates; checks verified TLS and rejection of plaintext, wrong CA/hostname and foreign credentials; executes authentication, real REST/mTLS gRPC, rollback/concurrency/idempotency checks; and compares pending QA events across a packaged service restart. It starts no brokers or workflows. The existing full-mode suites remain regressions; PR #17 tests are absent. Run the existing QA Python suite with UIO_RECOVERY_POSTGRES_TEST=1 and UIO_QA_N8N_IMAGE_TEST=1, Terraform init -backend=false/validate/test/fmt for both roots, locked controller renders and workflow/policy/secret checks. Fixture keys, JWTs, payloads and private data remain ignored and outside uploaded artifacts. Mock plans and local success do not prove deployed permissions, routing, placement or QA acceptance.
+
+Before authorizing creation, provide the private account/profile/region and fresh inventory; effective state/KMS, EKS/node/Pod Identity/controller, ECR, RDS, SSM and PassRole/linked-role permissions; quota/headroom and operating budget/window; two immutable application digests; approved API/origin and gRPC certificate names; QA issuer/JWKS/audience/provider settings, redirects and approved account identities; separate owner DB/config/PKI inputs; protected backup destination/key custody/retention; and monitoring access. Bind/test actual API, gRPC and RDS endpoints on the target before supervised intake. No AWS deployment, ECR publication, real IAM/DNS change, cleanup or qa/main promotion is performed. SCRUM-25 remains in progress.
+
+## Full-stage placement and security
 
 | Component | Baseline during a test | Placement and scaling |
 | --- | --- | --- |

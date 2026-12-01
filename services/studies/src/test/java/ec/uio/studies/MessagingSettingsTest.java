@@ -7,6 +7,41 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MessagingSettingsTest {
+    @Test void partialQaNeedsNoBrokerSettingsOrFactories() {
+        var settings = MessagingSettings.from(new MockEnvironment()
+                .withProperty("uio.environment", "qa").withProperty("uio.qa-stage", "partial")
+                .withProperty("MESSAGING_PROFILE", "qa-partial").withProperty("uio.delivery.enabled", "false"));
+        assertThat(settings.kafka()).isEmpty();
+        assertThat(settings.rabbit()).isNull();
+    }
+    @Test void partialStageCannotEscapeQaOrEnableDelivery() {
+        for (String environment : new String[]{"local", "test", "test-partial", "prod", "production"}) {
+            assertThatThrownBy(() -> MessagingSettings.from(new MockEnvironment()
+                    .withProperty("uio.environment", environment).withProperty("uio.qa-stage", "partial")
+                    .withProperty("MESSAGING_PROFILE", "qa-partial").withProperty("uio.delivery.enabled", "false")))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        for (String enabled : new String[]{"true", ""}) {
+            assertThatThrownBy(() -> MessagingSettings.from(new MockEnvironment()
+                    .withProperty("uio.environment", "qa").withProperty("uio.qa-stage", "partial")
+                    .withProperty("MESSAGING_PROFILE", "qa-partial").withProperty("uio.delivery.enabled", enabled)))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(() -> MessagingSettings.from(base().withProperty("uio.environment", "qa")
+                .withProperty("uio.qa-stage", "partial").withProperty("uio.delivery.enabled", "false")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MessagingSettings.from(base().withProperty("uio.qa-stage", "unknown")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test void completeQaAndProductionStillRequireSecureEnabledMessaging() {
+        for (String environment : new String[]{"qa", "prod", "production"}) {
+            for (String profile : new String[]{"qa-partial", "local-isolated", "mtls"}) {
+                assertThatThrownBy(() -> MessagingSettings.from(base().withProperty("uio.environment", environment)
+                        .withProperty("MESSAGING_PROFILE", profile).withProperty("uio.delivery.enabled", "false")))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+        }
+    }
     private MockEnvironment base() {
         return new MockEnvironment().withProperty("uio.environment", "local")
                 .withProperty("MESSAGING_PROFILE", "local-isolated")

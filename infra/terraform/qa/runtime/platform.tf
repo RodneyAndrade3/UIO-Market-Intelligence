@@ -5,12 +5,12 @@ variable "platform" {
     versions = map(string)
   })
   validation {
-    condition = var.eks_version == "1.35" && toset(keys(var.platform.roles)) == toset(["cni", "ebs", "load-balancer", "autoscaler", "accounts-access", "studies"]) && length(distinct(values(var.platform.roles))) == 6 && alltrue([
+    condition = var.eks_version == "1.35" && toset(keys(var.platform.roles)) == toset(concat(["cni", "load-balancer", "autoscaler", "accounts-access", "studies"], var.qa_stage == "full" ? ["ebs"] : [])) && length(distinct(values(var.platform.roles))) == (var.qa_stage == "full" ? 6 : 5) && alltrue([
       for role in values(var.platform.roles) : startswith(role, "arn:aws:iam::${var.expected_account_id}:role/")
-      ]) && toset(keys(var.platform.versions)) == toset(["vpc-cni", "eks-pod-identity-agent", "aws-ebs-csi-driver", "coredns", "kube-proxy"]) && alltrue([
+      ]) && toset(keys(var.platform.versions)) == toset(concat(["vpc-cni", "eks-pod-identity-agent", "coredns", "kube-proxy"], var.qa_stage == "full" ? ["aws-ebs-csi-driver"] : [])) && alltrue([
       for version in values(var.platform.versions) : can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+-eksbuild\\.[0-9]+$", version))
     ])
-    error_message = "Provide six distinct QA roles and exact reviewed versions for all five add-ons."
+    error_message = "Provide distinct stage-scoped QA roles and exact add-on versions. Partial excludes the broker-only EBS driver and role."
   }
 }
 
@@ -51,7 +51,7 @@ resource "aws_eks_addon" "cni" {
 }
 
 resource "aws_eks_addon" "runtime" {
-  for_each                    = toset(["aws-ebs-csi-driver", "coredns", "kube-proxy"])
+  for_each                    = toset(concat(["coredns", "kube-proxy"], var.qa_stage == "full" ? ["aws-ebs-csi-driver"] : []))
   cluster_name                = aws_eks_cluster.qa.name
   addon_name                  = each.key
   addon_version               = var.platform.versions[each.key]
@@ -76,5 +76,5 @@ resource "aws_eks_pod_identity_association" "workload" {
 }
 
 output "platform_identity_requirements" {
-  value = local.identities
+  value = { for key, identity in local.identities : key => identity if var.qa_stage == "full" || key != "ebs" }
 }

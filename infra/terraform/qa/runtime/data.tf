@@ -2,7 +2,7 @@ variable "recovery" {
   description = "Explicit baseline per owner. Use null only for an approved first-session seed. Use a fresh final snapshot name on each teardown."
   type        = map(object({ snapshot_arn = string, final_snapshot_name = string }))
   validation {
-    condition = toset(keys(var.recovery)) == toset(["accounts-access", "studies", "automation"]) && alltrue([
+    condition = toset(keys(var.recovery)) == toset(concat(["accounts-access", "studies"], var.qa_stage == "full" ? ["automation"] : [])) && alltrue([
       for service, item in var.recovery :
       (item.snapshot_arn == null ? true : startswith(item.snapshot_arn, "arn:aws:rds:us-east-1:${var.expected_account_id}:snapshot:uio-qa-${service}-")) &&
       can(regex("^uio-qa-${service}-[a-z0-9]+(-[a-z0-9]+)*$", item.final_snapshot_name))
