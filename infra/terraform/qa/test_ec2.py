@@ -195,7 +195,7 @@ class Ec2PlanChecks(unittest.TestCase):
                 with patch.dict(os.environ, env, clear=True), patch.object(sys, 'argv', ['review_plan.py', layer, str(variables), '--stage', 'partial']), patch.object(review_plan, 'verify_target'), patch.object(review_plan, 'verify_stage_slot'), patch.object(review_plan, 'verify_plan'), patch.object(review_plan.subprocess, 'run', return_value=SimpleNamespace(stdout='{}')) as run:
                     review_plan.main()
                     commands = [call.args[0] for call in run.call_args_list]
-                    directory = 'runtime-ec2' if layer == 'runtime' else 'retained'
+                    directory = layer + '-ec2'
                     self.assertTrue(all(command[1] == '-chdir=' + str(ROOT / directory) for command in commands))
                     self.assertIn(f'-backend-config=key=qa/ec2/{layer}/terraform.tfstate', commands[0])
                     plan = next(command for command in commands if command[2] == 'plan')

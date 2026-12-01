@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: service-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/qa' }}
 
 defaults:
   run:
@@ -262,12 +262,12 @@ jobs:
         run: actionlint -color
       - name: Validate temporary QA configuration with mocked AWS
         run: |
-          UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
+          UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 UIO_QA_FIRST_SEED_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
           curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
-          for layer in bootstrap retained runtime runtime-ec2; do
+          for layer in bootstrap retained retained-ec2 runtime runtime-ec2; do
             root="infra/terraform/qa/$layer"
             "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
@@ -341,3 +341,59 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+
+  deploy-qa:
+    name: Deploy tested microservices to existing QA
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa'
+    needs: [foundation, notification, event-delivery, study-integration, java, web, tooling, docker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: qa
+    concurrency:
+      group: uio-qa-service-deployment
+      cancel-in-progress: false
+    env:
+      UIO_QA_ACCOUNT_ID: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+      UIO_QA_STATE_BUCKET: ${{ secrets.UIO_QA_STATE_BUCKET }}
+      UIO_QA_STATE_KEY_ARN: ${{ secrets.UIO_QA_STATE_KEY_ARN }}
+      UIO_QA_RELEASE_BUCKET: ${{ secrets.UIO_QA_RELEASE_BUCKET }}
+      UIO_QA_RELEASE_MANIFEST_KEY: ${{ secrets.UIO_QA_RELEASE_MANIFEST_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: docker-accounts-access
+          path: .local/ci/qa-images/accounts-access
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: docker-studies
+          path: .local/ci/qa-images/studies
+      - name: Configure temporary Academy credentials for this QA job only
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: python3 infra/terraform/qa/ci_credentials.py
+      - name: Install checksum-verified Terraform
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa-terraform"
+          curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/qa-terraform/terraform.zip"
+          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/qa-terraform/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/qa-terraform/terraform.zip" terraform -d "$RUNNER_TEMP/qa-terraform"
+          echo "$RUNNER_TEMP/qa-terraform" >> "$GITHUB_PATH"
+      - name: Publish tested digests and update only existing owner service releases
+        run: python3 infra/terraform/qa/deploy_qa.py --artifacts .local/ci/qa-images --apply
+      - name: Remove temporary credential file
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          value = os.environ.get('AWS_SHARED_CREDENTIALS_FILE')
+          if value:
+              path = Path(value).resolve()
+              if path.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()):
+                  path.unlink(missing_ok=True)
+          PY

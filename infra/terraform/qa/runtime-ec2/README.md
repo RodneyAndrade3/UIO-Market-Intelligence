@@ -1,5 +1,7 @@
 # Partial QA on two EC2 hosts
 
+See the [accepted service-release runbook](../../../../docs/qa-partial-release.md) for first-seed safeguards, live private acceptance, temporary Academy credentials and automatic container updates from the `qa` branch.
+
 This runtime runs one private t3.medium EC2 host for MS-01 accounts-access and one for MS-02 studies, with one container per host. It uses no EKS, platform workers, bastion, ECS, Kafka, RabbitMQ or n8n. The older `qa/runtime` EKS candidate remains separate; never deploy it alongside this runtime.
 
 | Component | Partial EC2 plan |

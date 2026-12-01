@@ -19,7 +19,7 @@ def read_aws(service, operation, *args):
     if result.returncode:
         code = re.search(r"\(([A-Za-z0-9.]+)\)", result.stderr)
         raise ValueError(f"{operation} failed ({code[1] if code else 'CLI error'}).")
-    return json.loads(result.stdout)
+    return json.loads(result.stdout) if result.stdout.strip() else {}
 
 
 def verify_target(account, bucket):
@@ -134,7 +134,7 @@ def main():
                       AWS_PROFILE=PROFILE, AWS_REGION=REGION, TF_WORKSPACE="default")
     verify_target(account, bucket)
     verify_stage_slot(account, bucket, args.layer, args.stage, topology)
-    directory = ROOT / ("runtime-ec2" if topology == "ec2" and args.layer == "runtime" else args.layer)
+    directory = ROOT / (args.layer + "-ec2" if topology == "ec2" else args.layer)
     terraform = ["terraform", f"-chdir={directory}"]
     subprocess.run([*terraform, "init", "-reconfigure", "-input=false", "-lockfile=readonly",
                     f"-backend-config=bucket={bucket}", f"-backend-config=kms_key_id={key}",
