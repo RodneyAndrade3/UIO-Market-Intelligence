@@ -8,6 +8,8 @@ import ec.uio.studies.application.RelayDelivery;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
+import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -27,7 +29,9 @@ public final class DeliveryRuntime implements AutoCloseable {
     private final KafkaFactPublisher facts;
     private final RabbitCommandPublisher commands;
     private final KafkaConsumer<String, String> consumer;
-    private final String bootstrap;
+    private final Map<String, Object> connection;
+    private final short replication;
+    private final int minIsr;
     private final String topic;
     private final String environment;
     private final ConnectionFactory rabbit;
@@ -36,35 +40,55 @@ public final class DeliveryRuntime implements AutoCloseable {
     private long nextPoll;
     private int pollFailures;
 
-    public DeliveryRuntime(DeliveryStore store, String bootstrap, String environment, ConnectionFactory rabbit) {
+    public DeliveryRuntime(DeliveryStore store, Map<String, Object> connection, String environment, ConnectionFactory rabbit,
+            short replication, int minIsr) {
         if (!environment.matches("[a-z][a-z0-9-]{0,31}")) throw new IllegalArgumentException("Invalid environment");
-        this.store = store; this.relay = new RelayDelivery(store); this.bootstrap = bootstrap;
+        this.store = store; this.relay = new RelayDelivery(store); this.connection = Map.copyOf(connection);
+        this.replication = replication; this.minIsr = minIsr;
         this.environment = environment; this.rabbit = rabbit;
         topic = "uio." + environment + ".studies.StudyCreated.v1";
-        facts = new KafkaFactPublisher(bootstrap, topic);
+        facts = new KafkaFactPublisher(connection, topic);
         commands = new RabbitCommandPublisher(rabbit, "uio." + environment + ".work.v1", "n8n.study-registration.v1");
-        consumer = new KafkaConsumer<>(Map.of("bootstrap.servers", bootstrap, "group.id", "uio." + environment
+        var properties = new HashMap<String, Object>(connection);
+        properties.putAll(Map.of("group.id", "uio." + environment
                 + ".study-registration.v1", "enable.auto.commit", false, "auto.offset.reset", "earliest",
                 "max.poll.records", 1, "max.poll.interval.ms", 120000, "default.api.timeout.ms", 5000,
-                "request.timeout.ms", 4000, "max.partition.fetch.bytes", 65536),
-                new StringDeserializer(), new StringDeserializer());
+                "request.timeout.ms", 4000, "max.partition.fetch.bytes", 65536));
+        consumer = new KafkaConsumer<>(properties, new StringDeserializer(), new StringDeserializer());
         consumer.subscribe(List.of(topic));
     }
     @Scheduled(fixedDelayString = "${uio.delivery.poll-ms:1000}")
     public void publishFact() {
-        guard(() -> relay.run(DeliveryStore.Stage.FACT, work -> {
-            if (!kafkaReady) {
-                try (var admin = Admin.create(Map.of("bootstrap.servers", bootstrap, "default.api.timeout.ms", 3000,
-                        "request.timeout.ms", 2000))) {
-                    try { admin.createTopics(List.of(new NewTopic(topic, 3, (short) 1))).all().get(4, java.util.concurrent.TimeUnit.SECONDS); }
-                    catch (java.util.concurrent.ExecutionException error) {
-                        if (!(error.getCause() instanceof TopicExistsException)) throw error;
-                    }
-                }
-                kafkaReady = true;
+        guard(() -> {
+            try { ensureTopic(); }
+            catch (Exception error) { throw new IllegalStateException("Kafka topic contract unavailable", error); }
+            relay.run(DeliveryStore.Stage.FACT, facts);
+        });
+    }
+    /** Verify existing topics too; do not silently accept a downgraded broker topology. */
+    public synchronized void ensureTopic() throws Exception {
+        if (kafkaReady) return;
+        var properties = new HashMap<String, Object>(connection);
+        properties.putAll(Map.of("default.api.timeout.ms", 3000, "request.timeout.ms", 2000));
+        try (var admin = Admin.create(properties)) {
+            try {
+                admin.createTopics(List.of(new NewTopic(topic, 3, replication)
+                        .configs(Map.of("min.insync.replicas", Integer.toString(minIsr)))))
+                        .all().get(4, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException error) {
+                if (!(error.getCause() instanceof TopicExistsException)) throw error;
             }
-            facts.publish(work);
-        }));
+            var description = admin.describeTopics(List.of(topic)).allTopicNames().get(4, java.util.concurrent.TimeUnit.SECONDS).get(topic);
+            var resource = new ConfigResource(ConfigResource.Type.TOPIC, topic);
+            var config = admin.describeConfigs(List.of(resource)).all().get(4, java.util.concurrent.TimeUnit.SECONDS).get(resource);
+            if (description.partitions().size() != 3
+                    || description.partitions().stream().anyMatch(partition -> partition.replicas().size() != replication)
+                    || !Integer.toString(minIsr).equals(config.get("min.insync.replicas").value())) {
+                LOG.error("Kafka topic contract rejected: incompatible partition count, replication or min-ISR");
+                throw new IllegalStateException("Incompatible Kafka topic replication or min-ISR");
+            }
+        }
+        kafkaReady = true;
     }
     @Scheduled(fixedDelayString = "${uio.delivery.poll-ms:1000}")
     public void projectInbox() { guard(() -> relay.run(DeliveryStore.Stage.INBOX, null)); }
@@ -85,6 +109,7 @@ public final class DeliveryRuntime implements AutoCloseable {
     public synchronized void consume() {
         if (System.currentTimeMillis() < nextPoll) return;
         try {
+            ensureTopic();
             for (var record : consumer.poll(Duration.ofMillis(200))) {
                 var partition = new TopicPartition(record.topic(), record.partition());
                 // Never advance the local position past an uncommitted durable outcome.
@@ -97,7 +122,7 @@ public final class DeliveryRuntime implements AutoCloseable {
                 }
             }
             pollFailures = 0;
-        } catch (RuntimeException error) {
+        } catch (Exception error) {
             nextPoll = System.currentTimeMillis() + Math.min(60000L, 1000L << Math.min(pollFailures++, 6));
             LOG.warn("Study delivery consumer unavailable: {}", error.getClass().getSimpleName());
         }
