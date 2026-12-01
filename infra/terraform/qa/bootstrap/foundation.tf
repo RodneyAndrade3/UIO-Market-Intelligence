@@ -44,18 +44,33 @@ resource "aws_kms_alias" "data" {
   lifecycle { prevent_destroy = true }
 }
 resource "aws_s3_bucket" "state" {
+  count         = var.existing_state_bucket == null ? 1 : 0
   bucket_prefix = "uio-qa-tfstate-"
   force_destroy = false
   tags          = { Service = "terraform-state" }
   lifecycle { prevent_destroy = true }
 }
+data "aws_s3_bucket" "state" {
+  count  = var.existing_state_bucket == null ? 0 : 1
+  bucket = var.existing_state_bucket
+  lifecycle {
+    postcondition {
+      condition     = self.bucket_region == "us-east-1"
+      error_message = "The existing state bucket must remain in the approved region."
+    }
+  }
+}
+locals {
+  state_bucket = var.existing_state_bucket == null ? aws_s3_bucket.state[0].id : data.aws_s3_bucket.state[0].id
+  state_arn    = "arn:aws:s3:::${local.state_bucket}"
+}
 resource "aws_s3_bucket_versioning" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = local.state_bucket
   versioning_configuration { status = "Enabled" }
   lifecycle { prevent_destroy = true }
 }
 resource "aws_s3_bucket_public_access_block" "state" {
-  bucket                  = aws_s3_bucket.state.id
+  bucket                  = local.state_bucket
   block_public_acls       = true
   ignore_public_acls      = true
   block_public_policy     = true
@@ -63,7 +78,7 @@ resource "aws_s3_bucket_public_access_block" "state" {
   lifecycle { prevent_destroy = true }
 }
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = local.state_bucket
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
@@ -74,12 +89,12 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   lifecycle { prevent_destroy = true }
 }
 resource "aws_s3_bucket_policy" "state" {
-  bucket = aws_s3_bucket.state.id
+  bucket = local.state_bucket
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Sid       = "RequireTLS", Effect = "Deny", Principal = "*", Action = "s3:*"
-      Resource  = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
+      Resource  = [local.state_arn, "${local.state_arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })

@@ -109,7 +109,7 @@ run "official_amazon_host_avoids_a_custom_image_bake" {
   }
   override_data {
     target = data.aws_ssm_parameter.host[0]
-    values = { value = "{\"image_id\":\"ami-00000000000000000\"}" }
+    values = { value = "{\"image_id\":\"ami-00000000000000000\"}", version = 164 }
   }
   assert {
     condition     = alltrue([for host in values(aws_instance.application) : host.root_block_device[0].volume_size == 30 && strcontains(host.user_data, "systemctl disable --now ecs.service")])
@@ -124,7 +124,7 @@ run "reject_unmatched_official_image" {
   }
   override_data {
     target = data.aws_ssm_parameter.host[0]
-    values = { value = "{\"image_id\":\"ami-11111111111111111\"}" }
+    values = { value = "{\"image_id\":\"ami-11111111111111111\"}", version = 164 }
   }
   expect_failures = [aws_instance.application]
 }
@@ -171,4 +171,42 @@ run "reject_foreign_recovery" {
     } }
   }
   expect_failures = [var.recovery]
+}
+run "academy_infrastructure_precedes_application_release" {
+  command = plan
+  variables {
+    iam_mode                   = "academy"
+    instance_profiles          = { accounts-access = "LabInstanceProfile", studies = "LabInstanceProfile" }
+    enable_application_release = false
+    app_digests                = null
+    application_secrets        = null
+    qa_public_hostname         = null
+    listener_certificate_arn   = null
+  }
+  override_data {
+    target = data.aws_iam_instance_profile.application["accounts-access"]
+    values = {
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+    }
+  }
+  override_data {
+    target = data.aws_iam_instance_profile.application["studies"]
+    values = {
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+    }
+  }
+  assert {
+    condition     = length(aws_instance.application) == 2 && length(aws_ssm_document.application) == 0 && length(aws_ssm_association.application) == 0 && length(data.aws_ecr_image.application) == 0 && length(aws_lb_listener.https) == 0 && length(aws_vpc_security_group_ingress_rule.https_entry) == 0 && !output.application_release_enabled && output.iam_mode == "academy" && alltrue([for host in values(aws_instance.application) : host.iam_instance_profile == "LabInstanceProfile"])
+    error_message = "Infrastructure phase must keep exactly two private hosts and no application release, fake artifact references or public access."
+  }
+}
+run "reject_arbitrary_shared_academy_identity" {
+  command = plan
+  variables {
+    iam_mode          = "academy"
+    instance_profiles = { accounts-access = "AdministratorProfile", studies = "AdministratorProfile" }
+  }
+  expect_failures = [var.instance_profiles]
 }

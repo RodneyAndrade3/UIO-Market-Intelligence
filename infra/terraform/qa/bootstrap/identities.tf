@@ -1,5 +1,16 @@
+locals { identity_owners = var.iam_mode == "owned" ? local.owners : toset([]) }
+data "aws_iam_instance_profile" "academy" {
+  count = var.iam_mode == "academy" ? 1 : 0
+  name  = "LabInstanceProfile"
+  lifecycle {
+    postcondition {
+      condition     = self.arn == "arn:aws:iam::${var.expected_account_id}:instance-profile/LabInstanceProfile" && self.role_arn == "arn:aws:iam::${var.expected_account_id}:role/LabRole"
+      error_message = "Academy mode may only reuse the target account's unmodified LabInstanceProfile/LabRole."
+    }
+  }
+}
 resource "aws_iam_role" "owner" {
-  for_each = local.owners
+  for_each = local.identity_owners
   name     = "uio-qa-${each.key}"
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
@@ -9,19 +20,19 @@ resource "aws_iam_role" "owner" {
   lifecycle { prevent_destroy = true }
 }
 resource "aws_iam_instance_profile" "owner" {
-  for_each = local.owners
+  for_each = local.identity_owners
   name     = "uio-qa-${each.key}"
   role     = aws_iam_role.owner[each.key].name
   tags     = { Service = each.key }
   lifecycle { prevent_destroy = true }
 }
 resource "aws_iam_role_policy_attachment" "ssm" {
-  for_each   = local.owners
+  for_each   = local.identity_owners
   role       = aws_iam_role.owner[each.key].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 resource "aws_iam_role_policy" "application" {
-  for_each = local.owners
+  for_each = local.identity_owners
   name     = "uio-qa-owned-runtime"
   role     = aws_iam_role.owner[each.key].id
   policy = jsonencode({

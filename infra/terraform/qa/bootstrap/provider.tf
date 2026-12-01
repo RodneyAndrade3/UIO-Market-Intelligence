@@ -31,6 +31,22 @@ variable "owner" {
     error_message = "Supply the approved owner tag."
   }
 }
+variable "iam_mode" {
+  type    = string
+  default = "owned"
+  validation {
+    condition     = contains(["owned", "academy"], var.iam_mode)
+    error_message = "Use scoped owner identities or the explicit shared Academy LabRole mode."
+  }
+}
+variable "existing_state_bucket" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.existing_state_bucket == null ? true : can(regex("^uio-qa-tfstate-[a-z0-9-]+$", var.existing_state_bucket))
+    error_message = "Only the existing project state bucket can be handed off to external lifecycle custody."
+  }
+}
 provider "aws" {
   profile             = "default"
   region              = "us-east-1"

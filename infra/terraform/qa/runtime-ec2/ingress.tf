@@ -2,7 +2,7 @@ variable "listener_certificate_arn" {
   type    = string
   default = null
   validation {
-    condition     = var.listener_certificate_arn == null ? var.qa_public_hostname == null : var.qa_public_hostname != null && startswith(var.listener_certificate_arn, "arn:aws:acm:us-east-1:${var.expected_account_id}:certificate/")
+    condition     = var.listener_certificate_arn == null ? var.qa_public_hostname == null : var.enable_application_release && var.qa_public_hostname != null && startswith(var.listener_certificate_arn, "arn:aws:acm:us-east-1:${var.expected_account_id}:certificate/")
     error_message = "Supply the approved certificate covering the public QA domain."
   }
 }
@@ -15,7 +15,7 @@ variable "qa_public_hostname" {
     error_message = "Supply the approved public QA hostname, without a scheme or path."
   }
 }
-locals { https_enabled = var.qa_public_hostname != null && var.listener_certificate_arn != null }
+locals { https_enabled = var.enable_application_release && var.qa_public_hostname != null && var.listener_certificate_arn != null }
 resource "aws_security_group" "alb" {
   name_prefix = "uio-qa-alb-"
   vpc_id      = aws_vpc.qa.id
