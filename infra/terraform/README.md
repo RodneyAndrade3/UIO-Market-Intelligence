@@ -2,7 +2,15 @@
 
 The review candidate runs MS-01 and MS-02 during supervised sessions in us-east-1. Development uses its local fixtures. Production requires its own authorization, identity, endpoints, state, secrets and data. The QA roots accept only `environment=qa`. A shared credit pool, cross-account trust and cross-account routing are outside this design.
 
-## Partial QA: MS-01 and MS-02 only
+## Current partial QA: two EC2 hosts
+
+The current QA candidate runs one container per private EC2 host: MS-01 accounts-access and MS-02 studies. It uses no EKS, platform workers, bastion, ECS, brokers or n8n. Two separate protected Multi-AZ PostgreSQL instances, a public HTTPS ALB and direct SSM administration remain. The external DNS owner receives the ALB DNS name for the DNS 1 QA field; no NLB or fixed entry EIP is added. A single NAT/EIP supplies outbound connectivity. One replica per service means a host failure or release can interrupt service.
+
+Use the [EC2 QA runbook](qa/runtime-ec2/README.md) for private inputs, launch/release contracts, acceptance and later messaging. The guarded `review_plan.py --stage partial --topology ec2` selects `qa/runtime-ec2` and independent `qa/ec2/{retained,runtime}/terraform.tfstate` keys. It refuses incompatible existing states or a runtime with extra hosts/EKS/ECS/ASGs. Image and pinned bundle updates use owner SSM documents in place, preserving the two EC2 hosts. No AWS resource creation is authorized by this preparation.
+
+The older EKS descriptions and cost estimates below belong to the separate earlier candidate and full-stage design. Their replica counts, platform hosts and required capacity do not describe the current EC2 partial plan. Do not deploy that runtime alongside EC2 or adopt its assets into the new state.
+
+## Earlier partial QA: EKS candidate
 
 Select `qa_stage = "partial"` explicitly in both Terraform roots and keep `environment=qa` / UIO_ENVIRONMENT=qa. The default remains full and retains its secure messaging requirements. This first pass demonstrates authentication → MS-01 → mTLS gRPC → MS-02 → persisted study and pending event. It does not accept notifications or the complete messaging flow. PR #17 remains a separate draft with its recovery finding; its changes and three-member broker drill are outside this stage.
 
@@ -24,9 +32,9 @@ Both owner bundles retain application, tlsCert, tlsKey, caCert and rdsCa, mounte
 
 ### Stage-bound preparation and acceptance
 
-Partial keys are qa/partial/runtime/terraform.tfstate and qa/partial/retained/terraform.tfstate; full keys stay unchanged. `review_plan.py --stage partial` selects these keys, verifies the existing saved stage and rejects another initialized stage state. Terraform also binds the saved stage through an immutable checked input. Creation plans reject deletions/replacements, imports and address moves. Do not initialize a second runtime against existing QA assets, adopt them, or bypass the fence. Inventory the target first. A future full-stage expansion requires its own preservation/state decision; this PR performs no automatic transition, migration or removal. Pre-existing unlabelled states, including old singleton ECS/AMQPS addresses, require separate review rather than automatic address migration.
+Partial keys are qa/partial/runtime/terraform.tfstate and qa/partial/retained/terraform.tfstate; full keys stay unchanged. `review_plan.py --stage partial --topology eks` selects these keys, verifies the existing saved stage and rejects another initialized stage state. Terraform also binds the saved stage through an immutable checked input. Creation plans reject deletions/replacements, imports and address moves. Do not initialize a second runtime against existing QA assets, adopt them, or bypass the fence. Inventory the target first. A future full-stage expansion requires its own preservation/state decision; this PR performs no automatic transition, migration or removal. Pre-existing unlabelled states, including old singleton ECS/AMQPS addresses, require separate review rather than automatic address migration.
 
-For later authorized read-only plan preparation, use `python infra/terraform/qa/review_plan.py retained /private/qa-partial-retained.tfvars --stage partial` and the corresponding runtime command. Backend bucket/KMS/locks, account/profile/region guards and retained/runtime separation remain mandatory. No such target command, apply/destroy or provisioning was executed here.
+For later authorized read-only plan preparation, use `python infra/terraform/qa/review_plan.py retained /private/qa-partial-retained.tfvars --stage partial --topology eks` and the corresponding runtime command. Backend bucket/KMS/locks, account/profile/region guards and retained/runtime separation remain mandatory. No such target command, apply/destroy or provisioning was executed here.
 
 After an authorized deployment, verify both image digests and two Ready replicas per service on different dedicated hosts/AZs, read-only owner mounts and negative cross-owner/network access. Readiness/liveness use /actuator/health/readiness and /actuator/health/liveness on pod port 8080: HTTPS for MS-01; MS-02 HTTP health stays private and its application API remains mTLS gRPC on studies.uio-qa.svc.cluster.local:9091. Use protected private diagnostics, not a public MS-02/health endpoint. Collect sanitized statuses/counts; detailed logs and identifiers stay protected.
 

@@ -45,16 +45,26 @@ def verify_target(account, bucket):
         raise ValueError("State bucket public access protection is incomplete.")
 
 
-def state_key(layer, stage):
+def state_key(layer, stage, topology="eks"):
+    if topology == "ec2":
+        if stage != "partial":
+            raise ValueError("The EC2 runtime currently supports only partial QA.")
+        return f"qa/ec2/{layer}/terraform.tfstate"
     return f"qa/partial/{layer}/terraform.tfstate" if stage == "partial" else f"qa/{layer}/terraform.tfstate"
 
 
-def verify_stage_slot(account, bucket, layer, stage):
-    other = state_key(layer, "full" if stage == "partial" else "partial")
-    found = read_aws("s3api", "list-objects-v2", "--bucket", bucket, "--expected-bucket-owner", account,
-                     "--prefix", other)
-    if any(item.get("Key") == other for item in found.get("Contents", [])):
-        raise ValueError("Another QA stage state already exists. Do not duplicate, migrate or remove its resources; review the existing inventory first.")
+def verify_stage_slot(account, bucket, layer, stage, topology="eks"):
+    # Fence both layers: even a different family's retained assets must not be duplicated.
+    candidates = {(family, candidate) for family, candidate in
+                  (("eks", "partial"), ("eks", "full"), ("ec2", "partial"))
+                  if (family, candidate) != (topology, stage)}
+    for family, candidate in sorted(candidates):
+        for other_layer in (layer, "retained" if layer == "runtime" else "runtime"):
+            other = state_key(other_layer, candidate, family)
+            found = read_aws("s3api", "list-objects-v2", "--bucket", bucket, "--expected-bucket-owner", account,
+                             "--prefix", other)
+            if any(item.get("Key") == other for item in found.get("Contents", [])):
+                raise ValueError("Another QA stage/topology state already exists. Do not duplicate, migrate or remove its resources; review the existing inventory first.")
 
 
 def managed_resources(module):
@@ -64,13 +74,15 @@ def managed_resources(module):
     return result
 
 
-def verify_stage_state(document, stage):
+def verify_stage_state(document, stage, topology=None):
     values = document.get("values", {})
     if managed_resources(values.get("root_module", {})) and values.get("outputs", {}).get("qa_stage", {}).get("value") != stage:
         raise ValueError("Existing state has an absent or different QA stage. No automatic state adoption or migration is allowed.")
+    if topology is not None and managed_resources(values.get("root_module", {})) and values.get("outputs", {}).get("qa_topology", {}).get("value") != topology:
+        raise ValueError("Existing state has an absent or different runtime topology. No automatic state adoption is allowed.")
 
 
-def verify_plan(document, stage, retirement=False):
+def verify_plan(document, stage, retirement=False, topology="eks", layer="runtime"):
     for item in document.get("resource_changes", []):
         change = item.get("change", {})
         if item.get("previous_address") or change.get("importing") or (not retirement and "delete" in change.get("actions", [])):
@@ -78,8 +90,16 @@ def verify_plan(document, stage, retirement=False):
     if stage == "partial":
         for item in managed_resources(document.get("planned_values", {}).get("root_module", {})):
             tags = item.get("values", {}).get("tags_all") or item.get("values", {}).get("tags") or {}
-            if item["type"].startswith("aws_ecs_") or tags.get("Service") in ("automation", "n8n", "automation-adapter", "kafka", "rabbitmq"):
+            if item["type"].startswith(("aws_ecs_", "aws_msk_", "aws_mq_")) or tags.get("Service") in ("automation", "n8n", "automation-adapter", "kafka", "rabbitmq"):
                 raise ValueError("Partial QA includes an exclusive automation/broker resource.")
+    if topology == "ec2" and layer == "runtime":
+        resources = managed_resources(document.get("planned_values", {}).get("root_module", {}))
+        if any(item["type"].startswith(("aws_eks_", "aws_ecs_", "aws_autoscaling_")) or item["type"] == "aws_launch_template" for item in resources):
+            raise ValueError("The two-host EC2 plan must not include Kubernetes, ECS or extra autoscaled hosts.")
+        if not retirement:
+            hosts = [item.get("values", {}) for item in resources if item["type"] == "aws_instance"]
+            if len(hosts) != 2 or {host.get("tags", {}).get("Service") for host in hosts} != {"accounts-access", "studies"} or any(host.get("associate_public_ip_address") is not False for host in hosts):
+                raise ValueError("The EC2 runtime must contain exactly one private instance per application owner.")
 
 
 def main():
@@ -88,7 +108,11 @@ def main():
     parser.add_argument("variables", type=Path, help="Private, reviewed .tfvars file")
     parser.add_argument("--retirement", action="store_true", help="Plan temporary runtime removal")
     parser.add_argument("--stage", choices=["partial", "full"], default="full", help="Explicit stage; never rebind another stage's state")
+    parser.add_argument("--topology", choices=["ec2", "eks"], help="Partial defaults to the two-host EC2 runtime; full uses the existing EKS root")
     args = parser.parse_args()
+    topology = args.topology or ("ec2" if args.stage == "partial" else "eks")
+    if topology == "ec2" and args.stage != "partial":
+        parser.error("EC2 supports partial QA only; later messaging requires a separate reviewed extension.")
     if args.retirement and args.layer != "runtime":
         parser.error("Retirement plans are restricted to the runtime state.")
     if any(name.startswith("TF_CLI_ARGS") for name in os.environ) or os.environ.get("TF_WORKSPACE", "default") != "default":
@@ -109,24 +133,26 @@ def main():
     os.environ.update(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true", AWS_EC2_METADATA_DISABLED="true",
                       AWS_PROFILE=PROFILE, AWS_REGION=REGION, TF_WORKSPACE="default")
     verify_target(account, bucket)
-    verify_stage_slot(account, bucket, args.layer, args.stage)
-    directory = ROOT / args.layer
+    verify_stage_slot(account, bucket, args.layer, args.stage, topology)
+    directory = ROOT / ("runtime-ec2" if topology == "ec2" and args.layer == "runtime" else args.layer)
     terraform = ["terraform", f"-chdir={directory}"]
     subprocess.run([*terraform, "init", "-reconfigure", "-input=false", "-lockfile=readonly",
                     f"-backend-config=bucket={bucket}", f"-backend-config=kms_key_id={key}",
-                    f"-backend-config=key={state_key(args.layer, args.stage)}",
+                    f"-backend-config=key={state_key(args.layer, args.stage, topology)}",
                     f'-backend-config=allowed_account_ids=["{account}"]'], check=True)
     state = subprocess.run([*terraform, "show", "-json"], capture_output=True, text=True, check=True)
-    verify_stage_state(json.loads(state.stdout), args.stage)
+    verify_stage_state(json.loads(state.stdout), args.stage, topology if topology == "ec2" or args.layer == "retained" else None)
     # Store plans below the ignored Terraform directory. Saved plans can contain secrets.
     plan = [*terraform, "plan", "-input=false", "-lock-timeout=30s", f"-var-file={variables}",
             "-var=environment=qa", f"-var=expected_account_id={account}", f"-var=qa_stage={args.stage}"]
+    if args.layer == "retained":
+        plan.append(f"-var=qa_topology={topology}")
     if args.retirement:
         plan.append("-destroy")
     dest = ".terraform/retirement.tfplan" if args.retirement else ".terraform/creation.tfplan"
     subprocess.run([*plan, f"-out={dest}"], check=True)
     rendered = subprocess.run([*terraform, "show", "-json", dest], capture_output=True, text=True, check=True)
-    verify_plan(json.loads(rendered.stdout), args.stage, args.retirement)
+    verify_plan(json.loads(rendered.stdout), args.stage, args.retirement, topology, args.layer)
 
 
 if __name__ == "__main__":

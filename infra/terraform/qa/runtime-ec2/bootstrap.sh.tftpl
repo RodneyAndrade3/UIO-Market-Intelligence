@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+# Use a reviewed, prebuilt host AMI. Do not install mutable packages at launch.
+for tool in docker aws python3 openssl iptables; do command -v "$tool" >/dev/null; done
+# Releases are supervised stop/start operations with one replica per owner.
+if systemctl cat uio-qa.service >/dev/null 2>&1; then systemctl stop uio-qa.service; fi
+install -d -m 0700 /opt/uio-qa
+printf '%s' '${config}' | base64 --decode > /opt/uio-qa/config.json
+printf '%s' '${runner}' | base64 --decode > /opt/uio-qa/host_service.py
+cat > /etc/systemd/system/uio-qa.service <<'UNIT'
+[Unit]
+Description=UIO partial QA application
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+[Service]
+Type=simple
+RuntimeDirectory=uio-qa
+RuntimeDirectoryMode=0700
+Environment=AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_CONFIG_FILE=/dev/null
+UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE
+ExecStartPre=-/usr/bin/docker rm --force uio-qa
+ExecStart=/usr/bin/python3 /opt/uio-qa/host_service.py
+ExecStop=-/usr/bin/docker stop --time 30 uio-qa
+ExecStopPost=-/usr/bin/docker rm --force uio-qa
+Restart=always
+RestartSec=10
+TimeoutStopSec=45
+UMask=0077
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl enable --now docker.service amazon-ssm-agent.service
+systemctl daemon-reload
+systemctl enable uio-qa.service
+systemctl restart uio-qa.service
