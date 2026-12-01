@@ -2,8 +2,10 @@
 locals {
   asg_tags = merge([for name, pool in local.pools : {
     for key, value in merge({
-      Project = "UIO-Market-Intelligence", Environment = "qa", Owner = var.owner
-      Service = pool.service, ManagedBy = "Terraform"
+      Project                                    = "UIO-Market-Intelligence", Environment = "qa", Owner = var.owner
+      Service                                    = pool.service, ManagedBy = "Terraform"
+      "k8s.io/cluster-autoscaler/enabled"        = "true"
+      "k8s.io/cluster-autoscaler/uio-qa-session" = "owned"
       }, pool.minimum == 0 ? {
       "k8s.io/cluster-autoscaler/node-template/label/${module.placement.pool_key}" = pool.service
       "k8s.io/cluster-autoscaler/node-template/taint/${module.placement.pool_key}" = "${pool.service}:NoSchedule"

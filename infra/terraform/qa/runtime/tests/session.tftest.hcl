@@ -9,6 +9,17 @@ override_data {
 }
 
 variables {
+  platform = {
+    roles = { for name in ["cni", "ebs", "load-balancer", "autoscaler", "accounts-access", "studies"] : name => "arn:aws:iam::000000000000:role/qa-${name}" }
+    versions = {
+      vpc-cni                = "v1.22.4-eksbuild.14"
+      eks-pod-identity-agent = "v1.4.1-eksbuild.3"
+      aws-ebs-csi-driver     = "v1.68.1-eksbuild.1"
+      coredns                = "v1.13.2-eksbuild.75"
+      kube-proxy             = "v1.35.3-eksbuild.69"
+    }
+  }
+  application_secrets      = { for name in ["accounts-access", "studies"] : name => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${name}-fixture" }
   expected_account_id      = "000000000000"
   owner                    = "fixture"
   environment              = "qa"
@@ -35,7 +46,7 @@ variables {
     task_role_arn      = "arn:aws:iam::000000000000:role/test-task"
     images             = { for name in ["automation-adapter", "n8n"] : name => "sha256:${sha256(name)}" }
     secrets = { for name, keys in {
-      n8n                = ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY"]
+      n8n                = ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN"]
       automation-adapter = ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"]
     } : name => { for key in keys : key => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/fixture-${key}" } }
   }
@@ -165,4 +176,51 @@ run "reject_foreign_snapshot" {
     } }
   }
   expect_failures = [var.recovery]
+}
+run "security_contract" {
+  command = plan
+  assert {
+    condition = (
+      jsondecode(aws_eks_addon.cni.configuration_values).enableNetworkPolicy == "true" &&
+      jsondecode(aws_eks_addon.cni.configuration_values).env.NETWORK_POLICY_ENFORCING_MODE == "strict" &&
+      one(aws_eks_addon.cni.pod_identity_association).role_arn == var.platform.roles["cni"] &&
+      one(aws_eks_addon.runtime["aws-ebs-csi-driver"].pod_identity_association).role_arn == var.platform.roles["ebs"] &&
+      length(aws_eks_pod_identity_association.workload) == 4
+    )
+    error_message = "Require enforcement and distinct identities for controllers and owners."
+  }
+  assert {
+    condition = alltrue([for name, deploy in module.placement.deployments :
+      deploy.spec.template.spec.volumes[0].csi.readOnly &&
+      deploy.spec.template.spec.volumes[0].csi.volumeAttributes.secretProviderClass == name &&
+      !deploy.spec.template.spec.automountServiceAccountToken &&
+      local.secret_providers[name].spec.parameters.usePodIdentity == "true" &&
+      local.secret_providers[name].spec.provider == "aws"
+    ]) && local.namespace.metadata.labels["pod-security.kubernetes.io/enforce"] == "restricted"
+    error_message = "Keep owner secrets in read-only CSI mounts under the matching service account."
+  }
+  assert {
+    condition = (
+      local.network_policies.deny.spec.policyTypes == ["Ingress", "Egress"] &&
+      local.network_policies.studies.spec.ingress[0].from[0].podSelector.matchLabels.app == "accounts-access" &&
+      local.network_policies.studies.spec.ingress[0].ports[0].port == 9091 &&
+      local.network_policies.studies.spec.egress[3].ports[0].port == 5671 &&
+      local.network_policies.studies.spec.egress[2].ports[0].port == 9093 &&
+      alltrue([for peer in local.network_policies.accounts.spec.ingress[0].from :
+        contains([for subnet in aws_subnet.ingress : subnet.cidr_block], peer.ipBlock.cidr) &&
+        !contains([for subnet in aws_subnet.private : subnet.cidr_block], peer.ipBlock.cidr)
+      ])
+    )
+    error_message = "Keep application ingress and messaging ports scoped to their private paths."
+  }
+}
+run "reject_shared_workload_role" {
+  command = plan
+  variables {
+    platform = {
+      roles    = { for name in ["cni", "ebs", "load-balancer", "autoscaler", "accounts-access", "studies"] : name => "arn:aws:iam::000000000000:role/shared" }
+      versions = var.platform.versions
+    }
+  }
+  expect_failures = [var.platform]
 }

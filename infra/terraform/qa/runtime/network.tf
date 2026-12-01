@@ -44,6 +44,14 @@ resource "aws_subnet" "database" {
   cidr_block        = cidrsubnet(var.network_cidr, 4, 6 + each.value)
 }
 
+resource "aws_subnet" "ingress" {
+  for_each          = local.zones
+  vpc_id            = aws_vpc.qa.id
+  availability_zone = each.key
+  cidr_block        = cidrsubnet(var.network_cidr, 4, 9 + each.value)
+  tags              = { Service = "ingress" }
+}
+
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.qa.id
   route {

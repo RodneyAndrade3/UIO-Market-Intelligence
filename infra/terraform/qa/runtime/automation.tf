@@ -41,6 +41,7 @@ resource "aws_ecs_task_definition" "automation" {
     environment = concat([{ name = "UIO_ENVIRONMENT", value = "qa" }], name == "n8n" ? [
       { name = "DB_TYPE", value = "postgresdb" },
       { name = "AUTOMATION_URL", value = "http://127.0.0.1:8090" },
+      { name = "N8N_BLOCK_ENV_ACCESS_IN_NODE", value = "false" },
       { name = "N8N_DIAGNOSTICS_ENABLED", value = "false" },
       { name = "DB_POSTGRESDB_SSL_ENABLED", value = "true" },
       { name = "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED", value = "true" }
@@ -49,7 +50,7 @@ resource "aws_ecs_task_definition" "automation" {
   }])
   lifecycle {
     precondition {
-      condition     = alltrue([for key in ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY"] : contains(keys(var.automation.secrets["n8n"]), key)]) && alltrue([for key in ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"] : contains(keys(var.automation.secrets["automation-adapter"]), key)])
+      condition     = alltrue([for key in ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN"] : contains(keys(var.automation.secrets["n8n"]), key)]) && alltrue([for key in ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"] : contains(keys(var.automation.secrets["automation-adapter"]), key)]) && lookup(var.automation.secrets["n8n"], "AUTOMATION_TOKEN", "") == lookup(var.automation.secrets["automation-adapter"], "AUTOMATION_TOKEN", "missing")
       error_message = "Reference the durable n8n and adapter database, TLS, encryption and callback configuration."
     }
   }

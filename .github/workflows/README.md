@@ -83,6 +83,13 @@ ordinary build/unit/lint CI. Infrastructure lint also checks Terraform formattin
 initializes both QA roots with the remote backend disabled and the provider lock
 read-only, validates their schemas and runs plan-only tests with a mock AWS provider.
 The [QA runbook](../../infra/terraform/README.md) covers placement and recovery.
+The tooling job renders five checksum-locked controller charts locally with
+Kubernetes 1.35 and a synthetic VPC. It also tests recovery fences, database
+target guards, partial backup rejection and pending-work ledger coverage.
+Backup/encryption command tests use mocks; the empty-target guard also runs
+against a disposable PostgreSQL 17 container with no network access. The tests
+reject non-table objects and missing, changed or unreconciled recovery ledgers.
+Live restore, broker transport and deployed network-policy acceptance remain pending.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.

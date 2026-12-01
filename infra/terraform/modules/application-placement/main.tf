@@ -38,11 +38,12 @@ locals {
             name = service, image = image
             env = [
               { name = "UIO_ENVIRONMENT", value = "qa" },
+              { name = "SPRING_CONFIG_ADDITIONAL_LOCATION", value = "file:/run/uio-tls/application.yaml" },
               { name = "SERVICE_CERTIFICATE", value = "/run/uio-tls/tls.crt" },
               { name = "SERVICE_PRIVATE_KEY", value = "/run/uio-tls/tls.key" },
               { name = "SERVICE_TRUST_CERTIFICATE", value = "/run/uio-tls/ca.crt" }
             ]
-            envFrom         = [{ secretRef = { name = "${service}-config" } }]
+            # The reviewed application.yaml enables facade HTTPS and DB verify-full.
             readinessProbe  = { httpGet = { path = "/actuator/health/readiness", port = 8080, scheme = service == "accounts-access" ? "HTTPS" : "HTTP" } }
             livenessProbe   = { httpGet = { path = "/actuator/health/liveness", port = 8080, scheme = service == "accounts-access" ? "HTTPS" : "HTTP" } }
             startupProbe    = { httpGet = { path = "/actuator/health/liveness", port = 8080, scheme = service == "accounts-access" ? "HTTPS" : "HTTP" }, periodSeconds = 5, failureThreshold = 36 }
@@ -50,7 +51,7 @@ locals {
             resources       = { requests = { cpu = "500m", memory = "768Mi" }, limits = { cpu = "1500m", memory = "1536Mi" } }
             volumeMounts    = [{ name = "tls", mountPath = "/run/uio-tls", readOnly = true }, { name = "tmp", mountPath = "/tmp", readOnly = false }]
           }]
-          volumes = [{ name = "tls", secret = { secretName = "${service}-tls", defaultMode = 288 } }, { name = "tmp", emptyDir = { sizeLimit = "256Mi" } }]
+          volumes = [{ name = "tls", csi = { driver = "secrets-store.csi.k8s.io", readOnly = true, volumeAttributes = { secretProviderClass = service } } }, { name = "tmp", emptyDir = { sizeLimit = "256Mi" } }]
         }
       }
     }
