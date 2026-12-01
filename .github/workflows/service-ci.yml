@@ -260,7 +260,7 @@ jobs:
         run: actionlint -color
       - name: Validate temporary QA configuration with mocked AWS
         run: |
-          UIO_RECOVERY_POSTGRES_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
+          UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
           curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"

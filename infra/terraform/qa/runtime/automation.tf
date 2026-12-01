@@ -14,6 +14,18 @@ variable "automation" {
     ])) && alltrue([for role in [var.automation.execution_role_arn, var.automation.task_role_arn] : startswith(role, "arn:aws:iam::${var.expected_account_id}:role/")]) && var.automation.execution_role_arn != var.automation.task_role_arn
     error_message = "Supply separate approved roles, QA secrets and immutable digests for both containers."
   }
+  validation {
+    condition = alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
+      startswith(arn, "arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/${key == "AUTOMATION_TOKEN" ? "automation-shared" : owner}-")
+    ]]))
+    error_message = "Only AUTOMATION_TOKEN may reference the shared automation bundle; every other secret must belong to its container owner."
+  }
+  validation {
+    condition = alltrue(flatten([for owner, entries in var.automation.secrets : [for key, arn in entries :
+      can(regex("^arn:aws:secretsmanager:us-east-1:${var.expected_account_id}:secret:uio/qa/[A-Za-z0-9/_+=.@-]+:${key}::[A-Za-z0-9-]{32,64}$", arn))
+    ]]))
+    error_message = "Pin each owner JSON field to its exact environment key and immutable secret version ID; moving AWSCURRENT references are not a release contract."
+  }
 }
 
 resource "aws_ecs_cluster" "automation" {
@@ -29,7 +41,7 @@ resource "aws_ecs_task_definition" "automation" {
   memory                   = "2048"
   execution_role_arn       = var.automation.execution_role_arn
   task_role_arn            = var.automation.task_role_arn
-  container_definitions = jsonencode([for name, digest in var.automation.images : {
+  container_definitions = jsonencode([for name, digest in var.automation.images : merge({
     name = name, essential = true
     logConfiguration = {
       logDriver = "awslogs"
@@ -45,21 +57,22 @@ resource "aws_ecs_task_definition" "automation" {
       { name = "N8N_DIAGNOSTICS_ENABLED", value = "false" },
       { name = "DB_POSTGRESDB_SSL_ENABLED", value = "true" },
       { name = "DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED", value = "true" }
-    ] : [])
+    ] : [], name == "n8n" ? [for key, value in local.n8n_messaging_environment : { name = key, value = value }] : [])
     secrets = [for key, arn in var.automation.secrets[name] : { name = key, valueFrom = arn }]
-  }])
+  }, name == "n8n" ? { entryPoint = ["tini", "--", "node", "/opt/uio/qa/messaging.cjs"], command = ["start"] } : {})])
   lifecycle {
     precondition {
-      condition     = alltrue([for key in ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN"] : contains(keys(var.automation.secrets["n8n"]), key)]) && alltrue([for key in ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"] : contains(keys(var.automation.secrets["automation-adapter"]), key)]) && lookup(var.automation.secrets["n8n"], "AUTOMATION_TOKEN", "") == lookup(var.automation.secrets["automation-adapter"], "AUTOMATION_TOKEN", "missing")
+      condition     = toset(keys(var.automation.secrets["n8n"])) == toset(["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN", "UIO_N8N_RABBITMQ_CA", "UIO_N8N_RABBITMQ_CLIENT_CERT", "UIO_N8N_RABBITMQ_CLIENT_KEY", "UIO_N8N_RABBITMQ_KEY_PASSPHRASE"]) && toset(keys(var.automation.secrets["automation-adapter"])) == toset(["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"]) && lookup(var.automation.secrets["n8n"], "AUTOMATION_TOKEN", "") == lookup(var.automation.secrets["automation-adapter"], "AUTOMATION_TOKEN", "missing")
       error_message = "Reference the durable n8n and adapter database, TLS, encryption and callback configuration."
     }
   }
 }
 resource "aws_ecs_service" "automation" {
-  name            = "automation"
-  cluster         = aws_ecs_cluster.automation.id
-  task_definition = aws_ecs_task_definition.automation.arn
-  launch_type     = "FARGATE"
+  name             = "automation"
+  cluster          = aws_ecs_cluster.automation.id
+  task_definition  = aws_ecs_task_definition.automation.arn
+  launch_type      = "FARGATE"
+  platform_version = "1.4.0"
   # Activation follows broker, database, private routing and restoration checks.
   desired_count                      = 0
   deployment_minimum_healthy_percent = 0

@@ -9,6 +9,12 @@ override_data {
 }
 
 variables {
+  messaging = {
+    kafka_bootstrap_servers  = [for index in range(3) : "kafka-${index}.kafka.uio-qa-messaging.svc.cluster.local:9093"]
+    rabbitmq_studies_host    = "rabbitmq.uio-qa-messaging.svc.cluster.local"
+    rabbitmq_automation_host = "rabbitmq.qa.internal"
+    rabbitmq_vhost           = "uio-qa"
+  }
   platform = {
     roles = { for name in ["cni", "ebs", "load-balancer", "autoscaler", "accounts-access", "studies"] : name => "arn:aws:iam::000000000000:role/qa-${name}" }
     versions = {
@@ -46,9 +52,9 @@ variables {
     task_role_arn      = "arn:aws:iam::000000000000:role/test-task"
     images             = { for name in ["automation-adapter", "n8n"] : name => "sha256:${sha256(name)}" }
     secrets = { for name, keys in {
-      n8n                = ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN"]
+      n8n                = ["DB_POSTGRESDB_HOST", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN", "UIO_N8N_RABBITMQ_CA", "UIO_N8N_RABBITMQ_CLIENT_CERT", "UIO_N8N_RABBITMQ_CLIENT_KEY", "UIO_N8N_RABBITMQ_KEY_PASSPHRASE"]
       automation-adapter = ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "CALLBACK_URL"]
-    } : name => { for key in keys : key => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/fixture-${key}" } }
+    } : name => { for key in keys : key => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${key == "AUTOMATION_TOKEN" ? "automation-shared" : name}-fixture:${key}::00000000-0000-4000-8000-000000000001" } }
   }
 }
 
@@ -223,4 +229,99 @@ run "reject_shared_workload_role" {
     }
   }
   expect_failures = [var.platform]
+}
+
+run "secure_messaging_files_and_environment" {
+  command = plan
+  assert {
+    condition = alltrue([for owner, provider in local.secret_providers :
+      toset([for item in yamldecode(provider.spec.parameters.objects)[0].jmesPath : item.objectAlias]) == toset(concat(
+      ["application.yaml", "tls.crt", "tls.key", "ca.crt", "rds-ca.crt"], owner == "studies" ? [for entry in values(local.messaging_files) : entry.encoded] : [])) &&
+      alltrue([for item in yamldecode(provider.spec.parameters.objects)[0].jmesPath : item.filePermission == "0440"]) &&
+      yamldecode(provider.spec.parameters.objects)[0].objectName == var.application_secrets[owner] &&
+      !contains(keys(provider.spec), "secretObjects")
+    ])
+    error_message = "Only MS-02 may mount its encoded broker stores; no Kubernetes Secret synchronization is permitted."
+  }
+  assert {
+    condition = (
+      length(module.placement.deployments["accounts-access"].spec.template.spec.initContainers) == 0 &&
+      length(module.placement.deployments["studies"].spec.template.spec.initContainers) == 1 &&
+      one([for volume in module.placement.deployments["studies"].spec.template.spec.volumes : volume if volume.name == "messaging"]).emptyDir.medium == "Memory" &&
+      one([for mount in one(module.placement.deployments["studies"].spec.template.spec.containers).volumeMounts : mount if mount.name == "messaging"]).readOnly &&
+      module.placement.deployments["studies"].spec.template.spec.securityContext.fsGroup == 10001 &&
+      one(module.placement.deployments["studies"].spec.template.spec.initContainers).image == one(module.placement.deployments["studies"].spec.template.spec.containers).image
+    )
+    error_message = "Decode only MS-02 stores under its non-root identity into a memory volume; mount the result read-only."
+  }
+  assert {
+    condition = (alltrue([for key, value in local.studies_messaging_environment :
+      one([for env in one(module.placement.deployments["studies"].spec.template.spec.containers).env : env.value if env.name == key]) == value
+      ]) && local.studies_messaging_environment.MESSAGING_PROFILE == "mtls" &&
+      local.studies_messaging_environment.KAFKA_REPLICATION_FACTOR == "3" && local.studies_messaging_environment.KAFKA_MIN_INSYNC_REPLICAS == "2" &&
+    alltrue([for entry in values(local.messaging_files) : local.studies_messaging_environment[entry.property] == "/run/uio-messaging/${entry.file}"]))
+    error_message = "The mounted store paths and exact MS-02 transport property names must match the secure client contract."
+  }
+  assert {
+    condition = alltrue([for container in jsondecode(aws_ecs_task_definition.automation.container_definitions) :
+      container.name != "n8n" ? !contains([for env in container.environment : env.name], "UIO_N8N_MESSAGING_PROFILE") : (
+        container.entryPoint == ["tini", "--", "node", "/opt/uio/qa/messaging.cjs"] &&
+        one([for env in container.environment : env.value if env.name == "UIO_N8N_MESSAGING_PROFILE"]) == "mtls-external" &&
+        one([for env in container.environment : env.value if env.name == "UIO_N8N_RABBITMQ_PORT"]) == "5671"
+    )]) && aws_ecs_service.automation.desired_count == 0
+    error_message = "n8n alone must bootstrap its own verified AMQPS EXTERNAL credential; activation stays closed."
+  }
+}
+
+run "reject_incorrect_broker_reference" {
+  command = plan
+  variables { messaging = merge(var.messaging, { rabbitmq_studies_host = "rabbitmq.public.example.com" }) }
+  expect_failures = [var.messaging]
+}
+run "reject_duplicate_kafka_members" {
+  command = plan
+  variables { messaging = merge(var.messaging, { kafka_bootstrap_servers = [for index in range(3) : "kafka-0.kafka.uio-qa-messaging.svc.cluster.local:9093"] }) }
+  expect_failures = [var.messaging]
+}
+run "reject_cross_owner_messaging_secret" {
+  command = plan
+  variables {
+    automation = merge(var.automation, { secrets = merge(var.automation.secrets, {
+      n8n = merge(var.automation.secrets.n8n, { UIO_N8N_RABBITMQ_CLIENT_KEY = var.application_secrets.studies })
+    }) })
+  }
+  expect_failures = [var.automation]
+}
+run "reject_missing_n8n_identity" {
+  command = plan
+  variables {
+    automation = merge(var.automation, { secrets = merge(var.automation.secrets, {
+      n8n = { for key, arn in var.automation.secrets.n8n : key => arn if key != "UIO_N8N_RABBITMQ_CLIENT_KEY" }
+    }) })
+  }
+  expect_failures = [aws_ecs_task_definition.automation]
+}
+run "reject_shared_application_bundle" {
+  command = plan
+  variables { application_secrets = { accounts-access = var.application_secrets["accounts-access"], studies = var.application_secrets["accounts-access"] } }
+  expect_failures = [var.application_secrets]
+}
+
+run "reject_incorrect_json_field_reference" {
+  command = plan
+  variables {
+    automation = merge(var.automation, { secrets = merge(var.automation.secrets, {
+      n8n = merge(var.automation.secrets.n8n, { UIO_N8N_RABBITMQ_CLIENT_KEY = var.automation.secrets.n8n.UIO_N8N_RABBITMQ_CA })
+    }) })
+  }
+  expect_failures = [var.automation]
+}
+run "reject_unpinned_shared_token" {
+  command = plan
+  variables {
+    automation = merge(var.automation, { secrets = { for owner, entries in var.automation.secrets : owner => merge(entries, {
+      AUTOMATION_TOKEN = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/automation-shared-fixture:AUTOMATION_TOKEN::"
+    }) } })
+  }
+  expect_failures = [var.automation]
 }

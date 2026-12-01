@@ -7,8 +7,9 @@ variable "app_digests" {
 }
 
 module "placement" {
-  source = "../../modules/application-placement"
-  images = { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
+  source                = "../../modules/application-placement"
+  images                = { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
+  messaging_environment = local.studies_messaging_environment
 }
 
 variable "roles" {

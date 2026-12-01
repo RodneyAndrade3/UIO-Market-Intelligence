@@ -1,0 +1,6 @@
+{
+  "kafkaTruststoreBase64": {"encoded": "kafka-truststore.p12.b64", "file": "kafka-truststore.p12", "property": "KAFKA_TLS_TRUSTSTORE", "password": "KAFKA_TLS_TRUSTSTORE_PASSWORD"},
+  "kafkaKeystoreBase64": {"encoded": "kafka-keystore.p12.b64", "file": "kafka-keystore.p12", "property": "KAFKA_TLS_KEYSTORE", "password": "KAFKA_TLS_KEYSTORE_PASSWORD"},
+  "rabbitmqTruststoreBase64": {"encoded": "rabbitmq-truststore.p12.b64", "file": "rabbitmq-truststore.p12", "property": "RABBITMQ_TLS_TRUSTSTORE", "password": "RABBITMQ_TLS_TRUSTSTORE_PASSWORD"},
+  "rabbitmqKeystoreBase64": {"encoded": "rabbitmq-keystore.p12.b64", "file": "rabbitmq-keystore.p12", "property": "RABBITMQ_TLS_KEYSTORE", "password": "RABBITMQ_TLS_KEYSTORE_PASSWORD"}
+}
