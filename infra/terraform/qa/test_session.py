@@ -10,12 +10,29 @@ import render_controllers
 
 
 class RecoveryChecks(unittest.TestCase):
+    def ledger(self):
+        return json.dumps(dict(environment="qa", unacked=0, events=[], accepted=[],
+                               completed=[], pending=[], pendingEvents=[])).encode()
+
     def fence(self):
         return dict(environment="qa", intakeClosed=True, producersStopped=True,
                     consumersStopped=True, callbacksQuiesced=True,
                     releaseDigests={name: "sha256:" + hashlib.sha256(name.encode()).hexdigest()
                                     for name in ("accounts-access", "studies")},
-                    pendingLedgerSha256="a" * 64)
+                    pendingLedgerSha256=hashlib.sha256(self.ledger()).hexdigest())
+
+    def recovery_set(self, folder):
+        manifest = {"environment": "qa", "fence": self.fence(), "databases": {}}
+        for name in recovery.OWNERS:
+            path = folder / (name + ".dump.age")
+            path.write_bytes(b"synthetic encrypted fixture")
+            manifest["databases"][name] = {"file": path.name, "database": name + "_db",
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        path = folder / "pending-ledger.json.age"
+        path.write_bytes(b"synthetic encrypted ledger")
+        manifest["ledger"] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        (folder / "manifest.json").write_text(json.dumps(manifest))
+        return manifest
 
     def test_fence_requires_quiescence_and_release_binding(self):
         recovery.validate_fence(self.fence())
@@ -28,17 +45,25 @@ class RecoveryChecks(unittest.TestCase):
     def test_manifest_rejects_partial_corrupt_or_foreign_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            manifest = {"environment": "qa", "fence": self.fence(), "databases": {}}
-            for name in recovery.OWNERS:
-                path = folder / (name + ".dump.age")
-                path.write_bytes(b"synthetic encrypted fixture")
-                manifest["databases"][name] = {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-            (folder / "manifest.json").write_text(json.dumps(manifest))
+            manifest = self.recovery_set(folder)
             recovery.verify(folder)
             (folder / "accounts.dump.age").write_bytes(b"corrupt")
             with self.assertRaises(ValueError):
                 recovery.verify(folder)
+            manifest = self.recovery_set(folder)
             manifest["databases"]["accounts"]["file"] = "../outside"
+            (folder / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                recovery.verify(folder)
+
+    def test_manifest_requires_untampered_encrypted_ledger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            manifest = self.recovery_set(folder)
+            (folder / "pending-ledger.json.age").write_bytes(b"corrupt")
+            with self.assertRaises(ValueError):
+                recovery.verify(folder)
+            manifest.pop("ledger")
             (folder / "manifest.json").write_text(json.dumps(manifest))
             with self.assertRaises(ValueError):
                 recovery.verify(folder)
@@ -81,22 +106,96 @@ class RecoveryChecks(unittest.TestCase):
             fence = root / "fence.json"
             fence.write_text(json.dumps(self.fence()))
             destination = root / "backup"
+            ledger = root / "ledger.json"
+            ledger.write_bytes(self.ledger())
+
+            def command(args, **kwargs):
+                if args[0] == "age":
+                    Path(args[args.index("--output") + 1]).write_bytes(b"encrypted ledger")
+                    return b""
+                raise ValueError("dump failed")
+
             with patch.object(recovery, "database", return_value=({}, "fixture_db")):
-                with patch.object(recovery, "run", side_effect=ValueError("dump failed")):
+                with patch.object(recovery, "run", side_effect=command):
                     with self.assertRaises(ValueError):
-                        recovery.backup({name: name for name in recovery.OWNERS}, fence, destination, "fixture")
+                        recovery.backup({name: name for name in recovery.OWNERS}, fence, destination, "fixture", ledger)
             self.assertFalse((destination / "manifest.json").exists())
 
+    def test_backup_rejects_changed_or_unreconciled_ledger_before_external_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fence, ledger = root / "fence.json", root / "ledger.json"
+            for content in (self.ledger() + b" ", json.dumps(dict(json.loads(self.ledger()), unacked=1)).encode()):
+                record = self.fence()
+                if b'"unacked": 1' in content:
+                    record["pendingLedgerSha256"] = hashlib.sha256(content).hexdigest()
+                fence.write_text(json.dumps(record))
+                ledger.write_bytes(content)
+                with patch.object(recovery, "run") as run, patch.object(recovery, "database") as database:
+                    with self.assertRaises(ValueError):
+                        recovery.backup({name: name for name in recovery.OWNERS}, fence, root / "backup", "fixture", ledger)
+                    run.assert_not_called()
+                    database.assert_not_called()
+                self.assertFalse((root / "backup").exists())
+
+    def test_complete_backup_preserves_verified_ledger_with_databases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fence, ledger = root / "fence.json", root / "ledger.json"
+            fence.write_text(json.dumps(self.fence()))
+            ledger.write_bytes(self.ledger())
+
+            def command(args, **kwargs):
+                if args[0] == "pg_dump":
+                    Path(args[args.index("--file") + 1]).write_bytes(b"synthetic dump")
+                elif args[0] == "age":
+                    Path(args[args.index("--output") + 1]).write_bytes(b"encrypted:" + Path(args[-1]).read_bytes())
+                return b""
+
+            with patch.object(recovery, "database", side_effect=lambda name: ({}, name + "_db")):
+                with patch.object(recovery, "run", side_effect=command):
+                    manifest = recovery.backup({name: name for name in recovery.OWNERS}, fence, root / "backup", "fixture", ledger)
+            self.assertEqual(recovery.verify(root / "backup"), manifest)
+            self.assertEqual((root / "backup/pending-ledger.json.age").read_bytes(), b"encrypted:" + self.ledger())
+            self.assertFalse((root / "backup/pending-ledger.json").exists())
+
     def test_restore_is_transactional_and_never_cleans_existing_objects(self):
-        manifest = {"databases": {"studies": {"database": "studies_db", "file": "studies.dump.age"}}}
-        with patch.object(recovery, "verify", return_value=manifest):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            self.recovery_set(folder)
+
+            def command(args, **kwargs):
+                if args[0] == "psql":
+                    self.assertEqual(args[-1], recovery.EMPTY_TARGET_SQL)
+                    return b"0"
+                if args[0] == "age" and args[-1].endswith("pending-ledger.json.age"):
+                    Path(args[args.index("--output") + 1]).write_bytes(self.ledger())
+                return b""
+
             with patch.object(recovery, "database", return_value=({}, "uio_qa_restore_studies")):
-                with patch.object(recovery, "run", side_effect=[b"0", b"", b"", b""]) as run:
-                    recovery.restore(Path("fixture"), "studies", "restore", Path("key"))
-                    command = run.call_args_list[-1].args[0]
-                    self.assertIn("--single-transaction", command)
-                    self.assertIn("--exit-on-error", command)
-                    self.assertNotIn("--clean", command)
+                with patch.object(recovery, "run", side_effect=command) as run:
+                    recovery.restore(folder, "studies", "restore", Path("key"))
+                    restore = run.call_args_list[-1].args[0]
+                    self.assertIn("--single-transaction", restore)
+                    self.assertIn("--exit-on-error", restore)
+                    self.assertNotIn("--clean", restore)
+
+    def test_restore_rejects_decrypted_ledger_mismatch_before_restoring_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            self.recovery_set(folder)
+
+            def command(args, **kwargs):
+                if args[0] == "psql":
+                    return b"0"
+                self.assertEqual(args[0], "age")
+                Path(args[args.index("--output") + 1]).write_bytes(self.ledger() + b" ")
+                return b""
+
+            with patch.object(recovery, "database", return_value=({}, "uio_qa_restore_studies")):
+                with patch.object(recovery, "run", side_effect=command) as run, self.assertRaises(ValueError):
+                    recovery.restore(folder, "studies", "restore", Path("key"))
+            self.assertFalse(any(call.args[0][0] == "pg_restore" for call in run.call_args_list))
 
 
 class ControllerChecks(unittest.TestCase):

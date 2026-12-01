@@ -10,6 +10,22 @@ import tempfile
 
 OWNERS = {"accounts", "studies", "n8n", "automation"}
 
+# Namespace dependencies include views, sequences, functions, types and operators,
+# which pg_tables alone misses. Non-default schemas/extensions and event triggers
+# also make an existing database unsuitable for an isolated restore.
+EMPTY_TARGET_SQL = """SELECT count(*) FROM (
+    SELECT oid FROM pg_namespace
+      WHERE nspname <> 'public' AND nspname <> 'information_schema' AND nspname !~ '^pg_'
+    UNION ALL
+    SELECT d.objid FROM pg_depend d JOIN pg_namespace n
+      ON d.refclassid = 'pg_namespace'::regclass AND d.refobjid = n.oid
+      WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+    UNION ALL
+    SELECT oid FROM pg_extension WHERE extname <> 'plpgsql'
+    UNION ALL
+    SELECT oid FROM pg_event_trigger
+) AS existing_objects"""
+
 
 def run(command, **kwargs):
     result = subprocess.run(command, capture_output=True, check=False, **kwargs)
@@ -39,13 +55,28 @@ def validate_fence(fence):
         raise ValueError("Bind the fence to the private release and pending-work ledger.")
 
 
-def backup(services, fence_path, destination, recipient):
+def validate_ledger(fence, ledger):
+    if hashlib.sha256(ledger).hexdigest() != fence["pendingLedgerSha256"]:
+        raise ValueError("Pending-work ledger does not match the quiescence fence.")
+    return reconcile(json.loads(ledger))
+
+
+def backup(services, fence_path, destination, recipient, ledger_path):
     if set(services) != OWNERS or len(set(services.values())) != 4:
         raise ValueError("Provide separate libpq services for all four owned databases.")
     fence = json.loads(fence_path.read_text())
     validate_fence(fence)
+    ledger = ledger_path.read_bytes()
+    validate_ledger(fence, ledger)
     destination.mkdir(parents=True, exist_ok=False)
     manifest = {"environment": "qa", "fence": fence, "databases": {}}
+    with tempfile.TemporaryDirectory() as temporary:
+        source = Path(temporary) / "pending-ledger.json"
+        source.write_bytes(ledger)
+        encrypted = destination / "pending-ledger.json.age"
+        run(["age", "--recipient", recipient, "--output", str(encrypted), str(source)])
+        manifest["ledger"] = {"file": encrypted.name,
+                              "sha256": hashlib.sha256(encrypted.read_bytes()).hexdigest()}
     for owner, service in services.items():
         env, name = database(service)
         with tempfile.TemporaryDirectory() as temporary:
@@ -70,6 +101,10 @@ def verify(folder):
     validate_fence(manifest["fence"])
     if manifest.get("environment") != "qa" or set(manifest["databases"]) != OWNERS:
         raise ValueError("Incomplete QA database recovery set.")
+    ledger = manifest.get("ledger", {})
+    if ledger.get("file") != "pending-ledger.json.age" or hashlib.sha256(
+            (folder / "pending-ledger.json.age").read_bytes()).hexdigest() != ledger.get("sha256"):
+        raise ValueError("Missing or corrupt encrypted pending-work ledger.")
     for owner, item in manifest["databases"].items():
         if item["file"] != owner + ".dump.age":
             raise ValueError("Unexpected backup path.")
@@ -85,11 +120,15 @@ def restore(folder, owner, target_service, key):
         raise ValueError("Restore only into a separate uio_qa_restore_* database.")
     count = run(["psql", "-XAt", "--dbname", "service=" + target_service + " sslmode=verify-full",
                  "--set=ON_ERROR_STOP=1", "-c",
-                 "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"],
+                 EMPTY_TARGET_SQL],
                 env=env).decode().strip()
     if count != "0":
         raise ValueError("Restore target must be empty.")
     with tempfile.TemporaryDirectory() as temporary:
+        ledger = Path(temporary) / "pending-ledger.json"
+        run(["age", "--decrypt", "--identity", str(key), "--output", str(ledger),
+             str(folder / manifest["ledger"]["file"])])
+        validate_ledger(manifest["fence"], ledger.read_bytes())
         dump = Path(temporary) / "restore.dump"
         run(["age", "--decrypt", "--identity", str(key), "--output", str(dump),
              str(folder / manifest["databases"][owner]["file"])])
@@ -149,6 +188,7 @@ def main():
     save.add_argument("fence", type=Path)
     save.add_argument("folder", type=Path)
     save.add_argument("--recipient", required=True, help="Approved age public recipient")
+    save.add_argument("--ledger", type=Path, required=True, help="Private reconciled ledger bound to the fence")
     recover = sub.add_parser("restore")
     recover.add_argument("folder", type=Path)
     recover.add_argument("--owner", choices=sorted(OWNERS), required=True)
@@ -156,7 +196,7 @@ def main():
     recover.add_argument("--identity-file", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "backup":
-        backup(json.loads(args.services.read_text()), args.fence, args.folder, args.recipient)
+        backup(json.loads(args.services.read_text()), args.fence, args.folder, args.recipient, args.ledger)
         print("Encrypted database recovery set verified. Broker, file and off-site recovery remain separate.")
     elif args.command == "verify":
         verify(args.folder)
