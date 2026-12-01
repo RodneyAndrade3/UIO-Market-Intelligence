@@ -48,12 +48,26 @@ def verify_artifact(folder, owner, sha):
     return inspect[0]['Id']
 
 
-def verify_registry_artifact(response, digest, expected_id):
+def verify_registry_artifact(response, digest, expected_id, resolve_manifest=None):
     images=response.get('images',[])
     if response.get('failures') or len(images)!=1 or images[0]['imageId']['imageDigest']!=digest:
         raise ValueError('The immutable registry manifest is missing or changed.')
     manifest=json.loads(images[0]['imageManifest'])
-    if manifest.get('schemaVersion')!=2 or manifest.get('config',{}).get('digest')!=expected_id:
+    if manifest.get('schemaVersion')==2 and 'manifests' in manifest:
+        # BuildKit can wrap the runnable image and attestations in an OCI index.
+        # Match the single platform used by these reviewed x86_64 QA hosts.
+        candidates=[m for m in manifest['manifests'] if m.get('platform',{}).get('os')=='linux'
+                    and m.get('platform',{}).get('architecture')=='amd64'
+                    and m.get('platform',{}).get('variant') in (None,'')]
+        if len(candidates)!=1 or resolve_manifest is None or not re.fullmatch('sha256:[0-9a-f]{64}',candidates[0]['digest']):
+            raise ValueError('Registry index must contain exactly one reviewed linux/amd64 image.')
+        # The containerd image store reports the index digest as image Id; the
+        # classic store reports the configuration digest. Both bind exact bytes.
+        if expected_id==digest:return
+        child=candidates[0]['digest']
+        # A nested index is refused: the selected child must be the image manifest.
+        return verify_registry_artifact(resolve_manifest(child),child,expected_id)
+    if manifest.get('schemaVersion')!=2 or not manifest.get('config',{}).get('digest') or expected_id not in (digest,manifest['config']['digest']):
         raise ValueError('The registry tag does not contain the exact image tested by this CI run; refusing to deploy a different artifact.')
 
 
@@ -116,7 +130,8 @@ def main():
                 command(['docker','--config',str(auth),'push',tag],owner+'-push.log')
                 existing=read_aws('ecr','describe-images','--repository-name',repository,'--image-ids','imageTag='+sha)['imageDetails'][0]
             manifest=read_aws('ecr','batch-get-image','--repository-name',repository,'--image-ids','imageDigest='+existing['imageDigest'])
-            verify_registry_artifact(manifest,existing['imageDigest'],expected_id)
+            verify_registry_artifact(manifest,existing['imageDigest'],expected_id,
+                lambda digest:read_aws('ecr','batch-get-image','--repository-name',repository,'--image-ids','imageDigest='+digest))
             new['app_digests'][owner]=existing['imageDigest']
         inputs=private/'runtime.tfvars.json';inputs.write_text(json.dumps(new));inputs.chmod(0o600)
         env=dict(os.environ,UIO_QA_ACCOUNT_ID=account,UIO_QA_STATE_BUCKET=state_bucket,UIO_QA_STATE_KEY_ARN=state_key)

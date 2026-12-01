@@ -111,17 +111,50 @@ the real mTLS gateway and both owned RDS stores. It observed:
 
 Detailed receipts, synthetic IDs and command references remain private. Temporary
 JWT transport used an exact versioned KMS-encrypted private S3 object, deleted
-after the test; no session was inserted into SSM parameters. A restart proves
-durability, not an image update. Record the separate digest-change verification
-and its source commit before claiming the container-update acceptance complete.
+after the test; no session was inserted into SSM parameters.
 
-Local release validation covers 22 Python tests, including a real disposable
+The separate image-update acceptance built and deployed the committed source
+`f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9`. Its saved plan updated only the two
+existing SSM documents and two existing associations; no infrastructure changes
+or replacements were permitted. Both exact new images passed Docker health and
+database-aware readiness. The accepted manifest was updated after those checks.
+
+| Owner | Same EC2 before/after | Container before | Container after |
+| --- | --- | --- | --- |
+| MS-01 accounts-access | `i-0432f2862cc74699d` | `03d58448d45d` | `3dc8fd47e0be` |
+| MS-02 studies | `i-029daa610be11b160` | `4cc0119ea203` | `9d7e73977310` |
+
+Exact accepted ECR manifest digests (the SHA tag is the source commit above):
+
+- MS-01: `sha256:03b7b89419d7e4e83cf71abea224c36a7c8bfe73313ec6b32bab25aedca569d4`.
+- MS-02: `sha256:726c14b8850a8a2c5828c57b2d3a1d1b113ecb6925194a9f3b92f64fc64f47aa`.
+
+Both were compared against the actual pushed local RepoDigests. Registry checks
+also support BuildKit OCI indexes: exactly one linux/amd64 runnable image must
+match the tested index or configuration digest. Attestations are not treated as
+runnable images. The final operations/documentation commit can differ from this
+deployed image-source SHA; do not relabel or rebuild accepted artifacts merely
+to make those references look identical.
+
+After updating both images, a fresh real Supabase session replayed the same
+study successfully and a direct owner-database check confirmed the original
+pending event, payload hash and receipt were unchanged. A final refreshed runtime
+plan reported zero changes. This is live operator deployment evidence; the first
+automatic GitHub deployment remains a separate promotion gate.
+
+Local release validation covers 23 Python tests, including a real disposable
 PostgreSQL TLS seed with a non-superuser DBA, repeat/nonempty-store refusal,
 actual workload certificate checks, CI artifact/context checks and infrastructure
 mutation rejection. Four additional Terraform mock plans cover the new retained
 root; workflow actionlint and secret scanning are separate checks.
 
 ## Handoff and remaining gates
+
+The [sanitized handoff](qa-partial-handoff.json) contains the exact deployed
+image source/digests, verified service/RDS endpoints, preserved host IDs and
+existing VPC/subnet/security-group references. It includes no credential or
+private bundle value. Use these references instead of creating duplicate hosts,
+databases, network assets or owner-secret slots.
 
 The messaging agent needs the source commit, exact two manifest digests and the
 private endpoints above. Preserve the current hosts, stores, accepted bundles and

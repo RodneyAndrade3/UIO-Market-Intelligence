@@ -16,6 +16,18 @@ class QaDeploymentBoundaryChecks(unittest.TestCase):
         for digest,image_id in [('sha256:other-manifest','sha256:tested'),('sha256:manifest','sha256:different-build')]:
             with self.assertRaises(ValueError):deploy_qa.verify_registry_artifact(registry,digest,image_id)
 
+    def test_buildkit_index_selects_only_the_exact_host_platform_artifact(self):
+        digest='sha256:'+'a'*64
+        platform={'digest':digest,'platform':{'os':'linux','architecture':'amd64'}}
+        index={'images':[{'imageId':{'imageDigest':'sha256:index'},'imageManifest':json.dumps({'schemaVersion':2,'manifests':[platform,{'platform':{'os':'unknown','architecture':'unknown'}}]})}]}
+        child={'images':[{'imageId':{'imageDigest':digest},'imageManifest':json.dumps({'schemaVersion':2,'config':{'digest':'sha256:tested'}})}]}
+        deploy_qa.verify_registry_artifact(index,'sha256:index','sha256:tested',lambda _:child)
+        deploy_qa.verify_registry_artifact(index,'sha256:index','sha256:index',lambda _:child)
+        with self.assertRaises(ValueError):deploy_qa.verify_registry_artifact(index,'sha256:index','sha256:different',lambda _:child)
+        for entries in ([],[platform,platform],[{'digest':digest,'platform':{'os':'linux','architecture':'arm64'}}]):
+            bad=copy.deepcopy(index);bad['images'][0]['imageManifest']=json.dumps({'schemaVersion':2,'manifests':entries})
+            with self.assertRaises(ValueError):deploy_qa.verify_registry_artifact(bad,'sha256:index','sha256:tested',lambda _:child)
+
     def test_only_push_on_the_trusted_qa_branch_can_access_deployment(self):
         env={'GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/qa','GITHUB_REPOSITORY':deploy_qa.REPOSITORY,'GITHUB_SHA':'a'*40}
         deploy_qa.verify_context(env)
