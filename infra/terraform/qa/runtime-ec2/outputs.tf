@@ -1,0 +1,26 @@
+output "application_hosts" {
+  description = "Private owner placement; not evidence of service readiness."
+  value = { for owner, host in aws_instance.application : owner => {
+    instance_id = host.id, private_ip = host.private_ip, hostname = aws_route53_record.application[owner].fqdn
+    image       = local.images[owner], database = aws_db_instance.owned[owner].address
+  } }
+}
+output "messaging_contract" {
+  value = {
+    qa_stage = "partial", studies_environment = {
+      UIO_QA_STAGE   = "partial", UIO_DELIVERY_ENABLED = "false", MESSAGING_PROFILE = "qa-partial"
+    }, studies_files = {}, n8n_environment = {}
+  }
+}
+output "future_messaging_attachment" {
+  description = "Inputs for a separately reviewed extension; no broker/automation compute, ports or credentials are activated."
+  value = {
+    vpc_id                     = aws_vpc.qa.id, private_route_table_id = aws_route_table.application.id
+    private_subnet_ids         = { for zone, subnet in aws_subnet.application : zone => subnet.id }
+    service_security_group_ids = { for owner, group in aws_security_group.client : owner => group.id }
+    private_zone_id            = aws_route53_zone.service.zone_id
+    studies_hostname           = "studies.${var.private_domain}", public_origin = "https://${var.qa_public_hostname}"
+    owner_secret_arns          = { for owner, bundle in var.application_secrets : owner => bundle.arn }
+    preserve                   = ["application hosts", "owned databases", "original QA pending event IDs and payloads", "retained images and recovery assets"]
+  }
+}

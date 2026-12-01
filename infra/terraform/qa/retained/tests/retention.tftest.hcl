@@ -1,5 +1,18 @@
 mock_provider "aws" {}
 
+run "ec2_retained_assets" {
+  command = plan
+  variables {
+    qa_stage    = "partial"
+    qa_topology = "ec2"
+  }
+  assert {
+    condition = (toset(keys(aws_ecr_repository.image)) == toset(["accounts-access", "studies"]) &&
+    toset(keys(aws_cloudwatch_log_group.session)) == toset(["/uio/qa/accounts-access", "/uio/qa/studies"]) && output.qa_topology == "ec2")
+    error_message = "The two-host candidate retains only its two images/log groups and protected recovery assets, without EKS or automation logs."
+  }
+}
+
 run "partial_retained_assets" {
   command = plan
   variables { qa_stage = "partial" }

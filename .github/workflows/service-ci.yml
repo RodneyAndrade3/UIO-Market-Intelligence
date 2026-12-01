@@ -267,7 +267,7 @@ jobs:
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
-          for layer in retained runtime; do
+          for layer in retained runtime runtime-ec2; do
             root="infra/terraform/qa/$layer"
             "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
