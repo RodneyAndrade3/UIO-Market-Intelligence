@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "preparedDate": "2026-12-01",
+  "environment": "qa",
+  "branch": "fix/SCRUM-25-messaging-recovery",
+  "sourceBase": "3c043e8b3ae6d7735f70f2b7bbacac183ef8af49",
+  "referenceDraftPr": {
+    "number": 17,
+    "head": "c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802",
+    "changedByThisWork": false
+  },
+  "observedPromotionRefs": {
+    "qa": "2561bb6c9f8258b53ae36f2eb8da95ba8f1bef92",
+    "main": "2561bb6c9f8258b53ae36f2eb8da95ba8f1bef92"
+  },
+  "localDrillImages": {
+    "kafka": "apache/kafka:4.1.2@sha256:5cc2a2fd93fa2687b44015eee04fb2c3edd9e526bd64bf8bec5ff1e268772e0e",
+    "rabbitmq": "rabbitmq:4.2.1-management-alpine@sha256:f1f1ec0bb9b5cb55335a433c00e2f4804bdf90f513e53260ce47b82d2165de24",
+    "n8nProbe": "ghcr.io/n8n-io/n8n:2.49.8@sha256:9a83f64039070a846723cdf7d95b85db9ad1e6fadb38cad1ca12eceb04e04f33"
+  },
+  "releaseArtifacts": {
+    "accounts-access": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
+    "studies": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
+    "n8n-qa-package": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
+    "notification-adapter": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null}
+  },
+  "partialQa": {"accepted": false, "reason": "Actual release and target acceptance evidence belongs to the deployment owner and is not established by this package."},
+  "fullQa": {"accepted": false, "reason": "Full EC2 extension, live signed E2E and encrypted off-site coordinated restore remain required."},
+  "promotionAuthorized": false,
+  "previousAcceptedRelease": null,
+  "rollbackReadyToExecute": false,
+  "rollbackReason": "Capture prior immutable release, bundle versions and verified coordinated recovery set before a separately authorized release."
+}
