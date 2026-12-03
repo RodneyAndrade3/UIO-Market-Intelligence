@@ -1,0 +1,38 @@
+name: Commit policy preview
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: commit-policy-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Commit policy preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Use Node.js 22 without dependency caching
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check out the proposed policy without stored credentials
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Test positive, negative and security cases
+        run: node --test .github/scripts/commit-policy.test.cjs
+      - name: Validate the current PR metadata with the proposed policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-commit-policy.cjs

@@ -1,0 +1,7 @@
+{
+  "reference": "synthetic:quito-pilot",
+  "version": 1,
+  "coverage": "SYNTHETIC Quito pilot circle: WGS84 -0.2202,-78.5123; radius 500 m",
+  "status": "SYNTHETIC_UNVERIFIED",
+  "synthetic": true
+}

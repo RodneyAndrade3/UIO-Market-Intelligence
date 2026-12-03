@@ -1,0 +1,212 @@
+mock_provider "aws" {}
+
+override_data {
+  target = data.aws_ami.host
+  values = {
+    id               = "ami-00000000000000000", architecture = "x86_64"
+    root_device_type = "ebs", virtualization_type = "hvm"
+  }
+}
+override_data {
+  target = data.aws_iam_instance_profile.application["accounts-access"]
+  values = {
+    name     = "qa-accounts", arn = "arn:aws:iam::000000000000:instance-profile/qa-accounts"
+    role_arn = "arn:aws:iam::000000000000:role/qa-accounts"
+  }
+}
+override_data {
+  target = data.aws_iam_instance_profile.application["studies"]
+  values = {
+    name     = "qa-studies", arn = "arn:aws:iam::000000000000:instance-profile/qa-studies"
+    role_arn = "arn:aws:iam::000000000000:role/qa-studies"
+  }
+}
+variables {
+  environment         = "qa"
+  qa_stage            = "partial"
+  expected_account_id = "000000000000"
+  owner               = "fixture"
+  network_cidr        = "10.42.0.0/16"
+  private_domain      = "uio-qa.internal"
+  host_ami            = "ami-00000000000000000"
+  data_key_arn        = "arn:aws:kms:us-east-1:000000000000:key/test"
+  instance_profiles   = { accounts-access = "qa-accounts", studies = "qa-studies" }
+  app_digests         = { for owner in ["accounts-access", "studies"] : owner => "sha256:${sha256(owner)}" }
+  application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
+    arn        = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${owner}-fixture"
+    version_id = "00000000-0000-4000-8000-000000000001"
+  } }
+  recovery = { for owner in ["accounts-access", "studies"] : owner => {
+    snapshot_arn = null, final_snapshot_name = "uio-qa-${owner}-fixture"
+  } }
+  qa_public_hostname       = "qa.example.invalid"
+  listener_certificate_arn = "arn:aws:acm:us-east-1:000000000000:certificate/fixture"
+  qa_auth = {
+    issuer   = "https://identity.example.invalid/auth/v1", jwks_uri = "https://identity.example.invalid/auth/v1/.well-known/jwks.json"
+    audience = "authenticated", user_uri = "https://identity.example.invalid/auth/v1/user"
+  }
+}
+
+run "two_private_application_hosts" {
+  command = plan
+  assert {
+    condition = (!aws_lb.facade.internal && aws_lb.facade.load_balancer_type == "application" && length(aws_subnet.public) == 2 &&
+      aws_lb_listener.https[0].protocol == "HTTPS" && aws_lb_listener.https[0].port == 443 &&
+      aws_lb_listener.https[0].default_action[0].type == "fixed-response" && aws_lb_listener.https[0].default_action[0].fixed_response[0].status_code == "404" &&
+    toset(keys(aws_lb_listener_rule.api)) == toset(["account", "study"]) && output.qa_entry.dns_record == "CNAME")
+    error_message = "Use the public ALB DNS name with HTTPS and a default-closed API allowlist; no public EC2 IP or extra fixed-IP balancer."
+  }
+  assert {
+    condition = length(aws_ssm_document.application) == 2 && length(aws_ssm_association.application) == 2 && alltrue([
+      for host in values(aws_instance.application) : !strcontains(host.user_data, "sha256:") && !strcontains(host.user_data, "secret") && !strcontains(host.user_data, "config.json")
+    ])
+    error_message = "Release configuration belongs to owner SSM documents, not instance bootstrap; digest/bundle updates must not replace hosts."
+  }
+  assert {
+    condition = toset(keys(aws_instance.application)) == toset(["accounts-access", "studies"]) && alltrue([
+      for owner, host in aws_instance.application : host.instance_type == "t3.medium" && !host.associate_public_ip_address &&
+      host.metadata_options[0].http_tokens == "required" && host.metadata_options[0].http_put_response_hop_limit == 1 &&
+      host.root_block_device[0].encrypted && host.root_block_device[0].volume_size == 20 && host.tags.Service == owner
+    ])
+    error_message = "Exactly two separate private encrypted hosts, with IMDSv2 and no SSH key, are required."
+  }
+  assert {
+    condition = (length(aws_subnet.application) == 2 && length(aws_subnet.database) == 2 && aws_route53_zone.service.name == var.private_domain &&
+      !aws_lb.facade.internal && aws_lb_target_group.facade.target_type == "ip" && aws_lb_target_group.facade.protocol == "HTTPS" &&
+      aws_vpc_security_group_ingress_rule.grpc.from_port == 9091 && aws_vpc_security_group_ingress_rule.grpc.to_port == 9091 &&
+    local.boot_config.studies.auth == null && local.boot_config.accounts-access.auth == var.qa_auth)
+    error_message = "Keep private service discovery, facade-only HTTPS and owner-specific configuration."
+  }
+  assert {
+    condition = (alltrue([for owner, db in aws_db_instance.owned : db.storage_encrypted && db.multi_az && !db.publicly_accessible && !db.skip_final_snapshot && db.backup_retention_period == 7]) &&
+      toset(keys(aws_db_instance.owned)) == toset(["accounts-access", "studies"]) && output.qa_topology == "ec2" && output.qa_stage == "partial" &&
+    output.messaging_contract.studies_environment.UIO_DELIVERY_ENABLED == "false" && length(output.messaging_contract.studies_files) == 0)
+    error_message = "Preserve separate durable owner data and explicitly deferred delivery."
+  }
+}
+run "reject_full_stage" {
+  command = plan
+  variables { qa_stage = "full" }
+  expect_failures = [var.qa_stage]
+}
+run "dns_handoff_keeps_public_access_closed" {
+  command = plan
+  variables {
+    qa_public_hostname       = null
+    listener_certificate_arn = null
+  }
+  assert {
+    condition = (!aws_lb.facade.internal && length(aws_lb_listener.https) == 0 && length(aws_lb_listener_rule.api) == 0 &&
+    length(aws_vpc_security_group_ingress_rule.https_entry) == 0 && output.qa_entry.url == null && !output.qa_entry.https_enabled)
+    error_message = "DNS handoff must not expose HTTP/plaintext or accept public traffic before domain and certificate are configured."
+  }
+}
+run "official_amazon_host_avoids_a_custom_image_bake" {
+  command = plan
+  variables {
+    host_ami_origin            = "amazon-ecs"
+    host_ami_parameter_version = 164
+  }
+  override_data {
+    target = data.aws_ssm_parameter.host[0]
+    values = { value = "{\"image_id\":\"ami-00000000000000000\"}", version = 164 }
+  }
+  assert {
+    condition     = alltrue([for host in values(aws_instance.application) : host.root_block_device[0].volume_size == 30 && strcontains(host.user_data, "systemctl disable --now ecs.service")])
+    error_message = "The pinned official AL2023 host needs its 30 GiB root and must not activate ECS."
+  }
+}
+run "reject_unmatched_official_image" {
+  command = plan
+  variables {
+    host_ami_origin            = "amazon-ecs"
+    host_ami_parameter_version = 164
+  }
+  override_data {
+    target = data.aws_ssm_parameter.host[0]
+    values = { value = "{\"image_id\":\"ami-11111111111111111\"}", version = 164 }
+  }
+  expect_failures = [aws_instance.application]
+}
+run "reject_hostname_without_certificate" {
+  command = plan
+  variables { listener_certificate_arn = null }
+  expect_failures = [var.listener_certificate_arn]
+}
+run "reject_certificate_without_hostname" {
+  command = plan
+  variables { qa_public_hostname = null }
+  expect_failures = [var.listener_certificate_arn]
+}
+run "reject_wrong_environment" {
+  command = plan
+  variables { environment = "production" }
+  expect_failures = [var.environment]
+}
+run "reject_shared_profile" {
+  command = plan
+  variables { instance_profiles = { accounts-access = "shared", studies = "shared" } }
+  expect_failures = [var.instance_profiles]
+}
+run "reject_wrong_owner_secret" {
+  command = plan
+  variables {
+    application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
+      arn        = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/studies-crossed"
+      version_id = "00000000-0000-4000-8000-000000000001"
+    } }
+  }
+  expect_failures = [var.application_secrets]
+}
+run "reject_duplicate_images" {
+  command = plan
+  variables { app_digests = { for owner in ["accounts-access", "studies"] : owner => "sha256:${sha256("shared")}" } }
+  expect_failures = [var.app_digests]
+}
+run "reject_foreign_recovery" {
+  command = plan
+  variables {
+    recovery = { for owner in ["accounts-access", "studies"] : owner => {
+      snapshot_arn = "arn:aws:rds:us-west-2:111111111111:snapshot:foreign", final_snapshot_name = "uio-qa-${owner}-fixture"
+    } }
+  }
+  expect_failures = [var.recovery]
+}
+run "academy_infrastructure_precedes_application_release" {
+  command = plan
+  variables {
+    iam_mode                   = "academy"
+    instance_profiles          = { accounts-access = "LabInstanceProfile", studies = "LabInstanceProfile" }
+    enable_application_release = false
+    app_digests                = null
+    application_secrets        = null
+    qa_public_hostname         = null
+    listener_certificate_arn   = null
+  }
+  override_data {
+    target = data.aws_iam_instance_profile.application["accounts-access"]
+    values = {
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+    }
+  }
+  override_data {
+    target = data.aws_iam_instance_profile.application["studies"]
+    values = {
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+    }
+  }
+  assert {
+    condition     = length(aws_instance.application) == 2 && length(aws_ssm_document.application) == 0 && length(aws_ssm_association.application) == 0 && length(data.aws_ecr_image.application) == 0 && length(aws_lb_listener.https) == 0 && length(aws_vpc_security_group_ingress_rule.https_entry) == 0 && !output.application_release_enabled && output.iam_mode == "academy" && alltrue([for host in values(aws_instance.application) : host.iam_instance_profile == "LabInstanceProfile"])
+    error_message = "Infrastructure phase must keep exactly two private hosts and no application release, fake artifact references or public access."
+  }
+}
+run "reject_arbitrary_shared_academy_identity" {
+  command = plan
+  variables {
+    iam_mode          = "academy"
+    instance_profiles = { accounts-access = "AdministratorProfile", studies = "AdministratorProfile" }
+  }
+  expect_failures = [var.instance_profiles]
+}

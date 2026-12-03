@@ -1,0 +1,197 @@
+name: uio-local
+
+services:
+  accounts-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: accounts_db
+      POSTGRES_USER: ${ACCOUNTS_DB_USER:?Run python scripts/setup_local.py}
+      POSTGRES_PASSWORD: ${ACCOUNTS_DB_PASSWORD:?Run python scripts/setup_local.py}
+    volumes:
+      - accounts-data:/var/lib/postgresql/data
+      - ./infra/local/postgres/accounts-fixtures.sql:/docker-entrypoint-initdb.d/10-fixtures.sql:ro
+    networks: [accounts-data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  studies-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: studies_db
+      POSTGRES_USER: ${STUDIES_DB_USER:?Run python scripts/setup_local.py}
+      POSTGRES_PASSWORD: ${STUDIES_DB_PASSWORD:?Run python scripts/setup_local.py}
+    volumes:
+      - studies-data:/var/lib/postgresql/data
+      - ./infra/local/postgres/studies-fixtures.sql:/docker-entrypoint-initdb.d/10-fixtures.sql:ro
+    networks: [studies-data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  accounts-access:
+    image: uio/accounts-access:local
+    build: ./services/accounts-access
+    environment:
+      DB_URL: jdbc:postgresql://accounts-db:5432/accounts_db
+      DB_USER: ${ACCOUNTS_DB_USER:?Run python scripts/setup_local.py}
+      DB_PASSWORD: ${ACCOUNTS_DB_PASSWORD:?Run python scripts/setup_local.py}
+      SUPABASE_ISSUER: ${SUPABASE_ISSUER:-}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:-}
+      SUPABASE_AUDIENCE: ${SUPABASE_AUDIENCE:-authenticated}
+      SUPABASE_JWT_ALGORITHM: ${SUPABASE_JWT_ALGORITHM:-ES256}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      STUDIES_GRPC_HOST: studies
+      SERVICE_CERTIFICATE: /run/uio-tls/accounts.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/accounts.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    volumes:
+      - ./.local/study-tls/accounts.crt:/run/uio-tls/accounts.crt:ro
+      - ./.local/study-tls/accounts.key:/run/uio-tls/accounts.key:ro
+      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [accounts-data, integration]
+    depends_on:
+      accounts-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+
+  studies:
+    image: uio/studies:local
+    build: ./services/studies
+    environment:
+      DB_URL: jdbc:postgresql://studies-db:5432/studies_db
+      DB_USER: ${STUDIES_DB_USER:?Run python scripts/setup_local.py}
+      DB_PASSWORD: ${STUDIES_DB_PASSWORD:?Run python scripts/setup_local.py}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:?Run python scripts/setup_local.py}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local.py}
+      SERVICE_CERTIFICATE: /run/uio-tls/studies.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/studies.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    volumes:
+      - ./.local/study-tls/studies.crt:/run/uio-tls/studies.crt:ro
+      - ./.local/study-tls/studies.key:/run/uio-tls/studies.key:ro
+      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+    # Local management health only; MS-02 exposes no business REST API.
+    ports: ["127.0.0.1:8081:8080"]
+    networks: [studies-data, integration]
+    depends_on:
+      studies-db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.1.2
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:29093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports: ["127.0.0.1:9092:9092"]
+    volumes: [kafka-data:/var/lib/kafka/data]
+    networks: [integration]
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list"]
+      interval: 10s
+      timeout: 10s
+      start_period: 20s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.2.1-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Run python scripts/setup_local.py}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local.py}
+      RABBITMQ_DEFAULT_VHOST: uio-local
+    ports: ["127.0.0.1:5672:5672", "127.0.0.1:15672:15672"]
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    networks: [integration]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.8
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Run python scripts/setup_local.py}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      GENERIC_TIMEZONE: America/Guayaquil
+      TZ: America/Guayaquil
+    ports: ["127.0.0.1:5678:5678"]
+    volumes: [n8n-data:/home/node/.n8n]
+    networks: [integration]
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+
+  web:
+    image: uio/web:local
+    build:
+      context: ./clients/web
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+    ports: ["127.0.0.1:3000:80"]
+    networks: [integration]
+    depends_on:
+      accounts-access: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  accounts-data:
+    internal: true
+  studies-data:
+    internal: true
+  integration: {}
+
+volumes:
+  accounts-data: {}
+  studies-data: {}
+  kafka-data: {}
+  rabbitmq-data: {}
+  n8n-data: {}

@@ -1,0 +1,6 @@
+**
+!workflows
+!workflows/n8n
+!workflows/n8n/qa
+!workflows/n8n/qa/messaging.cjs
+!workflows/n8n/study-registration.v1.json

@@ -1,0 +1,91 @@
+{
+  "delivery": "partial QA; private authenticated API accepted",
+  "review_branch": "feat/SCRUM-25-qa-service-release",
+  "image_source_commit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+  "verified_at_utc": "2026-12-01T21:31:09.188293+00:00",
+  "services": {
+    "accounts-access": {
+      "instance_id": "i-0432f2862cc74699d",
+      "private_ip": "10.42.64.5",
+      "private_dns": "accounts-access.uio-qa.internal",
+      "endpoint": "https://accounts-access.uio-qa.internal:8080",
+      "protocol": "HTTPS",
+      "rds_endpoint": "uio-qa-accounts-access.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rds_port": 5432,
+      "rds_tls": "verify-full",
+      "ecr_repository": "uio/qa/accounts-access",
+      "manifest_digest": "sha256:03b7b89419d7e4e83cf71abea224c36a7c8bfe73313ec6b32bab25aedca569d4",
+      "container_before": "03d58448d45d",
+      "container_after": "3dc8fd47e0be",
+      "image_and_container_changed_same_host": true,
+      "healthy": true
+    },
+    "studies": {
+      "instance_id": "i-029daa610be11b160",
+      "private_ip": "10.42.81.132",
+      "private_dns": "studies.uio-qa.internal",
+      "endpoint": "studies.uio-qa.internal:9091",
+      "protocol": "gRPC mTLS, client SPIFFE spiffe://uio/ms-01",
+      "rds_endpoint": "uio-qa-studies.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rds_port": 5432,
+      "rds_tls": "verify-full",
+      "ecr_repository": "uio/qa/studies",
+      "manifest_digest": "sha256:726c14b8850a8a2c5828c57b2d3a1d1b113ecb6925194a9f3b92f64fc64f47aa",
+      "container_before": "4cc0119ea203",
+      "container_after": "9d7e73977310",
+      "image_and_container_changed_same_host": true,
+      "healthy": true
+    }
+  },
+  "network": {
+    "vpc_id": "vpc-01eb5955279fa97ea",
+    "private_route_table_id": "rtb-0bfd6c1d51dc0db54",
+    "private_subnet_ids": {
+      "us-east-1a": "subnet-0e4c2119dcbf282a8",
+      "us-east-1b": "subnet-0428f188331c2d2b5"
+    },
+    "service_security_group_ids": {
+      "accounts-access": "sg-08ba6d6a7f6009d67",
+      "studies": "sg-0b826d4ace2b57322"
+    },
+    "private_zone_id": "Z05071371I4IXSJK51WMQ"
+  },
+  "public_entry": {
+    "alb_dns": "uio-qa-ec2-alb-474991024.us-east-1.elb.amazonaws.com",
+    "https_enabled": false,
+    "blocker": "Assigned QA domain and matching ACM certificate are still required"
+  },
+  "acceptance": {
+    "real_supabase_auth": true,
+    "study_create_status": 201,
+    "idempotent_replay_status": 200,
+    "conflict_status": 409,
+    "same_original_event_after_restart_and_image_update": true,
+    "outbox_delivery_state": "PENDING",
+    "outbox_attempts": 0,
+    "brokers_and_n8n_enabled": false,
+    "hosts_replaced": 0,
+    "post_update_terraform_changes": 0
+  },
+  "remaining_gates": [
+    "Review and integrate this PR, then promote dev to qa through the repository promotion policy",
+    "First real automatic qa push deployment with all checks green",
+    "External QA domain and ACM before public HTTPS acceptance",
+    "Messaging and recovery acceptance in the other agent workstream"
+  ],
+  "preserve": [
+    "existing EC2 hosts",
+    "owned RDS stores",
+    "immutable owner bundle versions",
+    "original pending event IDs and payloads",
+    "retained artifacts and backup custody"
+  ],
+  "excluded": [
+    "credentials",
+    "private keys",
+    "JWTs",
+    "account identity PII",
+    "raw Terraform state/plans",
+    "secret payloads"
+  ]
+}

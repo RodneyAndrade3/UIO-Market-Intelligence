@@ -1,0 +1,31 @@
+:root { font-family: system-ui, sans-serif; color: #153f38; background: #f6f5ee; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1160px; margin: auto; padding: 36px 40px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 28px; border-bottom: 1px solid #d7ddd2; gap: 20px; }
+.brand { text-decoration: none; color: inherit; font-size: 32px; font-weight: 800; letter-spacing: -2px; display: flex; align-items: center; gap: 16px; }
+.brand span { font-size: 12px; font-weight: 500; letter-spacing: 1px; text-transform: uppercase; max-width: 140px; }
+.location { font-size: 13px; }
+.intro { max-width: 780px; padding: 72px 0 56px; }
+.eyebrow { text-transform: uppercase; letter-spacing: 2px; font-size: 12px; font-weight: 650; }
+h1 { font-size: clamp(38px, 5.2vw, 66px); line-height: 1.08; letter-spacing: -2px; font-weight: 600; margin: 24px 0; }
+.description { max-width: 600px; font-size: 19px; line-height: 1.6; color: #4e6259; }
+.status { font-size: 14px; margin-top: 32px; padding-left: 14px; border-left: 3px solid #b58a46; color: #68582e; }
+.steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; gap: 28px; }
+.steps li { border-top: 1px solid #a6b6a9; padding-top: 22px; }
+.number { font-size: 13px; color: #687d68; }
+h2 { font-size: 20px; margin-top: 20px; font-weight: 600; }
+.steps p { color: #4e6259; line-height: 1.65; font-size: 15px; }
+footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid #d7ddd2; font-size: 12px; color: #687d68; }
+.access { max-width: 640px; padding-top: 48px; }
+form { display: grid; gap: 12px; max-width: 400px; margin-top: 30px; }
+label { font-size: 14px; font-weight: 600; }
+input, button { font: inherit; border-radius: 6px; padding: 13px 16px; }
+input { background: white; border: 1px solid #889e92; min-width: 0; }
+button { background: #153f38; color: white; border: 0; cursor: pointer; margin-top: 12px; }
+button:disabled { opacity: .65; cursor: wait; }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #b58a46; outline-offset: 3px; }
+.help { font-size: 14px; color: #4e6259; line-height: 1.6; }
+.oauth-access { display: grid; max-width: 400px; gap: 10px; margin-top: 28px; }
+.provider-button { background: white; color: #153f38; border: 1px solid #889e92; margin: 0; }
+@media (max-width: 640px) { main { padding: 24px; } .steps { grid-template-columns: 1fr; gap: 20px; } .intro { padding: 48px 0 32px; } .location { display: none; } }
