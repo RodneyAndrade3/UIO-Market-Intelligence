@@ -1,10 +1,12 @@
 # SCRUM-25: mensajería sobre la QA EC2
 
-Propuesta para revisión, 2026-12-01. No es un despliegue ni una ampliación ya aceptada. Base: `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49`. PR [#17](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/pull/17), head `c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802`, permanece intacto y en borrador. Esta rama toma sus herramientas de simulacro, no su workflow CI ni su Terraform EKS.
+Propuesta para revisión, actualizada el 2026-12-02 sobre `ee544dabe8c3384017cde7853a717d6116b1cc71`. No es un despliegue ni una ampliación ya aceptada. La preparación original partió de `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49`; se rebasaron únicamente sus tres commits después de retirar el merge `2daa98a`. PR [#17](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/pull/17), head `c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802`, permanece intacto y en borrador. Esta rama toma sus herramientas de simulacro, no su workflow CI ni su Terraform EKS.
 
 ## Compatibilidad y capacidad adicional
 
 Se preservan los dos hosts de MS-01/MS-02, sus roles/configuración aceptada, bases RDS, ALB público y activos retenidos. Usar las referencias de `runtime-ec2.future_messaging_attachment` para una extensión con estado propio y entradas explícitas; nunca aplicar `qa/runtime` EKS al lado de EC2 ni importar/mover sus recursos. La extensión podrá administrar solo sus recursos nuevos; las futuras reglas en SG de aplicaciones necesitan una única propiedad acordada con el agente de despliegue.
+
+La entrega del agente de QA parcial ya está versionada en [qa-partial-handoff.json](qa-partial-handoff.json) y [qa-partial-release.md](qa-partial-release.md), recibida en el nuevo dev. Usar su VPC `vpc-01eb5955279fa97ea`, tabla privada `rtb-0bfd6c1d51dc0db54`, zona privada `Z05071371I4IXSJK51WMQ` y las dos subnets allí indicadas; no crear una VPC/zona/tabla paralela. MS-01 conserva `i-0432f2862cc74699d`, HTTPS `accounts-access.uio-qa.internal:8080` y SG `sg-08ba6d6a7f6009d67`; MS-02 conserva `i-029daa610be11b160`, gRPC mTLS `studies.uio-qa.internal:9091` y SG `sg-0b826d4ace2b57322`. Sus RDS siguen siendo los endpoints verify-full del handoff. Se consume esta evidencia del agente, sin volver a consultar ni modificar AWS desde esta rama. Una tercera AZ de brokers requiere capacidad/subnet nueva revisada, sin mover las dos aplicaciones.
 
 | Del PR #17 | Reutilización / adaptación necesaria |
 | --- | --- |
@@ -31,7 +33,7 @@ DNS propuesto: `kafka-{0,1,2}.<zona-privada>` y `rabbitmq-{0,1,2}.<zona-privada>
 | SG automatización → su RDS | 5432 verify-full, roles separados; sin acceso a RDS MS-01/MS-02 |
 | Hosts/tarea → AWS y destino controlado | 443 por NAT existente o endpoints privados revisados; DNS/tiempo para validación TLS/HMAC |
 
-Los SG no filtran rutas HTTP: el listener privado de MS-01 mantiene autenticación de rutas de usuario y verifica HMAC para callback. El callback no se abre en el ALB público (hoy solo cuenta/estudios). El adaptador llama `https://accounts-access.<zona-privada>:8080/api/v1/notification-outcomes`, verificando el certificado. Probar conexiones desde origen autorizado y rechazos desde origen ajeno. Firewall Docker debe conservar el bloqueo IMDS. Sustituir NetworkPolicy por controles EC2 efectivos; no considerar un render Kubernetes como evidencia de SG.
+Los SG no filtran rutas HTTP: el listener privado de MS-01 mantiene autenticación de rutas de usuario y verifica HMAC para callback. El adaptador usará `https://accounts-access.uio-qa.internal:8080/api/v1/notification-outcomes`, verificando el certificado del endpoint entregado. El ALB `uio-qa-ec2-alb-474991024.us-east-1.elb.amazonaws.com` está creado, pero el handoff registra `https_enabled=false`: dominio externo y ACM siguen pendientes, sin listener/ingress público. La preparación pública solo permite cuenta/estudios y no debe exponer callback. Probar conexiones desde origen autorizado y rechazos desde origen ajeno. Firewall Docker debe conservar el bloqueo IMDS. Sustituir NetworkPolicy por controles EC2 efectivos; no considerar un render Kubernetes como evidencia de SG.
 
 ## Almacenamiento, permisos y activación
 

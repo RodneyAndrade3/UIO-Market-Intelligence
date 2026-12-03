@@ -1,27 +1,36 @@
 # SCRUM-25: paquete de promoción pendiente
 
-Fecha: 2026-12-01. Rama `fix/SCRUM-25-messaging-recovery`, creada en copia separada desde dev `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49`. El prefijo fix cumple la política SCRUM-37 del repositorio. No se integra/promueve ninguna rama. PR #17 y despliegue GitHub → QA ajeno permanecen intactos.
+Actualizado el 2026-12-02. Rama `fix/SCRUM-25-messaging-recovery`, creada en copia separada desde dev `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49` y rebasada sobre el nuevo dev confirmado `ee544dabe8c3384017cde7853a717d6116b1cc71`. Se conservaron solo los tres commits propios, sin duplicar MS-01/MS-02. Respaldo local previo: `backup/SCRUM-25-messaging-before-dev-ee544da-20261202` en `f217872d224340d55c53ab3ce9cadca6448bdc9c`. El prefijo fix cumple SCRUM-37. No se integra/promueve ninguna rama. PR #17 y el despliegue GitHub → QA ajeno permanecen intactos.
 
 ## Commits y artefactos
 
 | Referencia verificada | SHA / evidencia |
 | --- | --- |
-| dev base de esta rama | `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49`; [Service CI 46728937359](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/actions/runs/46728937359) successful para ese SHA |
+| dev confirmado / base actual | `ee544dabe8c3384017cde7853a717d6116b1cc71`; corrección operativa y evidencia del agente QA parcial |
+| Fuente de imágenes aceptadas en QA privada | `f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9`; conservar sus digests, sin reconstruir para igualar el SHA operativo |
+| Base original del simulacro | `3c043e8b3ae6d7735f70f2b7bbacac183ef8af49`; [Service CI 46728937359](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/actions/runs/46728937359) successful para ese SHA histórico, sin afirmar CI del nuevo head |
 | QA EC2 anterior | `5a49fbcd27cc93c0765278c8988da61fde6cff17` (#20); Academy actual #21 en el SHA base |
 | Mensajería segura integrada | `3dd910ec25dabde30127ba1f3e3d03a27dc695b9` (cliente MS-02); `bc7d980c0153e76afbfc113e525b2b7ef94ce24e` (contratos QA) |
 | Flujo n8n/callback integrado | `ef94f559dd92179ac88610870e26e7b05db8d813` |
 | PR #17, referencia de diagnóstico | `c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802`, base `bc7d980c0153e76afbfc113e525b2b7ef94ce24e`; no cherry-pick de todo el PR ni integración |
-| qa / main al consultar GitHub | ambos `2561bb6c9f8258b53ae36f2eb8da95ba8f1bef92`; refrescar antes de cualquier futura revisión |
+| qa / main tras fetch del 2026-12-02 | ambos `2561bb6c9f8258b53ae36f2eb8da95ba8f1bef92`; refrescar antes de cualquier futura revisión |
 
-Corrección del simulacro: `ba09d146c0227bd0297fa1abfc6c5b6b8c301e7d`. Los commits de esta entrega se enumeran con `git log --reverse --format='%H %s' 3c043e8b3ae6d7735f70f2b7bbacac183ef8af49..fix/SCRUM-25-messaging-recovery`. El informe del simulacro acompaña el código. `qa-promotion-manifest.json` distingue imágenes ejecutadas localmente de artefactos desplegables. Los tres digests de terceros se comprobaron con Docker RepoDigests; no son digests ECR de los microservicios.
+El rebase reprodujo patches idénticos (git range-diff): corrección `ba09d14` → `0f5b44d08d4e36c4e42a9b6b74141ef52bd8f477`; evidencia `39d8eb3` → `b529a1189767aad20d9de08f7fbeb2ea70c4cd68`; borrador `f217872` → `7ea1ac60b1631d552864609898e08929322fa0fe`. Mi rama no descendía de `2daa98a`: su límite real era `3c043e8`, por eso se usó `git rebase --onto origin/dev 3c043e8b3ae6d7735f70f2b7bbacac183ef8af49 fix/SCRUM-25-messaging-recovery`. Los commits propios actuales se enumeran con `git log --reverse --format='%H %s' ee544dabe8c3384017cde7853a717d6116b1cc71..fix/SCRUM-25-messaging-recovery`. Los resultados del 2026-12-01 siguen como evidencia histórica; la repetición posterior al rebase se registra aparte en `qa-broker-rebase-result.json`.
 
-No hay en este paquete un digest ECR comprobado para MS-01, MS-02, n8n empaquetado QA o adaptador. Tampoco existe digest desplegable demostrado por el SHA del código, un image ID Docker local, el hash de `image.tar.gz` de CI o las imágenes históricas de `docs/local-verification.md`. El workflow actual construye/exporta imágenes sin publicación. El responsable de la liberación deberá adjuntar el manifiesto de registro exacto y comprobar source → build → ECR → contenedor QA; esta rama no publica imágenes ni cambia su workflow.
+Se incorporó la entrega versionada del agente de QA parcial: [handoff](qa-partial-handoff.json) y [aceptación privada](qa-partial-release.md). SHA-256 del handoff recibido: `650fb08e5bd39e68cbc0e73fb76485fbd9bc25985adbc325dbfcc2da00f30179`. Estos datos provienen de su verificación de ECR y contenedores; esta rama no vuelve a consultar AWS ni ejecuta el despliegue.
+
+| Propietario / repositorio | Digest ECR aceptado, fuente `f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9` |
+| --- | --- |
+| MS-01 / `uio/qa/accounts-access` | `sha256:03b7b89419d7e4e83cf71abea224c36a7c8bfe73313ec6b32bab25aedca569d4` |
+| MS-02 / `uio/qa/studies` | `sha256:726c14b8850a8a2c5828c57b2d3a1d1b113ecb6925194a9f3b92f64fc64f47aa` |
+
+No hay aún digest ECR aceptado para n8n empaquetado QA ni adaptador. Los tres digests públicos del simulacro son distintos de los artefactos propios. Un image ID local, el hash de `image.tar.gz`, un tag SHA o las imágenes históricas de `docs/local-verification.md` no sustituyen el digest de manifiesto. El nuevo workflow del responsable añade publicación/despliegue únicamente en push a qa tras checks; su primera ejecución automática sigue pendiente. Esta rama no lo modifica.
 
 ## QA parcial: gate independiente
 
-Acepta solo MS-01/MS-02 sobre dos hosts dedicados con sus RDS: STS/cuenta/región, versión de estado/topología, hosts/AMI/SSM, digest y bundle exactos, DNS privado, HTTPS público/allowlist y gRPC mTLS/SPIFFE, JWT/sesión/propietario y roles DB verify-full. Crear estudio sintético → 201; repetir misma clave/payload → 200 + Idempotency-Replayed; conflicto → 409; identidades inválidas/otro dueño → rechazo. Persistencia tras reinicio con una fila outbox QA original **PENDING, attempts=0**, sin publicación ni lease. Callback público 404, delivery apagado, sin afirmación de notificación.
+La entrega acepta API **privada** MS-01/MS-02 sobre los mismos dos hosts y RDS: autenticación real Supabase, HTTPS privado, gRPC mTLS/SPIFFE y DB verify-full. Reporta creación 201, replay 200, conflicto 409; estudio/evento/recibo originales conservados tras reinicio y cambio de imagen, con una fila outbox QA **PENDING, attempts=0**, sin publicación ni lease. Ambos contenedores cambiaron sin reemplazar EC2; readiness, logs y plan final sin cambios fueron comprobados por el otro agente. Brokers/n8n siguen apagados y no hay afirmación de notificación.
 
-Evidencia pendiente aquí: ECR/SSM/imageIDs y versiones de bundle de la liberación efectiva; host placement y controles de red/grants observados; resultados API de la QA real; restore cifrado independiente de ambas bases y ledger reconciliado; aceptación/firmas del responsable y presupuesto real. El otro agente es responsable de despliegue y pruebas MS-01/MS-02. CI y contratos offline no sustituyen esta evidencia. Un gate parcial aceptado no habilita brokers/n8n ni declara QA completa.
+Pendientes separados: primera liberación automática tras push qa y sus checks, dominio/ACM y HTTPS público/allowlist, restore cifrado independiente de ambas bases con ledger, y presupuesto/aceptación del alcance restante. El ALB tiene `https_enabled=false`, de modo que no se declara una prueba pública 404 ni aceptación pública ya ejecutadas; deben comprobarse al habilitarlo. Las versiones de bundles/recibos detallados permanecen en el manifiesto protegido del responsable. La aceptación privada parcial no habilita brokers/n8n ni declara QA completa.
 
 ## QA completa de mensajería: gate adicional
 

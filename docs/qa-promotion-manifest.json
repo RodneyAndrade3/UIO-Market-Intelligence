@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "preparedDate": "2026-12-01",
+  "preparedDate": "2026-12-02",
   "environment": "qa",
   "branch": "fix/SCRUM-25-messaging-recovery",
-  "sourceBase": "3c043e8b3ae6d7735f70f2b7bbacac183ef8af49",
+  "sourceBase": "ee544dabe8c3384017cde7853a717d6116b1cc71",
   "referenceDraftPr": {
     "number": 17,
     "head": "c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802",
@@ -19,15 +19,78 @@
     "n8nProbe": "ghcr.io/n8n-io/n8n:2.49.8@sha256:9a83f64039070a846723cdf7d95b85db9ad1e6fadb38cad1ca12eceb04e04f33"
   },
   "releaseArtifacts": {
-    "accounts-access": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
-    "studies": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
-    "n8n-qa-package": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null},
-    "notification-adapter": {"registryDigest": null, "sourceSha": null, "qaObservedDigest": null}
+    "accounts-access": {
+      "repository": "uio/qa/accounts-access",
+      "registryDigest": "sha256:03b7b89419d7e4e83cf71abea224c36a7c8bfe73313ec6b32bab25aedca569d4",
+      "sourceSha": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+      "qaObservedDigest": "sha256:03b7b89419d7e4e83cf71abea224c36a7c8bfe73313ec6b32bab25aedca569d4",
+      "evidence": "docs/qa-partial-handoff.json"
+    },
+    "studies": {
+      "repository": "uio/qa/studies",
+      "registryDigest": "sha256:726c14b8850a8a2c5828c57b2d3a1d1b113ecb6925194a9f3b92f64fc64f47aa",
+      "sourceSha": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+      "qaObservedDigest": "sha256:726c14b8850a8a2c5828c57b2d3a1d1b113ecb6925194a9f3b92f64fc64f47aa",
+      "evidence": "docs/qa-partial-handoff.json"
+    },
+    "n8n-qa-package": {
+      "registryDigest": null,
+      "sourceSha": null,
+      "qaObservedDigest": null
+    },
+    "notification-adapter": {
+      "registryDigest": null,
+      "sourceSha": null,
+      "qaObservedDigest": null
+    }
   },
-  "partialQa": {"accepted": false, "reason": "Actual release and target acceptance evidence belongs to the deployment owner and is not established by this package."},
-  "fullQa": {"accepted": false, "reason": "Full EC2 extension, live signed E2E and encrypted off-site coordinated restore remain required."},
+  "partialQa": {
+    "accepted": false,
+    "privateApiAccepted": true,
+    "imageUpdatePreservedHosts": true,
+    "originalPendingEventPreserved": true,
+    "publicHttpsAccepted": false,
+    "automaticQaPushAccepted": false,
+    "reason": "Private operator acceptance is recorded by the QA partial agent; first automatic qa push, public HTTPS and coordinated independent recovery remain separate gates."
+  },
+  "fullQa": {
+    "accepted": false,
+    "reason": "Full EC2 extension, live signed E2E and encrypted off-site coordinated restore remain required."
+  },
   "promotionAuthorized": false,
-  "previousAcceptedRelease": null,
+  "previousAcceptedRelease": {
+    "scope": "private partial QA operator deployment",
+    "imageSourceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+    "handoff": "docs/qa-partial-handoff.json",
+    "pinnedBundleVersionsRequiredFromProtectedManifest": true
+  },
   "rollbackReadyToExecute": false,
-  "rollbackReason": "Capture prior immutable release, bundle versions and verified coordinated recovery set before a separately authorized release."
+  "rollbackReason": "Exact baseline digests are recorded; retrieve pinned bundle versions and verify a coordinated encrypted recovery set before executing rollback.",
+  "initialSourceBase": "3c043e8b3ae6d7735f70f2b7bbacac183ef8af49",
+  "qaPartialHandoff": {
+    "path": "docs/qa-partial-handoff.json",
+    "sha256": "650fb08e5bd39e68cbc0e73fb76485fbd9bc25985adbc325dbfcc2da00f30179",
+    "imageSourceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+    "operationsCommit": "ee544dabe8c3384017cde7853a717d6116b1cc71",
+    "verifiedBy": "partial QA deployment agent",
+    "liveAwsRecheckedByThisBranch": false
+  },
+  "privateConnections": {
+    "accounts-access": {
+      "endpoint": "https://accounts-access.uio-qa.internal:8080",
+      "protocol": "HTTPS",
+      "rdsEndpoint": "uio-qa-accounts-access.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rdsPort": 5432,
+      "rdsTls": "verify-full"
+    },
+    "studies": {
+      "endpoint": "studies.uio-qa.internal:9091",
+      "protocol": "gRPC mTLS, client SPIFFE spiffe://uio/ms-01",
+      "rdsEndpoint": "uio-qa-studies.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rdsPort": 5432,
+      "rdsTls": "verify-full"
+    }
+  },
+  "networkAttachmentEvidence": "docs/qa-partial-handoff.json#/network",
+  "brokerRebaseEvidence": "docs/qa-broker-rebase-result.json"
 }
