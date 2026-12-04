@@ -5,11 +5,20 @@ import sys
 import time
 
 
+# These protobuf-plugin tasks only resolve/unpack dependencies. A 429 can mark
+# them FAILED before any compiler or test runs; other failed tasks stay fatal.
+DEPENDENCY_EXTRACTION_TASKS = frozenset({
+    'extractIncludeProto', 'extractIncludeTestProto', 'extractProto', 'extractTestProto',
+})
+
+
 def rate_limited_dependency(log):
     limited = re.search(r'https://(?:repo\.maven\.apache\.org|plugins\.gradle\.org)/[^\s]*', log)
+    failed_tasks = re.findall(r'> Task (\S+) FAILED', log)
     return bool(limited and 'Received status code 429' in log and 'Could not resolve' in log
+                and all(task.rsplit(':', 1)[-1] in DEPENDENCY_EXTRACTION_TASKS for task in failed_tasks)
                 and not re.search(r'There were failing tests|Compilation failed|Checkstyle rule violations|'
-                                  r'> Task [^\r\n]* FAILED|AssertionError|tests? completed, [1-9]\d* failed', log))
+                                  r'AssertionError|tests? completed, [1-9]\d* failed', log))
 
 
 def run(command, *, env=None, cwd=None, check=True, sleep=time.sleep):

@@ -143,6 +143,10 @@ was a consequence of that build failure, not evidence of a product assertion fai
 explicit HTTP 429. Test, compiler, Checkstyle and other errors fail immediately;
 exhausted retries retain the original failing exit code. Integration runners use
 the same helper for Gradle commands, not for HTTP requests or whole scenarios.
+Protobuf dependency-extraction tasks such as `extractIncludeProto` may be marked
+FAILED when a dependency download returns 429; these specific preparation tasks
+can use the same bounded retries. Failed compiler/test/lint or unknown tasks still
+stop immediately, including when their log also contains a rate-limit message.
 Docker builds run one matrix entry at a time to reduce simultaneous downloads.
 The image jobs download `jar-<owner>` only from their own successful Java job in
 the same workflow run. `scripts/ci_image.py` selects the Dockerfile's `ci-runtime`

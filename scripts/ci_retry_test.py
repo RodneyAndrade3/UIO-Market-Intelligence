@@ -54,6 +54,31 @@ class RetryTests(unittest.TestCase):
     def test_docker_buildkit_prefixed_dependency_error_is_recognized(self):
         self.assertTrue(rate_limited_dependency('\n'.join('#17 13.47 '+line for line in RATE_LIMIT.splitlines())))
 
+    def test_proto_extraction_dependency_429_retries_then_succeeds(self):
+        for task in ('extractIncludeProto', 'extractIncludeTestProto', 'extractProto', 'extractTestProto'):
+            message = ('> Task :' + task + ' FAILED\n'
+                       "Execution failed for task ':" + task + "'.\n"
+                       "> Could not resolve all files for configuration ':compileProtoPath'.\n"
+                       "> Did not resolve 'org.example:fixture:1.0' which is part of the dependency lock state\n"
+                       + RATE_LIMIT)
+            with self.subTest(task=task), tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+                command, counter = self.command(Path(tmp), message, True)
+                delays = []
+                self.assertEqual(run(command, sleep=delays.append).returncode, 0)
+                self.assertEqual(counter.read_text(), '2')
+                self.assertEqual(delays, [30])
+
+    def test_429_does_not_retry_unknown_compiler_or_test_task_failures(self):
+        for task in ('compileJava', 'compileTestJava', 'test', 'studyFlowTest', 'deliveryTest',
+                     'checkstyleMain', 'checkstyleTest', 'unknownTask'):
+            message = RATE_LIMIT + '\n> Task :subproject:' + task + ' FAILED'
+            self.assertFalse(rate_limited_dependency(message), task)
+
+    def test_mixed_resolution_and_real_failure_is_not_retried(self):
+        for failure in ('> Task :test FAILED', 'AssertionError', 'Compilation failed'):
+            self.assertFalse(rate_limited_dependency(
+                '> Task :extractIncludeProto FAILED\n' + RATE_LIMIT + '\n' + failure))
+
 
 if __name__ == '__main__':
     unittest.main()
