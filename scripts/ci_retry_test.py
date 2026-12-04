@@ -96,6 +96,7 @@ class RetryTests(unittest.TestCase):
                 run([sys.executable, str(script), 'check'],
                     env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': '1'})
                 self.assertEqual('--offline' in result.read_text(), expected)
+                self.assertEqual('ci_dependencies.gradle' in result.read_text(), expected)
 
     def test_local_gradle_commands_keep_online_behavior(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
@@ -106,6 +107,13 @@ class RetryTests(unittest.TestCase):
                               f'Path({str(result)!r}).write_text(repr(sys.argv[1:]))')
             run([sys.executable, str(script), 'check'], env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': ''})
             self.assertNotIn('--offline', result.read_text())
+            self.assertNotIn('--init-script', result.read_text())
+
+    def test_mirror_rate_limits_have_the_same_bounded_retry_policy(self):
+        self.assertTrue(rate_limited_dependency(RATE_LIMIT.replace(
+            'repo.maven.apache.org/maven2', 'maven-central.storage-download.googleapis.com/maven2')))
+        self.assertFalse(rate_limited_dependency(RATE_LIMIT.replace(
+            'repo.maven.apache.org/maven2', 'maven-central.storage-download.googleapis.com.attacker.invalid/maven2')))
 
 
 if __name__ == '__main__':

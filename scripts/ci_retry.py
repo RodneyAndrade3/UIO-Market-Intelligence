@@ -16,7 +16,8 @@ DEPENDENCY_EXTRACTION_TASKS = frozenset({
 
 
 def rate_limited_dependency(log):
-    limited = re.search(r'https://(?:repo\.maven\.apache\.org|plugins\.gradle\.org)/[^\s]*', log)
+    limited = re.search(r'https://(?:repo\.maven\.apache\.org|plugins\.gradle\.org|'
+                        r'maven-central\.storage-download\.googleapis\.com)/[^\s]*', log)
     failed_tasks = re.findall(r'> Task (\S+) FAILED', log)
     return bool(limited and 'Received status code 429' in log and 'Could not resolve' in log
                 and all(task.rsplit(':', 1)[-1] in DEPENDENCY_EXTRACTION_TASKS for task in failed_tasks)
@@ -30,8 +31,12 @@ def run(command, *, env=None, cwd=None, check=True, sleep=time.sleep):
     command = list(command)
     environment = os.environ if env is None else env
     wrapper = any(Path(str(arg)).name in ('gradlew', 'gradlew.bat') for arg in command[:2])
-    if environment.get('UIO_CI_GRADLE_OFFLINE') == '1' and wrapper and '--offline' not in command:
-        command.append('--offline')
+    if environment.get('UIO_CI_GRADLE_OFFLINE') == '1' and wrapper:
+        if '--offline' not in command:
+            command.append('--offline')
+        # Cache metadata is repository-specific: use the same mirror definition
+        # that populated the snapshot, including plugin dependency resolution.
+        command.extend(['--init-script', str(Path(__file__).with_name('ci_dependencies.gradle').resolve())])
     for attempt in range(3):
         tail = ''
         with subprocess.Popen(command, env=env, cwd=cwd, stdout=subprocess.PIPE,

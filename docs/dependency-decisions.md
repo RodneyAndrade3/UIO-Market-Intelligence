@@ -81,7 +81,18 @@ preparation to succeed when selected. Existing bounded HTTP 429 retries apply
 only to dependency resolution, including the preparation task; actual test,
 compiler and lint failures remain fatal.
 
+Run 47254039637 confirmed that serialization alone was insufficient: Central
+still returned HTTP 429 during all three preparation attempts. CI now uses the
+[Google Cloud hosted Maven Central mirror](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror)
+for Central artifacts, including transitive Gradle plugin dependencies. The
+Gradle Plugin Portal is restricted to plugin marker modules; its transitive
+artifacts cannot silently redirect back to the blocked Central endpoint. Both
+preparation and offline consumers explicitly apply the same initialization
+script, preserving the repository identity used in Gradle's metadata cache.
+Local build repositories, dependency versions and lockfiles are unchanged.
+
 Gradle documents the relocatable dependency cache and the files to omit in its
 [dependency caching guide](https://docs.gradle.org/current/userguide/dependency_caching.html).
-The cache reduces external requests; the single preparation job can still fail
-if Maven remains unavailable beyond its bounded retries.
+The cache reduces external requests; preparation can still fail if its public
+repositories remain unavailable beyond the bounded retries, or a pinned
+artifact has not yet reached the mirror. Tests and static analysis stay fatal.
