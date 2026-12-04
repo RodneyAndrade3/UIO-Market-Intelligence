@@ -22,7 +22,7 @@ def select(paths, full=False):
     def backend(service):
         services.add(service)
         images.add(service)
-        flags.update(foundation=True, notification=True, **{'study-integration': True})
+        flags.update(notification=True, **{'study-integration': True})
         if service == 'studies':
             flags['event-delivery'] = True
 
@@ -36,13 +36,13 @@ def select(paths, full=False):
         elif path.startswith('services/studies/'):
             backend('studies')
         elif path.startswith('clients/web/'):
-            flags.update(web=True, foundation=True)
+            flags['web'] = True
             images.add('web')
         elif path.startswith('contracts/'):
             # REST/proto/events/auth fixtures are shared by the client and both owners.
             full = True
         elif path.startswith('workflows/n8n/'):
-            flags.update(notification=True, foundation=True, infrastructure=True)
+            flags.update(notification=True, infrastructure=True)
         elif path.startswith('infra/terraform/qa/brokers/') or path == 'infra/terraform/qa/test_brokers.py':
             flags.update(brokers=True, infrastructure=True)
         elif path.startswith('infra/'):
@@ -61,12 +61,17 @@ def select(paths, full=False):
             flags.update(foundation=True, notification=True, **{'study-integration': True, 'event-delivery': True})
         elif path in ('scripts/setup_local.py', 'scripts/smoke_local.py'):
             flags['infrastructure'] = True
-        elif path.startswith('.github/scripts/') or path in ('scripts/ci_tests.py', 'scripts/ci_tests_test.py', 'scripts/ci_tools.py'):
+        elif path.startswith('.github/scripts/') or path in ('scripts/ci_tests_test.py', 'scripts/ci_tools.py'):
             # These are covered by the unconditional tooling job.
             continue
         else:
             # Workflow/selector/retry changes and new, unmapped components fail closed.
             full = True
+
+    # A single component uses focused gates. Browser/load acceptance is also
+    # needed when the same change spans the web client and a backend/automation.
+    if flags['web'] and (services or flags['notification'] or flags['event-delivery']):
+        flags['foundation'] = True
 
     if full:
         flags = dict.fromkeys(JOBS, True)

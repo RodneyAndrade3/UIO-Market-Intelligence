@@ -18,7 +18,11 @@ class ScopeTests(unittest.TestCase):
         result = select(['clients/web/src/views/AccessView.jsx'])
         self.assertEqual(result['java'], 'false')
         self.assertEqual(result['notification'], 'false')
-        self.assertEqual(result['foundation'], 'true')
+        self.assertEqual(result['foundation'], 'false')
+        self.assertEqual(result['study-integration'], 'false')
+        self.assertEqual(result['event-delivery'], 'false')
+        self.assertEqual(result['infrastructure'], 'false')
+        self.assertEqual(result['brokers'], 'false')
         self.assertEqual(json.loads(result['docker-matrix'])['include'],
                          [dict(component='web', context='clients/web')])
 
@@ -29,6 +33,7 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual([x['service'] for x in json.loads(result['java-matrix'])['include']], [owner])
                 self.assertEqual([x['component'] for x in json.loads(result['docker-matrix'])['include']], [owner])
                 self.assertEqual(result['web'], 'false')
+                self.assertEqual(result['foundation'], 'false')
                 self.assertEqual(result['study-integration'], 'true')
                 self.assertEqual(result['notification'], 'true')
                 self.assertEqual(result['event-delivery'], str(owner == 'studies').lower())
@@ -38,6 +43,13 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual([x['component'] for x in json.loads(result['docker-matrix'])['include']], ['studies', 'web'])
         self.assertEqual(result['web'], 'true')
         self.assertEqual(result['event-delivery'], 'true')
+        self.assertEqual(result['foundation'], 'true')
+
+    def test_web_and_automation_changes_require_cross_component_acceptance(self):
+        result = select(['clients/web/src/App.jsx', 'workflows/n8n/runtime/runtime.py'])
+        self.assertEqual(result['foundation'], 'true')
+        self.assertEqual(result['notification'], 'true')
+        self.assertEqual(result['java'], 'false')
 
     def test_infrastructure_and_brokers_do_not_build_applications(self):
         for path, brokers in [('infra/terraform/qa/runtime-ec2/compute.tf', 'false'),
@@ -51,16 +63,26 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(result['java'], 'false')
                 self.assertEqual(result['docker'], 'false')
 
-    def test_automation_validates_callback_and_foundation_without_unrelated_images(self):
+    def test_automation_validates_callback_without_unrelated_builds_or_load(self):
         result = select(['workflows/n8n/runtime/runtime.py'])
         self.assertEqual(result['notification'], 'true')
-        self.assertEqual(result['foundation'], 'true')
+        self.assertEqual(result['foundation'], 'false')
         self.assertEqual(result['infrastructure'], 'true')
         self.assertEqual(result['docker'], 'false')
 
+    def test_shared_test_harness_changes_keep_their_real_consumers(self):
+        for path, expected in [
+                ('scripts/test_notifications.py', ('notification', 'foundation')),
+                ('scripts/messaging_tls.py', ('event-delivery', 'foundation')),
+                ('scripts/study_tls.py', ('study-integration', 'event-delivery', 'notification', 'foundation')),
+                ('scripts/foundation_acceptance.py', ('foundation',))]:
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual({job for job in JOBS if result[job] == 'true'}, set(expected))
+
     def test_shared_contracts_workflow_and_unknown_paths_require_full_validation(self):
         for path in ['contracts/protobuf/uio/studies/v1/studies.proto', '.github/workflows/service-ci.yml',
-                     'scripts/ci_scope.py', 'new-service/config.json', '../unsafe', 'bad\\path']:
+                     'scripts/ci_scope.py', 'scripts/ci_tests.py', 'new-service/config.json', '../unsafe', 'bad\\path']:
             with self.subTest(path=path):
                 self.assertTrue(all(select([path])[job] == 'true' for job in JOBS))
 
@@ -70,7 +92,12 @@ class ScopeTests(unittest.TestCase):
                 for event, payload, ref in [('push', {}, 'refs/heads/' + branch),
                                             ('pull_request', {'pull_request': {'base': {'ref': branch}}}, 'refs/pull/1/merge')]:
                     with self.subTest(event=event, branch=branch):
-                        self.assertTrue(all(plan(event, payload, ref)[job] == 'true' for job in JOBS))
+                        result = plan(event, payload, ref)
+                        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+                        self.assertEqual({item['service'] for item in json.loads(result['java-matrix'])['include']},
+                                         {'accounts-access', 'studies'})
+                        self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
+                                         {'accounts-access', 'studies', 'web'})
 
     def test_missing_zero_or_invalid_history_falls_back_to_full(self):
         for payload in [{}, {'before': '0'*40, 'after': 'a'*40}, {'before': '--bad', 'after': 'a'*40},

@@ -22,16 +22,20 @@ selector, unconditional tooling/security/policy checks and the final `CI result`
 
 | Changed component on dev | Selected checks in addition to unconditional tooling |
 | --- | --- |
-| MS-01 | Its Java/image matrix entries, REST/gRPC integration, notification callback and foundation acceptance |
-| MS-02 | Its Java/image matrix entries, REST/gRPC, Kafka/Rabbit delivery, notification callback and foundation acceptance |
-| Frontend | Web CI, web image and foundation browser acceptance; no backend Java/image matrix entries |
-| n8n/adapter | Notification callback, foundation and infrastructure contracts |
+| MS-01 | Its Java/image matrix entries, REST/gRPC integration and notification callback |
+| MS-02 | Its Java/image matrix entries, REST/gRPC, Kafka/Rabbit delivery and notification callback |
+| Frontend | Web lint, build, tests and web image; no backend builds or full-stack workload |
+| n8n/adapter | Notification callback and infrastructure contracts |
 | Terraform/infra | Infrastructure validation; broker files also run the real broker cold-recovery drill |
 | Shared contracts, CI configuration, unknown paths | Full validation |
 
-Integration tests still build the services they actually exercise. For example,
-a web change runs browser acceptance through both services without separately
-rebuilding each backend image. This preserves cross-component regression coverage.
+Integration tests still build the services they actually exercise. MS-01/MS-02
+changes retain real REST/gRPC and signed-callback coverage; frontend-only changes
+use its own lint/build/tests/image gates without starting the backend or brokers.
+The complete browser/load foundation gate runs for all qa/main validations,
+shared contracts/CI changes, changes to its own harness/dependencies, and combined
+web plus backend/automation changes. Frontend-only dev CI does not claim end-to-end
+acceptance; complete acceptance remains mandatory before promotion to qa/main.
 The always-running `CI result` rejects failed/cancelled checks, missing selection
 outputs and selected checks that were skipped; unrelated skipped jobs are allowed.
 The QA deploy job depends on this aggregate and still runs only for a trusted
