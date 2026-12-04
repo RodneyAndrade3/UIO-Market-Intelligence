@@ -8,9 +8,36 @@ SCRUM-38 owns verified task-branch cleanup; it does not deploy or promote releas
 
 ## Independent foundation CI (SCRUM-25)
 
-`service-ci.yml` checks every PR into `dev`, `qa` and `main`, and pushes to these
-branches, without path filters. PR runs validate GitHub's merge candidate; image
+`service-ci.yml` starts for every PR into `dev`, `qa` and `main`, and pushes to
+these branches. Its `changes` job uses `scripts/ci_scope.py` to select affected
+jobs on `dev`; PRs targeting `qa`/`main` and pushes to either release branch
+always run the full suite. PR runs validate GitHub's merge candidate; image
 artifacts record the exact checked-out SHA. They do not certify a deployed target.
+
+The selector compares the complete Git history (three-dot PR diff; before/after
+push diff), including deletions and both sides of renames, without a 300-file
+API limit. Missing comparison history, shared contracts, workflow/selector changes
+and unmapped paths select everything. Known documentation changes run only the
+selector, unconditional tooling/security/policy checks and the final `CI result`.
+
+| Changed component on dev | Selected checks in addition to unconditional tooling |
+| --- | --- |
+| MS-01 | Its Java/image matrix entries, REST/gRPC integration, notification callback and foundation acceptance |
+| MS-02 | Its Java/image matrix entries, REST/gRPC, Kafka/Rabbit delivery, notification callback and foundation acceptance |
+| Frontend | Web CI, web image and foundation browser acceptance; no backend Java/image matrix entries |
+| n8n/adapter | Notification callback, foundation and infrastructure contracts |
+| Terraform/infra | Infrastructure validation; broker files also run the real broker cold-recovery drill |
+| Shared contracts, CI configuration, unknown paths | Full validation |
+
+Integration tests still build the services they actually exercise. For example,
+a web change runs browser acceptance through both services without separately
+rebuilding each backend image. This preserves cross-component regression coverage.
+The always-running `CI result` rejects failed/cancelled checks, missing selection
+outputs and selected checks that were skipped; unrelated skipped jobs are allowed.
+The QA deploy job depends on this aggregate and still runs only for a trusted
+push to `qa`, after complete validation and fresh images for both owners.
+This change does not edit repository rules or deploy anything by itself.
+
 The stable check names are:
 
 | Check | Gate and independent outputs |
@@ -20,7 +47,10 @@ The stable check names are:
 | `Study Kafka RabbitMQ delivery integration` | Isolated real PostgreSQL/Kafka/RabbitMQ, recovery and failure tests with JUnit |
 | `Foundation browser integration and sustained local load` | Existing login in Chromium, REST through real services and brokers to n8n, signed result, recovery and a 100-second workload capped at 500 measured requests |
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
-| `Workflow and infrastructure lint` | actionlint with ShellCheck, redacted Gitleaks scan of the tracked tree, Compose configuration, policy and evidence regression tests |
+| `Workflow and infrastructure lint` | Always: actionlint with ShellCheck, redacted Gitleaks scan, policy/evidence and CI-routing/retry regression tests |
+| `Infrastructure validation` | Affected infra or release branches: Terraform formatting/schema/mock plans, controller render, recovery contracts and Compose configuration |
+| `Broker cold recovery integration` | Affected broker files or release branches: synthetic Docker TLS/ACL/quorum, six clean shutdowns, cold restore and original pending IDs/offsets |
+| `CI result` | Always: successful selected checks and fail-closed aggregation |
 | `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
 | `Docker build / studies` | Independent Docker context and compressed image artifact |
 | `Docker build / web` | Independent Docker context and compressed image artifact |
@@ -34,7 +64,10 @@ integrity hashes. Actions use full commit SHAs. actionlint 1.7.11 and Gitleaks
 8.30.0 archives have fixed SHA-256 checksums in `scripts/ci_tools.py`.
 
 All new jobs have only `contents: read`, ephemeral hosted runners, no persisted
-checkout credentials, no dependency caches and no cloud/registry credentials.
+checkout credentials and no cloud/registry credentials. Java jobs reuse Gradle
+dependency/wrapper caches through the existing SHA-pinned `setup-java` action,
+keyed by Gradle configuration, wrapper version and strict lockfiles. Test results
+are not reused as acceptance evidence; integration tasks still force execution.
 PR code runs only on `pull_request`, never in a privileged target workflow.
 Titles and branch names are not interpolated into commands; shell parameters
 come from fixed matrices and are quoted. No AWS publication, deployment or
@@ -65,6 +98,7 @@ python scripts/ci_tests.py java services/studies
 python scripts/ci_tests.py web clients/web
 node --test .github/scripts/commit-policy.test.cjs .github/scripts/branch-cleanup.test.cjs
 python -m unittest discover -s scripts -p ci_tests_test.py -v
+python -m unittest discover -s scripts -p 'ci_*_test.py' -v
 python scripts/ci_tools.py
 .local/tools/actionlint
 python scripts/setup_local.py
@@ -83,13 +117,31 @@ ordinary build/unit/lint CI. Infrastructure lint also checks Terraform formattin
 initializes both QA roots with the remote backend disabled and the provider lock
 read-only, validates their schemas and runs plan-only tests with a mock AWS provider.
 The [QA runbook](../../infra/terraform/README.md) covers placement and recovery.
-The tooling job renders five checksum-locked controller charts locally with
+The infrastructure job renders five checksum-locked controller charts locally with
 Kubernetes 1.35 and a synthetic VPC. It also tests recovery fences, database
 target guards, partial backup rejection and pending-work ledger coverage.
 Backup/encryption command tests use mocks; the empty-target guard also runs
 against a disposable PostgreSQL 17 container with no network access. The tests
 reject non-table objects and missing, changed or unreconciled recovery ledgers.
 Live restore, broker transport and deployed network-policy acceptance remain pending.
+
+### Maven rate-limit handling
+
+The failed dev run [47236929857](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/actions/runs/47236929857)
+failed its Studies image and REST/gRPC gate during dependency resolution: Maven
+Central returned HTTP 429 before any integration tests ran. Missing JUnit output
+was a consequence of that build failure, not evidence of a product assertion failure.
+
+`scripts/ci_retry.py` streams Gradle/Docker output and permits at most two retries
+(30 and 60 seconds apart) only for Maven/Gradle dependency resolution with an
+explicit HTTP 429. Test, compiler, Checkstyle and other errors fail immediately;
+exhausted retries retain the original failing exit code. Integration runners use
+the same helper for Gradle commands, not for HTTP requests or whole scenarios.
+Docker builds run one matrix entry at a time to reduce simultaneous downloads.
+Selective jobs and dependency caching reduce traffic; retrying does not guarantee
+recovery from a persistent shared-runner rate limit. Dependencies, repositories,
+TLS verification and lockfiles remain unchanged. See
+[Sonatype's rate-limit guidance](https://central.sonatype.org/faq/429-error/).
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.

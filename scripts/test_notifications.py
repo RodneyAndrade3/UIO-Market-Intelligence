@@ -17,6 +17,7 @@ import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 from study_tls import generate
+from ci_retry import run as retry_dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'docker.n8n.io/n8nio/n8n:2.49.8'
@@ -98,8 +99,8 @@ def main(foundation=None):
 
     def gradle(service):
         base = ROOT / 'services' / service
-        run([str(base / ('gradlew.bat' if os.name == 'nt' else 'gradlew')), '--no-daemon',
-             '--console=plain', 'check', 'bootJar'], cwd=base)
+        retry_dependencies([str(base / ('gradlew.bat' if os.name == 'nt' else 'gradlew')), '--no-daemon',
+                            '--console=plain', 'check', 'bootJar'], cwd=base, env=env)
 
     def launch(service, variables, http_port):
         env.update(variables)

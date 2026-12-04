@@ -1,0 +1,59 @@
+"""Only dependency rate limits get bounded retries; test/build failures stay red."""
+from contextlib import redirect_stdout
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from ci_retry import rate_limited_dependency, run
+
+
+RATE_LIMIT = "Could not resolve org.example:fixture:1.0\nCould not GET 'https://repo.maven.apache.org/maven2/fixture.pom'. Received status code 429 from server: Too Many Requests"
+
+
+class RetryTests(unittest.TestCase):
+    def command(self, root, message, succeeding=False):
+        counter = root/'attempts'
+        code = ('from pathlib import Path; import sys; '
+                f'p=Path({str(counter)!r}); n=int(p.read_text())+1 if p.exists() else 1; p.write_text(str(n)); '
+                f'print({message!r} if n == 1 or not {succeeding!r} else "BUILD SUCCESSFUL"); '
+                f'sys.exit(0 if {succeeding!r} and n > 1 else 7)')
+        return [sys.executable, '-c', code], counter
+
+    def test_dependency_429_retries_then_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            command, counter = self.command(Path(tmp), RATE_LIMIT, True)
+            delays = []
+            self.assertEqual(run(command, sleep=delays.append).returncode, 0)
+            self.assertEqual(counter.read_text(), '2')
+            self.assertEqual(delays, [30])
+
+    def test_persistent_429_stops_after_three_attempts_with_original_exit(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            command, counter = self.command(Path(tmp), RATE_LIMIT)
+            delays = []
+            result = run(command, check=False, sleep=delays.append)
+            self.assertEqual(result.returncode, 7)
+            self.assertEqual(counter.read_text(), '3')
+            self.assertEqual(delays, [30, 60])
+
+    def test_tests_compiler_lint_and_other_download_failures_do_not_retry(self):
+        failures = ['There were failing tests', 'Compilation failed', 'Checkstyle rule violations',
+                    '> Task :test FAILED', 'AssertionError', '12 tests completed, 1 failed']
+        for message in [RATE_LIMIT + '\n' + value for value in failures] + [
+                RATE_LIMIT.replace('429', '404'), 'Received status code 429 from https://other.invalid/data']:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+                command, counter = self.command(Path(tmp), message)
+                delays = []
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(command, sleep=delays.append)
+                self.assertEqual(counter.read_text(), '1')
+                self.assertEqual(delays, [])
+
+    def test_docker_buildkit_prefixed_dependency_error_is_recognized(self):
+        self.assertTrue(rate_limited_dependency('\n'.join('#17 13.47 '+line for line in RATE_LIMIT.splitlines())))
+
+
+if __name__ == '__main__':
+    unittest.main()

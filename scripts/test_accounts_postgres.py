@@ -7,6 +7,7 @@ import socket
 import subprocess
 import tempfile
 import uuid
+from ci_retry import run as retry_dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +45,7 @@ def main():
                    TEST_DB_USER='test_owner', TEST_DB_PASSWORD=password)
         service = ROOT / 'services' / 'accounts-access'
         gradle = 'gradlew.bat' if os.name == 'nt' else './gradlew'
-        subprocess.run([str(service / gradle), '--no-daemon', 'postgresTest'], cwd=service, env=env, check=True)
+        retry_dependencies([str(service / gradle), '--no-daemon', 'postgresTest'], cwd=service, env=env)
     finally:
         if started:
             subprocess.run([binary('pg_ctl'), '-D', str(cluster), '-m', 'fast', '-w', 'stop'], env=env, check=True,

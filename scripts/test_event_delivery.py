@@ -11,6 +11,7 @@ import uuid
 import argparse
 from study_tls import generate
 from messaging_tls import generate as broker_pki
+from ci_retry import run as retry_dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -116,8 +117,8 @@ def main(local_plaintext=False):
                    DELIVERY_KAFKA=f'localhost:{kafka_port}', DELIVERY_RABBIT_PORT=rabbit_port,
                    DELIVERY_KAFKA_CONTAINER=kafka, DELIVERY_RABBIT_CONTAINER=rabbit)
         executable = ROOT / 'services/studies' / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
-        run([str(executable), '--no-daemon', '--console=plain', '-PdeliveryIntegration', 'check', 'bootJar'],
-            cwd=ROOT / 'services/studies')
+        retry_dependencies([str(executable), '--no-daemon', '--console=plain', '-PdeliveryIntegration', 'check', 'bootJar'],
+                           cwd=ROOT / 'services/studies', env=env)
     finally:
         for name in reversed(started):
             with (folder / (name + '.log')).open('w', encoding='utf-8') as log:
