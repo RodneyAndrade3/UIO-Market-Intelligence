@@ -37,6 +37,8 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(result['study-integration'], 'true')
                 self.assertEqual(result['notification'], 'true')
                 self.assertEqual(result['event-delivery'], str(owner == 'studies').lower())
+                self.assertEqual(result['dependencies'], 'true')
+                self.assertEqual(result['gradle-services'], 'accounts-access studies')
 
     def test_combined_changes_are_unioned(self):
         result = select(['services/studies/build.gradle', 'clients/web/package-lock.json'])
@@ -78,7 +80,20 @@ class ScopeTests(unittest.TestCase):
                 ('scripts/foundation_acceptance.py', ('foundation',))]:
             with self.subTest(path=path):
                 result = select([path])
-                self.assertEqual({job for job in JOBS if result[job] == 'true'}, set(expected))
+                self.assertEqual({job for job in JOBS if result[job] == 'true'}, set(expected) | {'dependencies'})
+
+    def test_dependency_preparation_follows_actual_java_consumers(self):
+        for path, services in [
+                ('clients/web/src/App.jsx', ''),
+                ('docs/README.md', ''),
+                ('infra/terraform/qa/brokers/probe_runtime.py', ''),
+                ('scripts/test_event_delivery.py', 'studies'),
+                ('workflows/n8n/runtime/runtime.py', 'accounts-access studies'),
+                ('scripts/test_studies.py', 'accounts-access studies')]:
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual(result['gradle-services'], services)
+                self.assertEqual(result['dependencies'], str(bool(services)).lower())
 
     def test_shared_contracts_workflow_and_unknown_paths_require_full_validation(self):
         for path in ['contracts/protobuf/uio/studies/v1/studies.proto', '.github/workflows/service-ci.yml',
@@ -177,6 +192,15 @@ class GateTests(unittest.TestCase):
         del needs['java']
         with self.assertRaises(ValueError):
             verify(needs, selection)
+
+    def test_failed_or_skipped_dependency_preparation_blocks_integration(self):
+        selection = select(['workflows/n8n/runtime/runtime.py'])
+        for status in ('failure', 'skipped', 'cancelled'):
+            needs = {job: {'result': 'success' if selection[job] == 'true' else 'skipped'} for job in JOBS}
+            needs.update(changes={'result': 'success'}, tooling={'result': 'success'})
+            needs['dependencies']['result'] = status
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                verify(needs, selection)
 
 
 if __name__ == '__main__':

@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      gradle-services: ${{ steps.scope.outputs.gradle-services }}
       foundation: ${{ steps.scope.outputs.foundation }}
       notification: ${{ steps.scope.outputs.notification }}
       event-delivery: ${{ steps.scope.outputs.event-delivery }}
@@ -44,12 +46,14 @@ jobs:
         id: scope
         run: python3 scripts/ci_scope.py
 
-  foundation:
-    name: Foundation browser integration and sustained local load
+  dependencies:
+    name: Prepare locked Java dependencies once
     needs: changes
-    if: needs.changes.outputs.foundation == 'true'
+    if: needs.changes.outputs.dependencies == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    env:
+      SERVICES: ${{ needs.changes.outputs.gradle-services }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -60,9 +64,53 @@ jobs:
           java-version: '25'
           cache: gradle
           cache-dependency-path: |
+            scripts/ci_dependencies.gradle
             services/*/*.gradle
             services/*/gradle.lockfile
             services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Resolve locked artifacts sequentially before parallel jobs start
+        run: |
+          for service in $SERVICES; do
+            python3 scripts/ci_retry.py -- bash "services/$service/gradlew" -p "services/$service" --no-daemon --console=plain --max-workers=1 --init-script "$GITHUB_WORKSPACE/scripts/ci_dependencies.gradle" ciResolveDependencies
+          done
+      - name: Package only relocatable dependencies and the verified Gradle distribution
+        run: |
+          mkdir -p .local/ci/dependencies
+          tar --create --gzip --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle" --exclude='*.lock' --exclude='*.lck' --exclude='gc.properties' caches/modules-2 wrapper/dists
+      - name: Share dependencies without credentials, init scripts or build/test outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/gradle.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  foundation:
+    name: Foundation browser integration and sustained local load
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.foundation == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.2'
@@ -94,10 +142,12 @@ jobs:
 
   notification:
     name: Real n8n notification and signed callback integration
-    needs: changes
+    needs: [changes, dependencies]
     if: needs.changes.outputs.notification == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -106,11 +156,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
-          cache-dependency-path: |
-            services/*/*.gradle
-            services/*/gradle.lockfile
-            services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Verify canonical contracts
         run: python3 scripts/check_study_contracts.py
       - name: Execute real RabbitMQ n8n PostgreSQL notification and callback recovery
@@ -131,10 +185,12 @@ jobs:
 
   event-delivery:
     name: Study Kafka RabbitMQ delivery integration
-    needs: changes
+    needs: [changes, dependencies]
     if: needs.changes.outputs.event-delivery == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -143,11 +199,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
-          cache-dependency-path: |
-            services/*/*.gradle
-            services/*/gradle.lockfile
-            services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Run isolated PostgreSQL Kafka and RabbitMQ recovery tests
         run: python3 scripts/test_event_delivery.py
       - name: Report executed delivery tests
@@ -169,10 +229,12 @@ jobs:
 
   study-integration:
     name: Study REST gRPC PostgreSQL integration
-    needs: changes
+    needs: [changes, dependencies]
     if: needs.changes.outputs.study-integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -181,11 +243,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
-          cache-dependency-path: |
-            services/*/*.gradle
-            services/*/gradle.lockfile
-            services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Verify canonical contract snapshots
         run: python3 scripts/check_study_contracts.py
       - name: Run isolated real PostgreSQL and mutual TLS integration checks
@@ -212,7 +278,7 @@ jobs:
 
   java:
     name: Java CI / ${{ matrix.label }}
-    needs: changes
+    needs: [changes, dependencies]
     if: needs.changes.outputs.java == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -220,6 +286,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.java-matrix) }}
     env:
+      UIO_CI_GRADLE_OFFLINE: '1'
       SERVICE: ${{ matrix.service }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -229,11 +296,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: gradle
-          cache-dependency-path: |
-            services/*/*.gradle
-            services/*/gradle.lockfile
-            services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Independently lint, test and build with strict dependency locks
         run: python3 scripts/ci_retry.py -- bash "services/$SERVICE/gradlew" -p "services/$SERVICE" --no-daemon --console=plain clean check bootJar
       - name: Report executed tests or explicitly unavailable suites
@@ -433,7 +504,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
+    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
