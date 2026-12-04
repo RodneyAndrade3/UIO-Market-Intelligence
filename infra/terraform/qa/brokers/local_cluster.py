@@ -118,6 +118,10 @@ def verify():
             tool(shutil.which('javac'), '--release','17','-cp',str(folder/'kafka-clients.jar'),'-d',str(folder),str(render.HERE/'BrokerProbe.java'))
             for file in folder.rglob('*'):
                 if file.is_file(): file.chmod(0o644)  # disposable synthetic fixture, never deployment material
+                elif file.is_dir(): file.chmod(0o755)
+            # mkdtemp's 0700 root otherwise hides /fixture and /etc/uio-bootstrap
+            # from the broker UIDs on Linux, even when their files are 0644.
+            folder.chmod(0o755)
             docker('network','create','--internal',network)
             for broker in render.IMAGES:
                 for i in range(3):

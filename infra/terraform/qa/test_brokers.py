@@ -137,8 +137,12 @@ class BrokerCluster(unittest.TestCase):
     def test_memory_store_reload_and_invalid_material(self):
         with tempfile.TemporaryDirectory(prefix='uio-broker-decode-') as tmp:
             folder = Path(tmp)
+            # Linux mkdtemp uses 0700; the synthetic inputs must be readable by
+            # the non-root container UID, just like the real drill's fixture.
+            folder.chmod(0o755)
             for name in ('keystore','truststore'):
                 (folder/(name+'.p12.b64')).write_bytes(base64.b64encode(b'synthetic-store-bytes'))
+                (folder/(name+'.p12.b64')).chmod(0o644)
             command = ['docker','run','--rm','--network','none','--user','1000:1000','--read-only',
                 '--tmpfs','/run/uio-broker:rw,size=8388608,uid=1000','-v',str(folder)+':/run/uio-private:ro',
                 '-v',str(render.HERE)+':/etc/uio:ro','--entrypoint','bash',render.IMAGES['kafka'],'-ec',

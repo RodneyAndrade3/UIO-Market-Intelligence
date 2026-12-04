@@ -386,8 +386,12 @@ jobs:
 
   docker:
     name: Docker build / ${{ matrix.component }}
-    needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    needs: [changes, java]
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.docker == 'true' &&
+      (needs.java.result == 'success' ||
+      (needs.changes.outputs.java == 'false' && needs.java.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -396,13 +400,18 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.docker-matrix) }}
     env:
       COMPONENT: ${{ matrix.component }}
-      BUILD_CONTEXT: ${{ matrix.context }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build one image without registry login or push
-        run: python3 scripts/ci_retry.py -- docker build --tag "uio/$COMPONENT:ci" "$BUILD_CONTEXT"
+      - name: Download the tested owner JAR from this workflow only
+        if: matrix.component != 'web'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jar-${{ matrix.component }}
+          path: ${{ matrix.context }}/.local/ci-artifact/
+      - name: Build one image and verify its tested JAR without registry login or push
+        run: python3 scripts/ci_image.py "$COMPONENT"
       - name: Export the image and record its source and checksum
         run: |
           mkdir -p .local/ci/image

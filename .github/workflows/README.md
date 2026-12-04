@@ -80,7 +80,9 @@ remain separate, and SCRUM-38 cleanup remains disabled.
 
 Artifacts retain Java/web/tooling results for seven days and separate Docker
 images for three days. Image artifacts contain `image.tar.gz`, its SHA-256,
-`docker image inspect` and the source SHA. These are local image IDs/archive
+`docker image inspect` and the source SHA. Java images also record `jar-sha256.txt`,
+verified against both this run's tested JAR and `/app/service.jar` in the image.
+These are local image IDs/archive
 checksums, **not registry manifest digests**. Base images still use the existing
 tags, so rebuilding is not a promise of identical image bytes. Later deployments
 must record registry digests and promote QA-accepted digests through normal PRs.
@@ -142,10 +144,26 @@ explicit HTTP 429. Test, compiler, Checkstyle and other errors fail immediately;
 exhausted retries retain the original failing exit code. Integration runners use
 the same helper for Gradle commands, not for HTTP requests or whole scenarios.
 Docker builds run one matrix entry at a time to reduce simultaneous downloads.
+The image jobs download `jar-<owner>` only from their own successful Java job in
+the same workflow run. `scripts/ci_image.py` selects the Dockerfile's `ci-runtime`
+target and verifies the embedded JAR hash, eliminating a second cold Maven build.
+Missing, empty, crossed-owner or mismatched artifacts fail; there is no fallback
+to untested source builds or another run's artifacts. Frontend-only changes still
+build their web image when the unrelated Java matrix is skipped. Failed Java gates
+block Java image publication. Both release branches keep full Java tests and image
+checks. Default Docker builds continue compiling from source; both image targets
+inherit the same non-root runtime, port and entrypoint.
 Selective jobs and dependency caching reduce traffic; retrying does not guarantee
 recovery from a persistent shared-runner rate limit. Dependencies, repositories,
 TLS verification and lockfiles remain unchanged. See
 [Sonatype's rate-limit guidance](https://central.sonatype.org/faq/429-error/).
+
+The real broker drill makes only its disposable synthetic fixture directories
+traversable by the non-root container UIDs. Linux creates temporary roots as 0700,
+which previously hid the decoded stores and Rabbit bootstrap definitions despite
+readable files. These generated two-day test keys are never deployment material;
+production TLS mounts and permissions, broker UIDs and recovery assertions remain
+unchanged. The real drill still rejects invalid/missing stores and unclean backups.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.
