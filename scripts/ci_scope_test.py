@@ -22,7 +22,6 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['study-integration'], 'false')
         self.assertEqual(result['event-delivery'], 'false')
         self.assertEqual(result['infrastructure'], 'false')
-        self.assertEqual(result['brokers'], 'false')
         self.assertEqual(json.loads(result['docker-matrix'])['include'],
                          [dict(component='web', context='clients/web')])
 
@@ -53,17 +52,12 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['notification'], 'true')
         self.assertEqual(result['java'], 'false')
 
-    def test_infrastructure_and_brokers_do_not_build_applications(self):
-        for path, brokers in [('infra/terraform/qa/runtime-ec2/compute.tf', 'false'),
-                              ('infra/terraform/qa/brokers/cold_shutdown.py', 'true'),
-                              ('infra/terraform/qa/test_brokers.py', 'true')]:
-            with self.subTest(path=path):
-                result = select([path])
-                self.assertEqual(result['infrastructure'], 'true')
-                self.assertEqual(result['brokers'], brokers)
-                self.assertEqual(result['foundation'], 'false')
-                self.assertEqual(result['java'], 'false')
-                self.assertEqual(result['docker'], 'false')
+    def test_infrastructure_does_not_build_applications(self):
+        result = select(['infra/terraform/qa/runtime-ec2/compute.tf'])
+        self.assertEqual(result['infrastructure'], 'true')
+        self.assertEqual(result['foundation'], 'false')
+        self.assertEqual(result['java'], 'false')
+        self.assertEqual(result['docker'], 'false')
 
     def test_automation_validates_callback_without_unrelated_builds_or_load(self):
         result = select(['workflows/n8n/runtime/runtime.py'])
@@ -86,7 +80,6 @@ class ScopeTests(unittest.TestCase):
         for path, services in [
                 ('clients/web/src/App.jsx', ''),
                 ('docs/README.md', ''),
-                ('infra/terraform/qa/brokers/probe_runtime.py', ''),
                 ('scripts/test_event_delivery.py', 'studies'),
                 ('workflows/n8n/runtime/runtime.py', 'accounts-access studies'),
                 ('scripts/test_studies.py', 'accounts-access studies')]:

@@ -66,7 +66,7 @@ succeeded in the same run.
 `dependencies` now resolves the selected consumers' strictly locked artifacts
 sequentially, including Checkstyle, test dependencies, protoc and the gRPC
 generator. Integration consumers require both services; delivery alone requires
-Studies. Frontend, broker, infrastructure and documentation-only changes do not
+Studies. Frontend, infrastructure and documentation-only changes do not
 start this preparation unless a Java consumer is selected. QA and main retain
 the complete selection.
 

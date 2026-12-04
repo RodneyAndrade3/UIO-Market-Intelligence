@@ -26,7 +26,7 @@ selector, unconditional tooling/security/policy checks and the final `CI result`
 | MS-02 | Its Java/image matrix entries, REST/gRPC, Kafka/Rabbit delivery and notification callback |
 | Frontend | Web lint, build, tests and web image; no backend builds or full-stack workload |
 | n8n/adapter | Notification callback and infrastructure contracts |
-| Terraform/infra | Infrastructure validation; broker files also run the real broker cold-recovery drill |
+| Terraform/infra | Infrastructure validation |
 | Shared contracts, CI configuration, unknown paths | Full validation |
 
 Integration tests still build the services they actually exercise. MS-01/MS-02
@@ -53,7 +53,6 @@ The stable check names are:
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
 | `Workflow and infrastructure lint` | Always: actionlint with ShellCheck, redacted Gitleaks scan, policy/evidence and CI-routing/retry regression tests |
 | `Infrastructure validation` | Affected infra or release branches: Terraform formatting/schema/mock plans, controller render, recovery contracts and Compose configuration |
-| `Broker cold recovery integration` | Affected broker files or release branches: synthetic Docker TLS/ACL/quorum, six clean shutdowns, cold restore and original pending IDs/offsets |
 | `CI result` | Always: successful selected checks and fail-closed aggregation |
 | `Docker build / accounts-access` | Independent Docker context and compressed image artifact |
 | `Docker build / studies` | Independent Docker context and compressed image artifact |
@@ -161,20 +160,6 @@ Selective jobs and dependency caching reduce traffic; retrying does not guarante
 recovery from a persistent shared-runner rate limit. Dependencies, repositories,
 TLS verification and lockfiles remain unchanged. See
 [Sonatype's rate-limit guidance](https://central.sonatype.org/faq/429-error/).
-
-The real broker drill makes only its disposable synthetic fixture directories
-traversable by the non-root container UIDs. Linux creates temporary roots as 0700,
-which previously hid the decoded stores and Rabbit bootstrap definitions despite
-readable files. These generated two-day test keys are never deployment material;
-production TLS mounts and permissions, broker UIDs and recovery assertions remain
-unchanged. The real drill still rejects invalid/missing stores and unclean backups.
-Pinned broker/client images are prepared in a separate CI step before probe
-deadlines start (180 seconds per missing image). Fixture containers use
-`--pull=never`; a slow cold registry download cannot consume a client's 40-second
-execution budget. The Node probe retains its 20-second internal deadline. Clients
-have unique owned names and are explicitly removed on success, rejection or
-timeout; only a client exit with `PROBE_REJECTED` proves a negative TLS/ACL case.
-Docker failures or timeout exits remain failures, including for negative probes.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.

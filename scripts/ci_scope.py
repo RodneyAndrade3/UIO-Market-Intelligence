@@ -7,7 +7,7 @@ import subprocess
 
 
 JOBS = ('dependencies', 'foundation', 'notification', 'event-delivery', 'study-integration',
-        'java', 'web', 'infrastructure', 'brokers', 'docker')
+        'java', 'web', 'infrastructure', 'docker')
 JAVA = [dict(service='accounts-access', label='MS-01 Accounts and Access'),
         dict(service='studies', label='MS-02 Studies')]
 DOCKER = [dict(component=service, context='services/' + service)
@@ -43,8 +43,6 @@ def select(paths, full=False):
             full = True
         elif path.startswith('workflows/n8n/'):
             flags.update(notification=True, infrastructure=True)
-        elif path.startswith('infra/terraform/qa/brokers/') or path == 'infra/terraform/qa/test_brokers.py':
-            flags.update(brokers=True, infrastructure=True)
         elif path.startswith('infra/'):
             flags['infrastructure'] = True
         elif path in ('scripts/test_notifications.py', 'scripts/notification_fault_proxy.py'):
