@@ -17,11 +17,11 @@ import uuid
 
 import render
 from cold_shutdown import stop_for_cold_copy
-
-N8N = 'ghcr.io/n8n-io/n8n:2.49.8@sha256:9a83f64039070a846723cdf7d95b85db9ad1e6fadb38cad1ca12eceb04e04f33'
+from probe_runtime import N8N, prepare_images, run_probe
 
 
 def verify():
+    prepare_images()
     suffix = uuid.uuid4().hex[:12]
     network = 'uio-broker-test-'+suffix
     names = {f'{b}-{i}': f'uio-{b}-{i}-{suffix}' for b in render.IMAGES for i in range(3)}
@@ -30,6 +30,8 @@ def verify():
     env = dict(os.environ, PKI_PASSWORD=password, PROBE_PASS=password)
 
     def docker(*args, check=True, **kwargs):
+        if args[0] in ('run', 'create'):
+            args = (args[0], '--pull=never', *args[1:])
         result = subprocess.run(['docker', *args], env=env, text=True, capture_output=True, timeout=kwargs.pop('timeout',90), **kwargs)
         if check and result.returncode:
             # Never dump configs, TLS material or command-line input on failure.
@@ -183,11 +185,11 @@ def verify():
             def rabbit(mode, owner='studies', extra=(), flags=None, ok=True):
                 local_env = dict(env,PROBE_OWNER=owner,**(flags or {}))
                 keys = ['PROBE_OWNER','PROBE_PASS',*(flags or {})]
-                args = ['run','--rm','--network',network,'--read-only','-v',str(folder)+':/fixture:ro','--entrypoint','node']
+                args = ['--network',network,'--read-only','-v',str(folder)+':/fixture:ro','--entrypoint','node']
                 for key in keys: args += ['-e',key]
-                result = subprocess.run(['docker',*args,N8N,'/fixture/rabbit-probe.cjs',mode,*extra],env=local_env,text=True,capture_output=True,timeout=40)
-                assert (result.returncode==0)==ok, 'RabbitMQ probe expectation failed: '+result.stderr[-500:]
-                return result
+                probe = 'uio-rabbit-probe-'+suffix+'-'+uuid.uuid4().hex[:8]
+                created.append(probe)
+                return run_probe([*args,N8N,'/fixture/rabbit-probe.cjs',mode,*extra], local_env, probe, ok)
 
             rabbit('connect','n8n')
             rabbit('peer')

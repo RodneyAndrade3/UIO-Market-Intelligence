@@ -1,5 +1,7 @@
 """Offline contracts and opt-in real three-member local broker tests."""
+from contextlib import redirect_stdout
 import base64
+import io
 import json
 import os
 import sys
@@ -12,6 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'brokers'))
 import render
 import cold_shutdown
+import probe_runtime
 
 
 def references():
@@ -132,8 +135,89 @@ class BrokerContracts(unittest.TestCase):
         self.assertNotIn('users', d)
 
 
+class BrokerProbeRuntimeContracts(unittest.TestCase):
+    def test_cached_images_need_no_registry_download(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            self.assertEqual(kwargs['timeout'], 15)
+            return SimpleNamespace(returncode=0)
+        probe_runtime.prepare_images(runner)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all(command[1:3] == ['image', 'inspect'] for command in calls))
+
+    def test_cold_downloads_have_a_separate_budget_and_fixed_digests(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            self.assertIn('@sha256:', command[-1])
+            if command[1] == 'pull':
+                self.assertEqual(kwargs['timeout'], 180)
+                self.assertGreater(kwargs['timeout'], probe_runtime.PROBE_SECONDS)
+                return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=1)
+        with redirect_stdout(io.StringIO()):
+            probe_runtime.prepare_images(runner)
+        self.assertEqual(len([command for command in calls if command[1] == 'pull']), 3)
+
+    def test_download_timeout_is_not_reported_as_a_connection_failure(self):
+        def runner(command, **kwargs):
+            if command[1] == 'pull':
+                raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+            return SimpleNamespace(returncode=1)
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(AssertionError, 'image preparation timed out'):
+            probe_runtime.prepare_images(runner)
+
+    def test_probe_timeout_cleans_only_its_named_client_without_printing_credentials(self):
+        calls = []
+        def runner(command, **kwargs):
+            calls.append(command)
+            if command[1] == 'run':
+                self.assertIn('--pull=never', command)
+                self.assertEqual(kwargs['timeout'], 40)
+                raise subprocess.TimeoutExpired(command, 40, stderr='synthetic-private-value')
+            return SimpleNamespace(returncode=0)
+        name = 'uio-rabbit-probe-synthetic-timeout'
+        with self.assertRaisesRegex(AssertionError, 'execution timed out after image preparation') as error:
+            probe_runtime.run_probe(['fixture-image'], {'PROBE_PASS':'synthetic-private-value'}, name, True, runner)
+        self.assertNotIn('synthetic-private-value', str(error.exception))
+        self.assertEqual(calls[-1], ['docker','rm','-f','-v',name])
+
+    def test_probe_success_and_expected_security_rejection_are_distinct(self):
+        for code, stdout, stderr, expected in [(0,'PROBE_OK\n','',True),(1,'','PROBE_REJECTED\n',False)]:
+            calls = []
+            def runner(command, **kwargs):
+                calls.append(command)
+                return SimpleNamespace(returncode=code,stdout=stdout,stderr=stderr)
+            with self.subTest(expected=expected):
+                probe_runtime.run_probe(['fixture-image'], {}, 'uio-rabbit-probe-synthetic-result', expected, runner)
+                self.assertEqual(calls[-1][1], 'rm')
+
+    def test_runtime_errors_or_timeouts_cannot_pass_as_security_rejections(self):
+        for code, stdout, stderr, expected in [(125,'','Docker unavailable',False),
+                (2,'','PROBE_TIMEOUT\n',False),(1,'','module load error',False),(0,'','',True)]:
+            calls = []
+            def runner(command, **kwargs):
+                calls.append(command)
+                return SimpleNamespace(returncode=code,stdout=stdout,stderr=stderr)
+            with self.subTest(code=code, expected=expected), self.assertRaises(AssertionError):
+                probe_runtime.run_probe(['fixture-image'], {}, 'uio-rabbit-probe-synthetic-error', expected, runner)
+            self.assertEqual(calls[-1][1], 'rm')
+
+    def test_cleanup_refuses_unowned_container_names(self):
+        def forbidden(*args, **kwargs):
+            self.fail('Unowned container must not be run or deleted')
+        with self.assertRaises(ValueError):
+            probe_runtime.run_probe([], {}, 'existing-user-container', True, forbidden)
+
+
 @unittest.skipUnless(os.environ.get('UIO_QA_BROKER_TEST') == '1', 'Enable real local three-member broker tests explicitly')
 class BrokerCluster(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # A cold image pull must not consume the store/probe execution timeout.
+        probe_runtime.prepare_images()
+
     def test_memory_store_reload_and_invalid_material(self):
         with tempfile.TemporaryDirectory(prefix='uio-broker-decode-') as tmp:
             folder = Path(tmp)
@@ -143,7 +227,7 @@ class BrokerCluster(unittest.TestCase):
             for name in ('keystore','truststore'):
                 (folder/(name+'.p12.b64')).write_bytes(base64.b64encode(b'synthetic-store-bytes'))
                 (folder/(name+'.p12.b64')).chmod(0o644)
-            command = ['docker','run','--rm','--network','none','--user','1000:1000','--read-only',
+            command = ['docker','run','--rm','--pull=never','--network','none','--user','1000:1000','--read-only',
                 '--tmpfs','/run/uio-broker:rw,size=8388608,uid=1000','-v',str(folder)+':/run/uio-private:ro',
                 '-v',str(render.HERE)+':/etc/uio:ro','--entrypoint','bash',render.IMAGES['kafka'],'-ec',
                 'bash /etc/uio/kafka-prepare.sh; bash /etc/uio/kafka-prepare.sh; test "$(stat -c %a /run/uio-broker/keystore.p12)" = 440; cmp /run/uio-broker/keystore.p12 /run/uio-broker/truststore.p12']

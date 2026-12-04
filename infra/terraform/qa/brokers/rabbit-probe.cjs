@@ -5,7 +5,7 @@ const mode = process.argv[2];
 const queue = 'uio.qa.n8n.study-registration.v1';
 const exchange = 'uio.qa.work.v1';
 const owner = process.env.PROBE_OWNER || 'studies';
-const timer = setTimeout(() => process.exit(2), 20000);
+const timer = setTimeout(() => { console.error('PROBE_TIMEOUT'); process.exit(2); }, 20000);
 async function run() {
   if (mode === 'peer') {
     const target = 'rabbitmq-0-0.rabbitmq-members.uio-qa-messaging.svc.cluster.local';

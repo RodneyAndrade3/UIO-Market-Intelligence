@@ -168,6 +168,13 @@ which previously hid the decoded stores and Rabbit bootstrap definitions despite
 readable files. These generated two-day test keys are never deployment material;
 production TLS mounts and permissions, broker UIDs and recovery assertions remain
 unchanged. The real drill still rejects invalid/missing stores and unclean backups.
+Pinned broker/client images are prepared in a separate CI step before probe
+deadlines start (180 seconds per missing image). Fixture containers use
+`--pull=never`; a slow cold registry download cannot consume a client's 40-second
+execution budget. The Node probe retains its 20-second internal deadline. Clients
+have unique owned names and are explicitly removed on success, rejection or
+timeout; only a client exit with `PROBE_REJECTED` proves a negative TLS/ACL case.
+Docker failures or timeout exits remain failures, including for negative probes.
 
 `test NO-SOURCE` and a missing web runner are recorded as `unavailable` with zero
 executed tests in job summaries and `test-status.json`; they are not test passes.
