@@ -54,3 +54,34 @@ It was read for learning; no application source or dependency list was copied.
 The only vendored build tooling is the official Gradle wrapper (including its
 upstream license headers). The reference does not establish permission to copy
 application code; none is copied.
+
+## Shared CI dependency preparation for SCRUM-25
+
+The dev Service CI run 47251811538 failed in Foundation, notifications and
+REST/gRPC before their tests started: parallel Gradle builds repeatedly received
+Maven Central HTTP 429 while resolving plugin classpaths. Retrying each build
+did not eliminate the concurrent downloads. The Java unit jobs and image builds
+succeeded in the same run.
+
+`dependencies` now resolves the selected consumers' strictly locked artifacts
+sequentially, including Checkstyle, test dependencies, protoc and the gRPC
+generator. Integration consumers require both services; delivery alone requires
+Studies. Frontend, broker, infrastructure and documentation-only changes do not
+start this preparation unless a Java consumer is selected. QA and main retain
+the complete selection.
+
+The job publishes only `caches/modules-2` and `wrapper/dists`, excluding lock
+files and `gc.properties`, as a one-day artifact. Credentials, Gradle user
+properties, init scripts, compiled classes and test results are excluded. Every
+Java consumer downloads that artifact from the same workflow, restores it and
+uses Gradle `--offline`. Compilation, lint, unit tests and real integration
+scenarios still execute in their own jobs. An incomplete snapshot fails rather
+than silently starting more downloads. The result gate requires dependency
+preparation to succeed when selected. Existing bounded HTTP 429 retries apply
+only to dependency resolution, including the preparation task; actual test,
+compiler and lint failures remain fatal.
+
+Gradle documents the relocatable dependency cache and the files to omit in its
+[dependency caching guide](https://docs.gradle.org/current/userguide/dependency_caching.html).
+The cache reduces external requests; the single preparation job can still fail
+if Maven remains unavailable beyond its bounded retries.

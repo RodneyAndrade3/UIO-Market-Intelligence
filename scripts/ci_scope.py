@@ -6,7 +6,7 @@ import re
 import subprocess
 
 
-JOBS = ('foundation', 'notification', 'event-delivery', 'study-integration',
+JOBS = ('dependencies', 'foundation', 'notification', 'event-delivery', 'study-integration',
         'java', 'web', 'infrastructure', 'brokers', 'docker')
 JAVA = [dict(service='accounts-access', label='MS-01 Accounts and Access'),
         dict(service='studies', label='MS-02 Studies')]
@@ -79,8 +79,16 @@ def select(paths, full=False):
         images = {item['component'] for item in DOCKER}
     flags['java'] = bool(services)
     flags['docker'] = bool(images)
+    # Integration harnesses build both peers, even for an automation-only diff.
+    dependency_services = set(services)
+    if any(flags[job] for job in ('foundation', 'notification', 'study-integration')):
+        dependency_services.update(('accounts-access', 'studies'))
+    if flags['event-delivery']:
+        dependency_services.add('studies')
+    flags['dependencies'] = bool(dependency_services)
     return {**{key: str(value).lower() for key, value in flags.items()},
             'full': str(full).lower(),
+            'gradle-services': ' '.join(sorted(dependency_services)),
             'java-matrix': json.dumps({'include': [item for item in JAVA if item['service'] in services]}),
             'docker-matrix': json.dumps({'include': [item for item in DOCKER if item['component'] in images]})}
 

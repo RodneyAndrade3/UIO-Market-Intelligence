@@ -1,6 +1,7 @@
 """Only dependency rate limits get bounded retries; test/build failures stay red."""
 from contextlib import redirect_stdout
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -78,6 +79,33 @@ class RetryTests(unittest.TestCase):
         for failure in ('> Task :test FAILED', 'AssertionError', 'Compilation failed'):
             self.assertFalse(rate_limited_dependency(
                 '> Task :extractIncludeProto FAILED\n' + RATE_LIMIT + '\n' + failure))
+
+    def test_dependency_preparation_429_can_retry_but_real_failures_cannot(self):
+        message = '> Task :ciResolveDependencies FAILED\n' + RATE_LIMIT
+        self.assertTrue(rate_limited_dependency(message))
+        self.assertFalse(rate_limited_dependency(message + '\n> Task :test FAILED'))
+
+    def test_ci_gradle_consumers_use_offline_mode_but_other_commands_do_not(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            for name, expected in [('gradlew', True), ('gradlew.bat', True), ('other.py', False)]:
+                script = root/name
+                result = root/'arguments'
+                script.write_text('from pathlib import Path; import sys; '
+                                  f'Path({str(result)!r}).write_text(repr(sys.argv[1:]))')
+                run([sys.executable, str(script), 'check'],
+                    env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': '1'})
+                self.assertEqual('--offline' in result.read_text(), expected)
+
+    def test_local_gradle_commands_keep_online_behavior(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            script = root/'gradlew'
+            result = root/'arguments'
+            script.write_text('from pathlib import Path; import sys; '
+                              f'Path({str(result)!r}).write_text(repr(sys.argv[1:]))')
+            run([sys.executable, str(script), 'check'], env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': ''})
+            self.assertNotIn('--offline', result.read_text())
 
 
 if __name__ == '__main__':

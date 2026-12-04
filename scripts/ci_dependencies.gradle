@@ -1,0 +1,14 @@
+// Resolve artifacts without compiling or running tests. Keep every service's
+// strict lock state, including Checkstyle and the native protobuf toolchains.
+gradle.projectsEvaluated {
+    rootProject.tasks.register('ciResolveDependencies') {
+        doLast {
+            rootProject.allprojects.each { project ->
+                project.configurations.findAll { it.canBeResolved }.sort { it.name }.each { configuration ->
+                    logger.lifecycle("Resolving ${project.name}:${configuration.name}")
+                    configuration.resolve()
+                }
+            }
+        }
+    }
+}
