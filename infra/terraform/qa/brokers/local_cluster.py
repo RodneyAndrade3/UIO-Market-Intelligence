@@ -17,6 +17,7 @@ import uuid
 
 import render
 from cold_shutdown import stop_for_cold_copy
+from ec2_host import LAYOUT, config_files, entrypoint, hostname, runtime_flags
 from probe_runtime import N8N, prepare_images, run_probe
 
 
@@ -88,29 +89,23 @@ def verify():
                     name = f'{broker}-{i}'
                     member = folder/name
                     member.mkdir()
-                    write(name+'/start.sh',(render.HERE/(broker+'-start.sh')).read_text())
-                    write(name+'/bootstrap.sh',(render.HERE/(broker+'-bootstrap.sh')).read_text())
+                    for filename, contents in config_files(broker, i).items():
+                        write(f'{name}/{filename}', contents)
                     if broker == 'kafka':
-                        write(name+'/prepare.sh',(render.HERE/'kafka-prepare.sh').read_text())
-                        certificate(name,'uio-qa-'+name,'DNS:'+render.host(broker,i))
+                        certificate(name,'uio-qa-'+name,'DNS:'+hostname(broker,i))
                         tool(openssl,'pkcs12','-export','-in',name+'.crt','-inkey',name+'.key','-certfile','ca.crt','-out',name+'.p12','-passout','env:PKI_PASSWORD')
                         write(name+'/keystore.p12.b64',base64.b64encode((folder/(name+'.p12')).read_bytes()).decode())
                         write(name+'/truststore.p12.b64',base64.b64encode((folder/'trust.p12').read_bytes()).decode())
                         write(name+'/store.properties','password='+password+'\n')
                         write(name+'/client.properties',client_props(name))
-                        write(name+'/server.properties',render.kafka_config(i))
                     else:
-                        certificate(name,'synthetic-'+name,'DNS:'+render.host(broker,i)+',DNS:rabbitmq.qa.internal,DNS:rabbitmq.uio-qa-messaging.svc.cluster.local')
-                        certificate(name+'-peer','synthetic-'+name,'DNS:'+render.host(broker,i),ca='peer-ca')
+                        certificate(name,'synthetic-'+name,'DNS:'+hostname(broker,i)+',DNS:rabbitmq.qa.internal,DNS:rabbitmq.uio-qa-messaging.svc.cluster.local')
+                        certificate(name+'-peer','synthetic-'+name,'DNS:'+hostname(broker,i),ca='peer-ca')
                         for src,dst in [('ca.crt','ca.crt'),(name+'.crt','tls.crt'),(name+'.key','tls.key'),
                                 ('peer-ca.crt','peer-ca.crt'),(name+'-peer.crt','peer.crt'),(name+'-peer.key','peer.key')]:
                             shutil.copy2(folder/src, member/dst)
                         write(name+'/cookie',cookie)
                         write(name+'/users.json',json.dumps(users))
-                        write(name+'/rabbitmq.conf',render.rabbit_config())
-                        write(name+'/inter-node.config',render.peer_config())
-                        write(name+'/enabled_plugins','[rabbitmq_auth_mechanism_ssl].\n')
-            write('definitions.json',json.dumps(render.definitions()))
             shutil.copy2(render.HERE/'rabbit-probe.cjs',folder/'rabbit-probe.cjs')
             # Compile the actual Kafka client probe against the exact broker client jar.
             compiler = 'uio-compiler-'+suffix
@@ -131,24 +126,19 @@ def verify():
                     volume = names[name]+'-data'
                     volumes.append(volume)
                     docker('volume','create',volume)
-                    uid = '1000' if broker == 'kafka' else '100'
-                    gid = '1000' if broker == 'kafka' else '101'
-                    docker('run','--rm','--network','none','--user','0','-v',volume+':/data','--entrypoint','sh',render.IMAGES[broker],'-ec','chown '+uid+':'+gid+' /data')
-                    args = ['run','-d','--name',names[name],'--hostname',render.host(broker,i),'--network',network,
-                        '--network-alias',render.host(broker,i),'--user',uid+':'+gid,'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
-                        '--tmpfs','/tmp:rw,size=33554432,mode=1777','--tmpfs','/run/uio-broker:rw,size=8388608,uid='+uid,
-                        '-v',str(folder)+':/fixture:ro','-v',str(folder)+':/etc/uio-bootstrap:ro','-v',str(member)+':/run/uio-private:ro','-v',str(member)+':/etc/uio:ro',
-                        '-v',volume+(':/var/lib/kafka/data' if broker=='kafka' else ':/var/lib/rabbitmq')]
+                    uid, gid, destination, _, _ = LAYOUT[broker]
+                    docker('run','--rm','--network','none','--user','0','-v',volume+':/data',
+                           '--entrypoint','sh',render.IMAGES[broker],'-ec',f'chown {uid}:{gid} /data')
+                    args = ['run','-d','--name',names[name],'--network',network,
+                        '--network-alias',hostname(broker,i), *runtime_flags(broker, i, 'abcdefghijklmnopqrstuv'),
+                        '-v',str(folder)+':/fixture:ro','-v',str(member)+':/etc/uio-bootstrap:ro',
+                        '-v',str(member)+':/run/uio-private:ro','-v',str(member)+':/etc/uio:ro',
+                        '-v',f'{volume}:{destination}']
                     if broker=='kafka':
-                        args += ['--network-alias','wrong.kafka.internal','-e','CLUSTER_ID=abcdefghijklmnopqrstuv','-e','NODE_ID='+str(i),'-e','KAFKA_HEAP_OPTS=-Xms256m -Xmx384m']
+                        args += ['--network-alias','wrong.kafka.internal']
                     else:
                         args += ['--network-alias','rabbitmq.qa.internal','--network-alias','wrong.qa.internal']
-                        ctl = '-proto_dist inet_tls -ssl_dist_optfile /etc/uio/inter-node.config'
-                        for key,value in dict(RABBITMQ_NODENAME='rabbit@'+render.host(broker,i),RABBITMQ_USE_LONGNAME='true',
-                            RABBITMQ_CONFIG_FILE='/etc/uio/rabbitmq.conf', RABBITMQ_ENABLED_PLUGINS_FILE='/etc/uio/enabled_plugins',
-                            RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=ctl+' +S 2:2',RABBITMQ_CTL_ERL_ARGS=ctl+' +S 2:2').items():
-                            args += ['-e',key+'='+value]
-                    args += ['--entrypoint','/bin/'+('bash' if broker=='kafka' else 'sh'), render.IMAGES[broker],'/etc/uio/start.sh']
+                    args += entrypoint(broker)
                     docker(*args)
                     created.append(names[name])
 
@@ -157,7 +147,7 @@ def verify():
 
             def kafka(mode, properties='studies.properties', endpoint=None, extra=(), check=True):
                 return docker('exec','-e','CLASSPATH=/fixture',names['kafka-0'],'/opt/kafka/bin/kafka-run-class.sh','BrokerProbe',mode,
-                    '/fixture/'+properties, endpoint or render.host('kafka',0)+':9093',*extra,check=check,timeout=75)
+                    '/fixture/'+properties, endpoint or hostname('kafka',0)+':9093',*extra,check=check,timeout=75)
 
             def wait_rabbit():
                 deadline = time.monotonic()+180
@@ -171,7 +161,7 @@ def verify():
             docker('exec',names['rabbitmq-0'],'sh','/etc/uio/bootstrap.sh')
             for queue in (render.QUEUE,render.QUEUE+'.failed'):
                 status = docker('exec',names['rabbitmq-0'],'rabbitmq-queues','quorum_status','--vhost','uio-qa',queue)
-                assert all(render.host('rabbitmq',i) in status.stdout for i in range(3)), 'Quorum membership mismatch'
+                assert all(hostname('rabbitmq',i) in status.stdout for i in range(3)), 'Quorum membership mismatch'
             deadline = time.monotonic()+120
             while time.monotonic()<deadline:
                 if kafka('bootstrap','kafka-0/client.properties',check=False).returncode==0: break
@@ -183,8 +173,8 @@ def verify():
                 assert kafka('denied',props,endpoint,check=False).returncode!=0, 'Insecure Kafka connection accepted'
 
             def rabbit(mode, owner='studies', extra=(), flags=None, ok=True):
-                local_env = dict(env,PROBE_OWNER=owner,**(flags or {}))
-                keys = ['PROBE_OWNER','PROBE_PASS',*(flags or {})]
+                local_env = dict(env,PROBE_OWNER=owner,PROBE_PEER=hostname("rabbitmq", 0),**(flags or {}))
+                keys = ['PROBE_OWNER','PROBE_PASS','PROBE_PEER',*(flags or {})]
                 args = ['--network',network,'--read-only','-v',str(folder)+':/fixture:ro','--entrypoint','node']
                 for key in keys: args += ['-e',key]
                 probe = 'uio-rabbit-probe-'+suffix+'-'+uuid.uuid4().hex[:8]
@@ -283,7 +273,7 @@ def verify():
             print('BROKER_EVIDENCE: exact Kafka snapshot before=after '+json.dumps(after,sort_keys=True))
             for queue in (render.QUEUE,render.QUEUE+'.failed'):
                 status = docker('exec',names['rabbitmq-0'],'rabbitmq-queues','quorum_status','--vhost','uio-qa',queue)
-                assert all(render.host('rabbitmq',i) in status.stdout for i in range(3)), 'Recovered quorum membership mismatch'
+                assert all(hostname('rabbitmq',i) in status.stdout for i in range(3)), 'Recovered quorum membership mismatch'
             result = kafka('consume',extra=['1'])
             assert 'synthetic-command-003' in result.stdout and 'synthetic-command-001' not in result.stdout, 'Kafka offsets/IDs lost'
             rabbit('get','n8n',extra=['synthetic-command-003']); rabbit('empty','n8n')

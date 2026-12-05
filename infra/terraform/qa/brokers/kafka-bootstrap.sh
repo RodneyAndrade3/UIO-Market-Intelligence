@@ -3,7 +3,11 @@
 set -euo pipefail
 export LOG_DIR=/tmp/kafka-logs
 bin=/opt/kafka/bin
-endpoint=kafka-0-0.kafka.uio-qa-messaging.svc.cluster.local:9093
+case "${UIO_BROKER_EC2_DNS:-0}" in
+  0) endpoint=kafka-0-0.kafka.uio-qa-messaging.svc.cluster.local:9093 ;;
+  1) endpoint=kafka-0.messaging.qa.internal:9093 ;;
+  *) exit 2 ;;
+esac
 properties=/run/uio-private/client.properties
 topic=uio.qa.studies.StudyCreated.v1
 "$bin/kafka-topics.sh" --bootstrap-server "$endpoint" --command-config "$properties" --create --if-not-exists \

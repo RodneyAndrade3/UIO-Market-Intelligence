@@ -75,13 +75,13 @@ def validate(c):
             raise ValueError('Broker members must occupy three zones')
 
 
-def kafka_config(index):
+def kafka_config(index, hostname=host):
     principals = ';'.join(f'User:uio-qa-kafka-{i}' for i in range(3))
     return f'''process.roles=broker,controller
 node.id={index}
-controller.quorum.voters={','.join(f'{i}@{host("kafka", i)}:9095' for i in range(3))}
+controller.quorum.voters={','.join(f'{i}@{hostname("kafka", i)}:9095' for i in range(3))}
 listeners=CLIENT://:9093,BROKER://:9094,CONTROLLER://:9095
-advertised.listeners=CLIENT://{host('kafka', index)}:9093,BROKER://{host('kafka', index)}:9094
+advertised.listeners=CLIENT://{hostname('kafka', index)}:9093,BROKER://{hostname('kafka', index)}:9094
 listener.security.protocol.map=CLIENT:SSL,BROKER:SSL,CONTROLLER:SSL
 inter.broker.listener.name=BROKER
 controller.listener.names=CONTROLLER
@@ -113,7 +113,7 @@ log.dirs=/var/lib/kafka/data/logs
 '''
 
 
-def rabbit_config():
+def rabbit_config(hostname=host):
     return '''listeners.tcp = none
 listeners.ssl.default = 5671
 ssl_options.cacertfile = /run/uio-private/ca.crt
@@ -127,7 +127,7 @@ auth_mechanisms.1 = PLAIN
 auth_mechanisms.2 = EXTERNAL
 ssl_cert_login_from = common_name
 cluster_formation.peer_discovery_backend = classic_config
-''' + ''.join(f'cluster_formation.classic_config.nodes.{i+1} = rabbit@{host("rabbitmq", i)}\n' for i in range(3)) + '''cluster_partition_handling = pause_minority
+''' + ''.join(f'cluster_formation.classic_config.nodes.{i+1} = rabbit@{hostname("rabbitmq", i)}\n' for i in range(3)) + '''cluster_partition_handling = pause_minority
 quorum_queue.initial_cluster_size = 3
 queue_leader_locator = balanced
 vm_memory_high_watermark.absolute = 384MiB

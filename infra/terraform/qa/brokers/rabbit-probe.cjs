@@ -8,7 +8,7 @@ const owner = process.env.PROBE_OWNER || 'studies';
 const timer = setTimeout(() => { console.error('PROBE_TIMEOUT'); process.exit(2); }, 20000);
 async function run() {
   if (mode === 'peer') {
-    const target = 'rabbitmq-0-0.rabbitmq-members.uio-qa-messaging.svc.cluster.local';
+    const target = process.env.PROBE_PEER || 'rabbitmq-0-0.rabbitmq-members.uio-qa-messaging.svc.cluster.local';
     await new Promise((resolve,reject) => {
       const options = {host:target, port:25672, servername:process.env.PROBE_HOST || target,
         ca:fs.readFileSync('/fixture/'+(process.env.PROBE_WRONG_CA ? 'wrong-ca.crt' : 'peer-ca.crt')), rejectUnauthorized:true};
