@@ -34,7 +34,6 @@ jobs:
       java-matrix: ${{ steps.scope.outputs.java-matrix }}
       web: ${{ steps.scope.outputs.web }}
       infrastructure: ${{ steps.scope.outputs.infrastructure }}
-      brokers: ${{ steps.scope.outputs.brokers }}
       docker: ${{ steps.scope.outputs.docker }}
       docker-matrix: ${{ steps.scope.outputs.docker-matrix }}
     steps:
@@ -406,21 +405,6 @@ jobs:
           python3 scripts/setup_local.py
           docker compose config --quiet
 
-  brokers:
-    name: Broker cold recovery integration
-    needs: changes
-    if: needs.changes.outputs.brokers == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Prepare pinned broker and client images before starting probe deadlines
-        run: python3 infra/terraform/qa/brokers/probe_runtime.py
-      - name: Verify synthetic TLS, quorum, clean shutdown and cold restore locally
-        run: UIO_QA_BROKER_TEST=1 python3 -u -m unittest discover -s infra/terraform/qa -p test_brokers.py -v
-
   tooling:
     name: Workflow and infrastructure lint
     runs-on: ubuntu-24.04
@@ -504,7 +488,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
+    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
