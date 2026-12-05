@@ -24,4 +24,39 @@ terraform test
 
 Usar las referencias aceptadas de `runtime-ec2.future_messaging_attachment` para `attachment`; `studies_security_group` corresponde a `service_security_group_ids.studies`. Verificar la cuenta, VPC y zona, CIDR libre y tercera AZ, coincidencia de las rutas privadas, AMI sin servicios preactivados, permisos Academy, ECR/KMS/SSM, cuotas y costes. Configurar el backend S3 existente con su llave KMS y el prefijo separado. Guardar inputs y salidas del plan de forma privada. El primer plan solo puede añadir recursos de mensajería o leer las referencias existentes.
 
-El montaje por ID de los volúmenes, arranque seguro de Kafka/RabbitMQ, reglas del callback y salida de MS-02 en su capa propietaria, emisión TLS/ACL, bases/credenciales y las pruebas de recuperación y entrega de extremo a extremo forman la siguiente fase. El DNS `rabbitmq-0` se usa como destino inicial de n8n; el failover de automatización requiere una decisión y una prueba aparte. El [plan de Terraform](../../../../docs/qa-messaging-terraform-plan.md) describe la integración y la reversión.
+Las reglas del callback y de salida de MS-02, la emisión TLS/ACL, las bases y credenciales, y la prueba de entrega de extremo a extremo se completan antes de activar la integración. El DNS `rabbitmq-0` es el destino inicial de n8n. Su conmutación por error requiere una prueba aparte. El [plan de Terraform](../../../../docs/qa-messaging-terraform-plan.md) describe la integración y la reversión.
+
+## Montaje y arranque explícitos de Kafka y RabbitMQ
+
+`../brokers/ec2_host.py` se ejecuta como root desde una instalación administrada por root del código revisado. El launcher usa los DNS privados y los ID de volumen de la salida `broker_hosts`. Cada host tiene dos manifiestos JSON protegidos por root, uno por miembro. Ejemplo con valores sintéticos:
+
+```json
+{
+  "member": "kafka-0",
+  "volume_id": "vol-0123456789abcdef0",
+  "filesystem_uuid": "01234567-89ab-cdef-0123-456789abcdef",
+  "filesystem": "ext4",
+  "private_ip": "10.42.128.8",
+  "cluster_id": "abcdefghijklmnopqrstuv"
+}
+```
+
+- Preparar cada volumen dedicado con ext4 o XFS y verificarlo antes de ponerlo en servicio. Para restaurar, usar el volumen recuperado y verificar su origen antes de actualizar el ID EBS del manifiesto y de la marca. El launcher no formatea discos ni modifica la marca. El `cluster_id` de Kafka se conserva en los tres miembros. RabbitMQ usa `null` y debe restaurarse con el mismo nombre Erlang y cookie.
+- En la raíz del volumen, con propietario root, preparar `.uio-broker.json` con `member`, `volume_id`, `filesystem_uuid` y `cluster_id` iguales a los del manifiesto. El subdirectorio `data/` aloja los datos y pertenece a `1000:1000` para Kafka o `100:101` para RabbitMQ. La marca y los directorios deben impedir escritura a grupo y otros. Para una recuperación, conservar la identidad de los datos originales. El cambio de nombres desde un clúster EKS de RabbitMQ queda fuera de esta restauración.
+- Preparar `/run/uio-messaging/<member>/private` sobre tmpfs, con directorio `0750` y archivos `0440`, todos de root con el grupo numérico del broker. Usar solo los nombres de archivos de `KAFKA_FILES` o `RABBIT_FILES` en `../brokers/render.py`. Emitir certificados para los DNS de EC2 y conservar la cookie Erlang al recuperar RabbitMQ.
+- Cargar en Docker las imágenes revisadas por digest. La primera regla de `FORWARD` debe saltar a `DOCKER-USER`, y la primera regla de esa cadena debe bloquear `169.254.169.254/32` con `DROP` o `REJECT`. Los puertos de cliente y réplica se publican en la IPv4 privada del manifiesto, con acceso limitado por los security groups del módulo.
+
+```sh
+sudo python3 ../brokers/ec2_host.py mount /etc/uio-messaging/kafka-0.json
+sudo python3 ../brokers/ec2_host.py start /etc/uio-messaging/kafka-0.json
+```
+
+El comando `mount` verifica el serial NVMe, UUID, opciones de montaje y marca. `start` repite esas verificaciones antes de crear el contenedor y usa únicamente el directorio `data/` del volumen montado. Realizar estas operaciones sin cambios simultáneos de adjuntos o montajes. Verificar la salud de los tres miembros de cada broker y ejecutar `/etc/uio/bootstrap.sh` desde los contenedores del miembro 0 para aplicar y verificar ACL y colas. Antes de respaldar o desmontar, detener los contenedores y comprobar la salida limpia. Tras reiniciar el host, volver a preparar el material privado y ejecutar el launcher. Quitar el contenedor detenido antes de volver a ejecutar `start`, conservando el volumen, y retirar su directorio temporal de configuración si sigue presente.
+
+Desde la raíz del repositorio, ejecutar la prueba local con Docker, OpenSSL y JDK:
+
+```sh
+UIO_QA_BROKER_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p test_brokers.py -v
+```
+
+Las pruebas del host simulan el inventario NVMe y la tabla de montajes. El ensayo Docker usa volúmenes locales con datos sintéticos, los DNS de EC2, las mismas imágenes, la configuración TLS y los comandos de arranque de ambos brokers. Verifica pérdida de un miembro y recuperación en frío de mensajes, offsets e identificadores.

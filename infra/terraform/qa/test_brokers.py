@@ -4,16 +4,19 @@ import base64
 import io
 import json
 import os
+import stat
 import sys
 import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'brokers'))
 import render
 import cold_shutdown
+import ec2_host
 import probe_runtime
 
 
@@ -24,6 +27,129 @@ def references():
         members={f'{b}-{i}': dict(zone='us-east-1'+'abc'[i],
             secret_arn=f'arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/{b}-{i}-fixture',
             role_arn=f'arn:aws:iam::000000000000:role/qa-{b}-{i}') for b in render.IMAGES for i in range(3)})
+
+
+class EC2BrokerMount(unittest.TestCase):
+    def setUp(self):
+        self.manifest = dict(member='kafka-0', volume_id='vol-0123456789abcdef0', filesystem='ext4',
+                             filesystem_uuid='01234567-89ab-cdef-0123-456789abcdef', private_ip='10.42.128.8',
+                             cluster_id='abcdefghijklmnopqrstuv')
+        self.marker = {key: self.manifest[key]
+                       for key in ('member', 'volume_id', 'filesystem_uuid', 'cluster_id')}
+        self.disk = dict(name='/dev/nvme3n1', type='disk', serial='vol0123456789abcdef0',
+                         fstype='ext4', uuid=self.manifest['filesystem_uuid'], mountpoints=[None])
+        self.calls = []
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.parent = Path(temp) / 'mounts'
+        self.mount = self.parent / 'kafka-0'
+        self.record = dict(source=self.disk['name'], fstype='ext4', target=str(self.mount),
+                           options='rw,nodev,nosuid,noexec,relatime')
+        self.records = []
+        self.enterContext(patch.object(ec2_host, 'DATA_ROOT', self.parent))
+        # Windows fixtures cannot assign Linux owners. Keep all checks for
+        # filesystem type and explicitly assert the ownership contract below.
+        self.ownership = self.enterContext(patch.object(ec2_host, 'checked_path', side_effect=self.check_path))
+
+    @staticmethod
+    def check_path(path, kind, *args, **kwargs):
+        if not kind(path.lstat().st_mode):
+            raise ValueError('Unexpected test path type')
+
+    def run_host(self, *args):
+        self.calls.append(args)
+        match args[0]:
+            case 'lsblk':
+                return json.dumps(dict(blockdevices=[self.disk, dict(self.disk, name='/dev/nvme0n1',
+                                                                   serial='vol0ffffffffffffffff')]))
+            case 'findmnt':
+                return json.dumps(dict(filesystems=self.records))
+            case 'mount':
+                self.disk['mountpoints'] = [str(self.mount)]
+                self.records.append(self.record)
+                (self.mount / '.uio-broker.json').write_text(json.dumps(self.marker))
+                (self.mount / 'data').mkdir()
+                return ''
+        self.fail(f'Unexpected command: {args}')
+
+    def test_renumbered_nvme_mounts_then_revalidates_and_reuses_it(self):
+        data = ec2_host.mount_data(self.manifest, self.run_host)
+        self.assertEqual(data, self.mount / 'data')
+        self.ownership.assert_any_call(data, stat.S_ISDIR, 1000, 1000)
+        self.ownership.assert_any_call(self.mount / '.uio-broker.json', stat.S_ISREG)
+        self.assertEqual(ec2_host.mount_data(self.manifest, self.run_host), data)
+        mounts = [args for args in self.calls if args[0] == 'mount']
+        self.assertEqual(mounts, [('mount', '-t', 'ext4', '-o', 'rw,nodev,nosuid,noexec',
+                                  '--', '/dev/nvme3n1', str(self.mount))])
+
+    def test_invalid_serial_uuid_or_filesystem_never_mounts(self):
+        original = self.disk.copy()
+        for change in (dict(serial='another-volume'), dict(uuid='wrong'), dict(fstype=None), dict(type='part')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.disk = original | change
+                ec2_host.mount_data(self.manifest, self.run_host)
+        self.assertTrue(self.calls)
+        self.assertEqual({args[0] for args in self.calls}, {'lsblk'})
+
+    def test_refuses_a_volume_mounted_elsewhere_or_a_foreign_mount_at_the_target(self):
+        self.disk['mountpoints'] = ['/somewhere/else']
+        with self.assertRaisesRegex(ValueError, 'already in use'):
+            ec2_host.mount_data(self.manifest, self.run_host)
+        self.disk['mountpoints'] = [None]
+        self.records.append(self.record | {'source': '/dev/nvme5n1'})
+        with self.assertRaisesRegex(ValueError, 'already in use'):
+            ec2_host.mount_data(self.manifest, self.run_host)
+        self.assertNotIn('mount', [args[0] for args in self.calls])
+
+    def test_rejects_bad_mount_options_crossed_identity_and_nested_data_mount(self):
+        self.record['options'] = 'rw,nodev,nosuid'
+        with self.assertRaisesRegex(ValueError, 'safety options'):
+            ec2_host.mount_data(self.manifest, self.run_host)
+        self.record['options'] += ',noexec'
+        marker = self.mount / '.uio-broker.json'
+        marker.write_text(json.dumps(self.marker | {'member': 'kafka-1'}))
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            ec2_host.mount_data(self.manifest, self.run_host)
+        marker.write_text(json.dumps(self.marker))
+        self.records.append(self.record | {'target': str(self.mount / 'data')})
+        with self.assertRaisesRegex(ValueError, 'directly'):
+            ec2_host.mount_data(self.manifest, self.run_host)
+
+    def test_launcher_never_calls_docker_when_the_mount_is_refused(self):
+        with (patch.object(ec2_host, 'verify_network'),
+              patch.object(ec2_host, 'staged_private'),
+              patch.object(ec2_host, 'mount_data', side_effect=ValueError('Disk mismatch'))):
+            with self.assertRaisesRegex(ValueError, 'Disk mismatch'):
+                ec2_host.start(self.manifest, self.run_host)
+        self.assertEqual(self.calls, [])
+
+    def test_runtime_publishes_only_private_broker_ports_and_requires_guard(self):
+        for broker, ports in (('kafka', (9093, 9094, 9095)), ('rabbitmq', (5671, 4369, 25672))):
+            manifest = self.manifest | {'member': f'{broker}-0'}
+            if broker == 'rabbitmq':
+                manifest['cluster_id'] = None
+            args = ec2_host.docker_args(manifest, '/cfg', '/tmpfs/private', '/mounted/data')
+            self.assertEqual([args[i+1] for i, flag in enumerate(args) if flag == '--publish'],
+                             [f'10.42.128.8:{port}:{port}' for port in ports])
+            self.assertIn('--pull=never', args)
+            self.assertIn('--restart=no', args)
+            self.assertIn('--read-only', args)
+            self.assertIn(render.IMAGES[broker], args)
+            self.assertIn(f'type=bind,src=/mounted/data,dst={ec2_host.LAYOUT[broker][2]},bind-recursive=disabled',
+                          args)
+            self.assertIn(f'{broker}-0.messaging.qa.internal', args)
+        def unsafe_network(*args):
+            if args[0] == 'ip':
+                return json.dumps([{'addr_info': [{'local': '10.42.128.8'}]}])
+            if args[-1] == 'FORWARD':
+                return '-P FORWARD DROP\n-A FORWARD -j DOCKER-USER\n-A FORWARD -j DOCKER-FORWARD'
+            return '-N DOCKER-USER\n-A DOCKER-USER -j RETURN\n-A DOCKER-USER -d 169.254.169.254/32 -j DROP'
+        with self.assertRaisesRegex(ValueError, 'metadata'):
+            ec2_host.verify_network('10.42.128.8', unsafe_network)
+        def protected_network(*args):
+            if args[-1] == 'DOCKER-USER':
+                return '-A DOCKER-USER -d 169.254.169.254/32 -j REJECT --reject-with icmp-port-unreachable'
+            return unsafe_network(*args)
+        ec2_host.verify_network('10.42.128.8', protected_network)
 
 
 class BrokerContracts(unittest.TestCase):
