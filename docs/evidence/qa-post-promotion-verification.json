@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "commit": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+  "github_run": 47041084759,
+  "verified_at_utc": "2026-12-03T05:27:29.570695+00:00",
+  "verified": true,
+  "accepted_manifest_matches_commit_audit": true,
+  "ec2_replacements": 0,
+  "aws_resources_modified_by_verification": false,
+  "sourceFile": "qa-post-promotion-verification.json",
+  "sourceFileSha256": "da28afbe4e868105771977ad29050785d43dd06932e8f46803ce6a909fa14b6f",
+  "services": {
+    "accounts-access": {
+      "instance_id": "i-0432f2862cc74699d",
+      "manifest_digest": "sha256:ec53e929fcb9834e5ce47acbaaf006ad6119ab82aeafea7fca0161ccfe9da1c7",
+      "running": true,
+      "docker_health": "healthy",
+      "readiness": "UP",
+      "user": "10001:10001",
+      "readonly_rootfs": true,
+      "messaging_enabled": false,
+      "container_and_image_changed_same_host": true
+    },
+    "studies": {
+      "instance_id": "i-029daa610be11b160",
+      "manifest_digest": "sha256:1e9afe7405dc774b9116d5367726cc380ad77979778e3cc794656e4dc120c168",
+      "running": true,
+      "docker_health": "healthy",
+      "readiness": "UP",
+      "user": "10001:10001",
+      "readonly_rootfs": true,
+      "messaging_enabled": false,
+      "container_and_image_changed_same_host": true
+    }
+  }
+}
