@@ -1,0 +1,200 @@
+"""Routing and merge-gate regressions, including real Git deletion/rename diffs."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from ci_scope import JOBS, changed_paths, plan, select
+from ci_gate import verify
+
+
+class ScopeTests(unittest.TestCase):
+    def test_docs_run_only_unconditional_checks(self):
+        result = select(['docs/qa-promotion-manifest.json', 'README.md'])
+        self.assertTrue(all(result[job] == 'false' for job in JOBS))
+
+    def test_frontend_does_not_rebuild_backend(self):
+        result = select(['clients/web/src/views/AccessView.jsx'])
+        self.assertEqual(result['java'], 'false')
+        self.assertEqual(result['notification'], 'false')
+        self.assertEqual(result['foundation'], 'false')
+        self.assertEqual(result['study-integration'], 'false')
+        self.assertEqual(result['event-delivery'], 'false')
+        self.assertEqual(result['infrastructure'], 'false')
+        self.assertEqual(json.loads(result['docker-matrix'])['include'],
+                         [dict(component='web', context='clients/web')])
+
+    def test_each_owner_builds_independently_with_affected_integrations(self):
+        for owner in ('accounts-access', 'studies'):
+            with self.subTest(owner=owner):
+                result = select([f'services/{owner}/src/main/java/Changed.java'])
+                self.assertEqual([x['service'] for x in json.loads(result['java-matrix'])['include']], [owner])
+                self.assertEqual([x['component'] for x in json.loads(result['docker-matrix'])['include']], [owner])
+                self.assertEqual(result['web'], 'false')
+                self.assertEqual(result['foundation'], 'false')
+                self.assertEqual(result['study-integration'], 'true')
+                self.assertEqual(result['notification'], 'true')
+                self.assertEqual(result['event-delivery'], str(owner == 'studies').lower())
+                self.assertEqual(result['dependencies'], 'true')
+                self.assertEqual(result['gradle-services'], 'accounts-access studies')
+
+    def test_combined_changes_are_unioned(self):
+        result = select(['services/studies/build.gradle', 'clients/web/package-lock.json'])
+        self.assertEqual([x['component'] for x in json.loads(result['docker-matrix'])['include']], ['studies', 'web'])
+        self.assertEqual(result['web'], 'true')
+        self.assertEqual(result['event-delivery'], 'true')
+        self.assertEqual(result['foundation'], 'true')
+
+    def test_web_and_automation_changes_require_cross_component_acceptance(self):
+        result = select(['clients/web/src/App.jsx', 'workflows/n8n/runtime/runtime.py'])
+        self.assertEqual(result['foundation'], 'true')
+        self.assertEqual(result['notification'], 'true')
+        self.assertEqual(result['java'], 'false')
+
+    def test_infrastructure_does_not_build_applications(self):
+        result = select(['infra/terraform/qa/runtime-ec2/compute.tf'])
+        self.assertEqual(result['infrastructure'], 'true')
+        self.assertEqual(result['foundation'], 'false')
+        self.assertEqual(result['java'], 'false')
+        self.assertEqual(result['docker'], 'false')
+
+    def test_automation_validates_callback_without_unrelated_builds_or_load(self):
+        result = select(['workflows/n8n/runtime/runtime.py'])
+        self.assertEqual(result['notification'], 'true')
+        self.assertEqual(result['foundation'], 'false')
+        self.assertEqual(result['infrastructure'], 'true')
+        self.assertEqual(result['docker'], 'false')
+
+    def test_shared_test_harness_changes_keep_their_real_consumers(self):
+        for path, expected in [
+                ('scripts/test_notifications.py', ('notification', 'foundation')),
+                ('scripts/messaging_tls.py', ('event-delivery', 'foundation')),
+                ('scripts/study_tls.py', ('study-integration', 'event-delivery', 'notification', 'foundation')),
+                ('scripts/foundation_acceptance.py', ('foundation',))]:
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual({job for job in JOBS if result[job] == 'true'}, set(expected) | {'dependencies'})
+
+    def test_dependency_preparation_follows_actual_java_consumers(self):
+        for path, services in [
+                ('clients/web/src/App.jsx', ''),
+                ('docs/README.md', ''),
+                ('scripts/test_event_delivery.py', 'studies'),
+                ('workflows/n8n/runtime/runtime.py', 'accounts-access studies'),
+                ('scripts/test_studies.py', 'accounts-access studies')]:
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual(result['gradle-services'], services)
+                self.assertEqual(result['dependencies'], str(bool(services)).lower())
+
+    def test_shared_contracts_workflow_and_unknown_paths_require_full_validation(self):
+        for path in ['contracts/protobuf/uio/studies/v1/studies.proto', '.github/workflows/service-ci.yml',
+                     'scripts/ci_scope.py', 'scripts/ci_tests.py', 'new-service/config.json', '../unsafe', 'bad\\path']:
+            with self.subTest(path=path):
+                self.assertTrue(all(select([path])[job] == 'true' for job in JOBS))
+
+    def test_qa_and_main_are_full_for_pr_and_push_even_documentation_only(self):
+        with patch('ci_scope.changed_paths', return_value=['docs/README.md']):
+            for branch in ('qa', 'main'):
+                for event, payload, ref in [('push', {}, 'refs/heads/' + branch),
+                                            ('pull_request', {'pull_request': {'base': {'ref': branch}}}, 'refs/pull/1/merge')]:
+                    with self.subTest(event=event, branch=branch):
+                        result = plan(event, payload, ref)
+                        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+                        self.assertEqual({item['service'] for item in json.loads(result['java-matrix'])['include']},
+                                         {'accounts-access', 'studies'})
+                        self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
+                                         {'accounts-access', 'studies', 'web'})
+
+    def test_missing_zero_or_invalid_history_falls_back_to_full(self):
+        for payload in [{}, {'before': '0'*40, 'after': 'a'*40}, {'before': '--bad', 'after': 'a'*40},
+                        {'before': 'b'*40, 'after': 'a'*40}]:
+            with self.subTest(payload=payload):
+                result = plan('push', payload, 'refs/heads/dev')
+                self.assertTrue(all(result[job] == 'true' for job in JOBS))
+
+    def test_no_300_file_limit(self):
+        result = select([f'docs/file-{i}.json' for i in range(350)] + ['services/studies/build.gradle'])
+        self.assertEqual(result['event-delivery'], 'true')
+
+    def test_git_diff_includes_deleted_and_both_renamed_paths_and_pr_merge_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+            git('init', '-b', 'dev')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'user.name', 'CI fixture')
+            original = root/'services/accounts-access/old.txt'
+            original.parent.mkdir(parents=True)
+            original.write_text('fixture')
+            deleted = root/'services/studies/removed.txt'
+            deleted.parent.mkdir(parents=True)
+            deleted.write_text('fixture')
+            git('add', '.')
+            git('commit', '-m', 'initial')
+            before = git('rev-parse', 'HEAD')
+            git('switch', '-c', 'feature')
+            renamed = root/'clients/web/new.txt'
+            renamed.parent.mkdir(parents=True)
+            original.rename(renamed)
+            deleted.unlink()
+            git('add', '-A')
+            git('commit', '-m', 'move and delete')
+            head = git('rev-parse', 'HEAD')
+            expected = {'services/accounts-access/old.txt', 'services/studies/removed.txt', 'clients/web/new.txt'}
+            self.assertEqual(set(changed_paths('push', {'before': before, 'after': head}, root)), expected)
+            git('switch', 'dev')
+            (root/'base-only.txt').write_text('base advanced')
+            git('add', '.')
+            git('commit', '-m', 'base change')
+            base = git('rev-parse', 'HEAD')
+            payload = {'pull_request': {'base': {'sha': base}, 'head': {'sha': head}}}
+            self.assertEqual(set(changed_paths('pull_request', payload, root)), expected)
+
+
+class GateTests(unittest.TestCase):
+    def fixture(self):
+        selection = select(['clients/web/src/App.jsx'])
+        needs = {job: {'result': 'success' if selection[job] == 'true' else 'skipped'} for job in JOBS}
+        needs.update(changes={'result': 'success'}, tooling={'result': 'success'})
+        return needs, selection
+
+    def test_unaffected_skips_are_allowed(self):
+        verify(*self.fixture())
+
+    def test_selected_skipped_failed_and_cancelled_are_rejected(self):
+        for status in ('skipped', 'failure', 'cancelled'):
+            needs, selection = self.fixture()
+            needs['web']['result'] = status
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                verify(needs, selection)
+
+    def test_failed_selector_or_tooling_cannot_be_hidden_by_skips(self):
+        for job in ('changes', 'tooling'):
+            needs, selection = self.fixture()
+            needs[job]['result'] = 'failure'
+            with self.subTest(job=job), self.assertRaises(ValueError):
+                verify(needs, selection)
+
+    def test_missing_selection_or_results_fail_closed(self):
+        needs, selection = self.fixture()
+        with self.assertRaises(ValueError):
+            verify(needs, {})
+        del needs['java']
+        with self.assertRaises(ValueError):
+            verify(needs, selection)
+
+    def test_failed_or_skipped_dependency_preparation_blocks_integration(self):
+        selection = select(['workflows/n8n/runtime/runtime.py'])
+        for status in ('failure', 'skipped', 'cancelled'):
+            needs = {job: {'result': 'success' if selection[job] == 'true' else 'skipped'} for job in JOBS}
+            needs.update(changes={'result': 'success'}, tooling={'result': 'success'})
+            needs['dependencies']['result'] = status
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                verify(needs, selection)
+
+
+if __name__ == '__main__':
+    unittest.main()

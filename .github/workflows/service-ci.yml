@@ -19,10 +19,40 @@ defaults:
     shell: bash
 
 jobs:
-  foundation:
-    name: Foundation browser integration and sustained local load
+  changes:
+    name: Select affected components
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
+    outputs:
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      gradle-services: ${{ steps.scope.outputs.gradle-services }}
+      foundation: ${{ steps.scope.outputs.foundation }}
+      notification: ${{ steps.scope.outputs.notification }}
+      event-delivery: ${{ steps.scope.outputs.event-delivery }}
+      study-integration: ${{ steps.scope.outputs.study-integration }}
+      java: ${{ steps.scope.outputs.java }}
+      java-matrix: ${{ steps.scope.outputs.java-matrix }}
+      web: ${{ steps.scope.outputs.web }}
+      infrastructure: ${{ steps.scope.outputs.infrastructure }}
+      docker: ${{ steps.scope.outputs.docker }}
+      docker-matrix: ${{ steps.scope.outputs.docker-matrix }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the complete PR or push diff
+        id: scope
+        run: python3 scripts/ci_scope.py
+
+  dependencies:
+    name: Prepare locked Java dependencies once
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SERVICES: ${{ needs.changes.outputs.gradle-services }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,6 +61,55 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/*/*.gradle
+            services/*/gradle.lockfile
+            services/*/gradle/wrapper/gradle-wrapper.properties
+      - name: Resolve locked artifacts sequentially before parallel jobs start
+        run: |
+          for service in $SERVICES; do
+            python3 scripts/ci_retry.py -- bash "services/$service/gradlew" -p "services/$service" --no-daemon --console=plain --max-workers=1 --init-script "$GITHUB_WORKSPACE/scripts/ci_dependencies.gradle" ciResolveDependencies
+          done
+      - name: Package only relocatable dependencies and the verified Gradle distribution
+        run: |
+          mkdir -p .local/ci/dependencies
+          tar --create --gzip --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle" --exclude='*.lock' --exclude='*.lck' --exclude='gc.properties' caches/modules-2 wrapper/dists
+      - name: Share dependencies without credentials, init scripts or build/test outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/gradle.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  foundation:
+    name: Foundation browser integration and sustained local load
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.foundation == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.2'
@@ -62,8 +141,12 @@ jobs:
 
   notification:
     name: Real n8n notification and signed callback integration
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.notification == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -72,6 +155,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Verify canonical contracts
         run: python3 scripts/check_study_contracts.py
       - name: Execute real RabbitMQ n8n PostgreSQL notification and callback recovery
@@ -92,8 +184,12 @@ jobs:
 
   event-delivery:
     name: Study Kafka RabbitMQ delivery integration
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.event-delivery == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -102,6 +198,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Run isolated PostgreSQL Kafka and RabbitMQ recovery tests
         run: python3 scripts/test_event_delivery.py
       - name: Report executed delivery tests
@@ -123,8 +228,12 @@ jobs:
 
   study-integration:
     name: Study REST gRPC PostgreSQL integration
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.study-integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -133,6 +242,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Verify canonical contract snapshots
         run: python3 scripts/check_study_contracts.py
       - name: Run isolated real PostgreSQL and mutual TLS integration checks
@@ -159,17 +277,15 @@ jobs:
 
   java:
     name: Java CI / ${{ matrix.label }}
+    needs: [changes, dependencies]
+    if: needs.changes.outputs.java == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - service: accounts-access
-            label: MS-01 Accounts and Access
-          - service: studies
-            label: MS-02 Studies
+      matrix: ${{ fromJSON(needs.changes.outputs.java-matrix) }}
     env:
+      UIO_CI_GRADLE_OFFLINE: '1'
       SERVICE: ${{ matrix.service }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -179,8 +295,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Download the dependency snapshot from this workflow only
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Restore dependencies for offline builds and real integration tests
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Independently lint, test and build with strict dependency locks
-        run: bash "services/$SERVICE/gradlew" -p "services/$SERVICE" --no-daemon --console=plain clean check bootJar
+        run: python3 scripts/ci_retry.py -- bash "services/$SERVICE/gradlew" -p "services/$SERVICE" --no-daemon --console=plain clean check bootJar
       - name: Report executed tests or explicitly unavailable suites
         if: always()
         run: python3 scripts/ci_tests.py java "services/$SERVICE"
@@ -206,6 +331,8 @@ jobs:
 
   web:
     name: Web CI
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -244,22 +371,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  tooling:
-    name: Workflow and infrastructure lint
+  infrastructure:
+    name: Infrastructure validation
+    needs: changes
+    if: needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22.22.2'
-          package-manager-cache: false
-      - name: Install checksum-verified actionlint and Gitleaks
-        run: python3 scripts/ci_tools.py
-      - name: Validate every workflow including shell scripts
-        run: actionlint -color
       - name: Validate temporary QA configuration with mocked AWS
         run: |
           UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 UIO_QA_FIRST_SEED_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
@@ -279,20 +400,37 @@ jobs:
           echo "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496  $RUNNER_TEMP/helm.tgz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP" linux-amd64/helm
           python3 infra/terraform/qa/render_controllers.py --helm "$RUNNER_TEMP/linux-amd64/helm" --vpc-id vpc-fixture --output .local/qa-controllers
+      - name: Validate local infrastructure using generated synthetic credentials
+        run: |
+          python3 scripts/setup_local.py
+          docker compose config --quiet
+
+  tooling:
+    name: Workflow and infrastructure lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Install checksum-verified actionlint and Gitleaks
+        run: python3 scripts/ci_tools.py
+      - name: Validate every workflow including shell scripts
+        run: actionlint -color
       - name: Scan tracked source for secrets with redacted output
         run: |
           mkdir -p .local/scan
           git archive HEAD | tar -x -C .local/scan
           gitleaks dir .local/scan --redact --no-banner
-      - name: Validate local infrastructure using generated synthetic credentials
-        run: |
-          python3 scripts/setup_local.py
-          docker compose config --quiet
       - name: Run policy and test-evidence regression suites
         run: |
           mkdir -p .local/ci/tooling
           node --test --test-reporter=junit --test-reporter-destination=.local/ci/tooling/policy-tests.xml .github/scripts/commit-policy.test.cjs .github/scripts/branch-cleanup.test.cjs
-          python3 -m unittest discover -s scripts -p ci_tests_test.py -v 2>&1 | tee .local/ci/tooling/test-evidence.txt
+          python3 -m unittest discover -s scripts -p 'ci_*_test.py' -v 2>&1 | tee .local/ci/tooling/test-evidence.txt
       - name: Publish tooling test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -305,27 +443,32 @@ jobs:
 
   docker:
     name: Docker build / ${{ matrix.component }}
+    needs: [changes, java]
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.docker == 'true' &&
+      (needs.java.result == 'success' ||
+      (needs.changes.outputs.java == 'false' && needs.java.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - component: accounts-access
-            context: services/accounts-access
-          - component: studies
-            context: services/studies
-          - component: web
-            context: clients/web
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.changes.outputs.docker-matrix) }}
     env:
       COMPONENT: ${{ matrix.component }}
-      BUILD_CONTEXT: ${{ matrix.context }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Build one image without registry login or push
-        run: docker build --tag "uio/$COMPONENT:ci" "$BUILD_CONTEXT"
+      - name: Download the tested owner JAR from this workflow only
+        if: matrix.component != 'web'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: jar-${{ matrix.component }}
+          path: ${{ matrix.context }}/.local/ci-artifact/
+      - name: Build one image and verify its tested JAR without registry login or push
+        run: python3 scripts/ci_image.py "$COMPONENT"
       - name: Export the image and record its source and checksum
         run: |
           mkdir -p .local/ci/image
@@ -342,10 +485,26 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, docker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require success for every selected job
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+          CI_SELECTION: ${{ toJSON(needs.changes.outputs) }}
+        run: python3 scripts/ci_gate.py
+
   deploy-qa:
     name: Deploy tested microservices to existing QA
     if: github.event_name == 'push' && github.ref == 'refs/heads/qa'
-    needs: [foundation, notification, event-delivery, study-integration, java, web, tooling, docker]
+    needs: [ci-result]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: qa

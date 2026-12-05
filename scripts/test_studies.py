@@ -11,6 +11,7 @@ import time
 import urllib.request
 import uuid
 from study_tls import generate
+from ci_retry import run as retry_dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,7 +43,7 @@ def main():
     def gradle(service, *tasks):
         path = ROOT / 'services' / service
         executable = path / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
-        run([str(executable), '--no-daemon', '--console=plain', *tasks], cwd=path)
+        retry_dependencies([str(executable), '--no-daemon', '--console=plain', *tasks], cwd=path, env=env)
 
     def free_port():
         with socket.socket() as sock:
