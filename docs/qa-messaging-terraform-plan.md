@@ -1,6 +1,6 @@
 # SCRUM-25: plan de Terraform para mensajería en QA EC2
 
-Estado: diseño para revisión. El root de Terraform para mensajería EC2 todavía no existe. Este documento fija el alcance y los criterios para generar y revisar el plan ejecutable. El PR que recupera #24 solo devuelve los simulacros y su control de CI; no habilita la mensajería.
+Estado: diseño y primer root de [Terraform para mensajería EC2](../infra/terraform/qa/messaging-ec2/README.md). El root prepara la capacidad con los brokers apagados y con cero tareas de automatización. Los simulacros recuperados por #24 siguen siendo una validación aislada de CI.
 
 ## Punto de partida
 
@@ -15,7 +15,7 @@ Separar el aprovisionamiento de mensajería del cambio posterior de las aplicaci
 
 | Capa | Altas previstas | Condición de aprobación |
 | --- | --- | --- |
-| Red | Una subnet privada de plataforma en una tercera AZ con asociación a la tabla privada existente. SG independientes para Kafka, RabbitMQ, automatización y su RDS. Seis registros privados de miembros. | Confirmar AZ habilitada, CIDR libre, rutas, IP disponibles, visibilidad DNS y permisos Academy. Sin entrada pública ni cambios al ALB. |
+| Red | Subnet privada de plataforma en la tercera AZ con asociación a la tabla existente. SG separados para el host compartido de brokers, automatización y su RDS. Seis registros en la zona privada `messaging.qa.internal`, compatible con el cliente nativo de n8n. | Confirmar AZ habilitada, CIDR libre, rutas, IP disponibles, visibilidad DNS y permisos Academy. La zona privada de los microservicios continúa separada. |
 | Kafka y RabbitMQ | Tres EC2 privadas adicionales por propuesta, cada una con Kafka y RabbitMQ bajo servicios supervisados. Tres discos raíz cifrados y seis EBS de datos gp3 cifrados y retenidos, con un volumen Kafka y otro RabbitMQ por host. | Confirmar cuota y capacidad inicial de tres `t3.medium`, permisos de adjuntar/snapshot/KMS, arranque antes y después de un reinicio, mediciones de CPU, memoria, IOPS y disco. El perfil de instancia es una frontera compartida por ambos procesos; revisar si Academy permite el aislamiento requerido. |
 | n8n y adaptador | Una tarea de automatización privada (propuesta ECS/Fargate con count inicial 0), repositorios/imágenes por digest y RDS de automatización propia, con roles y bases separadas para n8n y adaptador. | Confirmar permisos ECS y `PassRole`, acceso a imágenes, cifrado, restauración y presupuesto. Iniciar una tarea de prueba con el workflow importado e inactivo; fijar el binding al secreto de RabbitMQ antes de activarlo. |
 | Identidad y operación | Referencias a AMI, perfil permitido, versiones de secretos, certificados, claves KMS, registros y destino de respaldo. | Fijar digests, CA y certificados por identidad. Cargar valores fuera de Terraform y Git. Usar referencias versionadas para no guardar claves ni contraseñas en el plan o el estado. |
@@ -36,4 +36,4 @@ Registrar el coste incremental real de EC2, discos, snapshots, tareas ECS, RDS, 
 2. Preparar el modo `full` para EC2 con bundles por propietario, montajes protegidos, cambio in-place y revisión explícita del deploy. Antes de activarlo, pausar nuevas altas y reconciliar eventos pendientes y recibos. Activar el flujo n8n solo para el destino sintético controlado; verificar AMQPS privado y callback HTTPS firmado a MS-01. Probar entrega única, repetición controlada, rechazos de certificados/identidades inválidas y persistencia del resultado en MS-02 antes de admitir tráfico de QA.
 3. Para revertir, cerrar altas y detener relay y workflow, inventariar entregas en tránsito y conservar datos, volúmenes, backups y offsets. Volver a las imágenes y versiones de bundles parciales aceptadas en esos mismos hosts. Validar salud, vista web y ledger antes de reabrir. Restauración y retiro de infraestructura son operaciones distintas.
 
-En esta entrega solo se prepara este diseño. Quedan pendientes la implementación del root y del modo full EC2, las verificaciones de Academy, la generación del plan ejecutable y la autorización antes de cualquier aplicación.
+Quedan pendientes las verificaciones de Academy y el plan contra el estado real, el montaje y arranque de los brokers, la implementación del modo full EC2 y la autorización antes de cualquier aplicación.
