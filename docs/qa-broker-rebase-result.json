@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-02",
+  "testedCommit": "7ea1ac60b1631d552864609898e08929322fa0fe",
+  "devBase": "ee544dabe8c3384017cde7853a717d6116b1cc71",
+  "backupBranch": "backup/SCRUM-25-messaging-before-dev-ee544da-20261202",
+  "backupCommit": "f217872d224340d55c53ab3ce9cadca6448bdc9c",
+  "initialBase": "3c043e8b3ae6d7735f70f2b7bbacac183ef8af49",
+  "removedMergeWasAncestor": false,
+  "rebaseCommand": "git rebase --onto origin/dev 3c043e8b3ae6d7735f70f2b7bbacac183ef8af49 fix/SCRUM-25-messaging-recovery",
+  "replayedPatches": 3,
+  "rangeDiff": "All three replayed patches identical",
+  "brokerTree": "bb3bc06b327c07d59dc1c72305cf289176197e17",
+  "brokerTestsBlob": "4a4e669127d2ac46b69114b3f833f94a19b64362",
+  "command": "UIO_QA_BROKER_TEST=1 python -u -m unittest discover -s infra/terraform/qa -p test_brokers.py -v",
+  "exitCode": 0,
+  "total": 10,
+  "passed": 10,
+  "failures": 0,
+  "skipped": 0,
+  "seconds": 237.005,
+  "kafkaBeforeEqualsAfter": {
+    "clusterId": "abcdefghijklmnopqrstuv",
+    "partitions": [
+      [
+        0,
+        2,
+        3
+      ],
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        0
+      ]
+    ],
+    "topicId": "biyeKHFhRrKuDRrf0vfJ2w"
+  },
+  "pendingOriginalId": "synthetic-command-003",
+  "restoredVolumes": 6,
+  "allSynthetic": true,
+  "awsOperations": false,
+  "applicationAndDeploymentChangesRelativeToDev": false,
+  "branchWasPublished": false,
+  "remotePushPerformed": false,
+  "log": "docs/evidence/SCRUM-25-broker-rebase-20261202.txt",
+  "logSha256": "fb18d247b9511adc41bb2d8d2f4c62bcfa9de7c45f56ee91d22de146e279e285",
+  "localRawLogSha256": "c0633851c13fb9f36c84d2f57e862ef2be7495de414cd2ced0063e831fbfbe93"
+}
