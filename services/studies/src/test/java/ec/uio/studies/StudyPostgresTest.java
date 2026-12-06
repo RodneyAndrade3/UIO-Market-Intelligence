@@ -30,8 +30,22 @@ class StudyPostgresTest {
         assertThat(Flyway.configure().dataSource(source).target("1").load().migrate().migrationsExecuted).isEqualTo(1);
         jdbc.execute("CREATE TABLE studies.migration_sentinel (value TEXT)");
         jdbc.update("INSERT INTO studies.migration_sentinel VALUES ('synthetic existing data')");
+        assertThat(Flyway.configure().dataSource(source).target("4").load().migrate().migrationsExecuted).isEqualTo(3);
+        UUID legacyStudy = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO studies.study (id, owner_account_id, state, business_idea, objective,
+                    geographic_reference, geographic_version, coverage, geographic_status, synthetic,
+                    proposed_audience, audience_status, created_at)
+                VALUES (?, ?, 'Draft', 'Synthetic cafe', 'Check migration', 'synthetic:quito-pilot', 1,
+                    'Synthetic fixture', 'SYNTHETIC_UNVERIFIED', true, '', 'UNKNOWN', now())
+                """, legacyStudy, UUID.randomUUID());
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT study_version FROM studies.study WHERE id = ?", Long.class, legacyStudy))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT control_epoch FROM studies.study WHERE id = ?", Long.class, legacyStudy))
+                .isEqualTo(1L);
+        jdbc.update("DELETE FROM studies.study WHERE id = ?", legacyStudy);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
         assertThat(jdbc.queryForObject("SELECT value FROM studies.migration_sentinel", String.class)).isEqualTo("synthetic existing data");
