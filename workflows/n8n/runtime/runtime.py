@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
+import tempfile
 import threading
 import time
 import urllib.error
@@ -19,6 +21,7 @@ import uuid
 
 from jsonschema import Draft202012Validator, FormatChecker
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -38,8 +41,29 @@ VALIDATOR = Draft202012Validator(json.loads(Path(__file__).with_name('command.sc
                                 format_checker=FormatChecker())
 
 
+def tls_configuration():
+    db_root = None
+    callback_context = ssl.create_default_context()
+    if ENV not in ('local', 'test') and 'AUTOMATION_DB_TLS_CA' in os.environ:
+        # ECS injects the CA by value. Only the mounted root is accepted by the client.
+        db_root = tempfile.TemporaryDirectory(prefix='uio-db-tls-')
+        root = Path(db_root.name) / 'rds-ca.pem'
+        root.write_text(os.environ['AUTOMATION_DB_TLS_CA'], encoding='ascii')
+        root.chmod(0o400)
+        ssl.create_default_context(cafile=str(root))
+        parameters = conninfo_to_dict(DSN)
+        if parameters.get('sslmode') != 'verify-full' or 'sslrootcert' in parameters:
+            raise ValueError('Expected verify-full with the injected automation database CA')
+        callback_context.load_verify_locations(cadata=os.environ['UIO_CALLBACK_TLS_CA'])
+    return db_root, callback_context
+
+
+DB_ROOT, CALLBACK_CONTEXT = tls_configuration()
+
+
 def connection():
-    return psycopg.connect(DSN, row_factory=dict_row, connect_timeout=3,
+    tls = {'sslrootcert': str(Path(DB_ROOT.name) / 'rds-ca.pem')} if DB_ROOT else {}
+    return psycopg.connect(DSN, row_factory=dict_row, connect_timeout=3, **tls,
                           options='-c statement_timeout=5000 -c lock_timeout=3000')
 
 
@@ -132,7 +156,7 @@ def deliver_once():
         'Content-Type': 'application/json', 'X-UIO-Timestamp': timestamp,
         'X-UIO-Nonce': nonce, 'X-UIO-Signature': signature})
     try:
-        with urllib.request.urlopen(request, timeout=7) as response:
+        with urllib.request.urlopen(request, timeout=7, context=CALLBACK_CONTEXT) as response:
             status = response.status
     except urllib.error.HTTPError as error:
         status = error.code

@@ -34,6 +34,7 @@ jobs:
       java-matrix: ${{ steps.scope.outputs.java-matrix }}
       web: ${{ steps.scope.outputs.web }}
       infrastructure: ${{ steps.scope.outputs.infrastructure }}
+      brokers: ${{ steps.scope.outputs.brokers }}
       docker: ${{ steps.scope.outputs.docker }}
       docker-matrix: ${{ steps.scope.outputs.docker-matrix }}
     steps:
@@ -388,7 +389,7 @@ jobs:
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
-          for layer in bootstrap retained retained-ec2 runtime runtime-ec2; do
+          for layer in bootstrap retained retained-ec2 runtime runtime-ec2 messaging-ec2; do
             root="infra/terraform/qa/$layer"
             "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
@@ -404,6 +405,21 @@ jobs:
         run: |
           python3 scripts/setup_local.py
           docker compose config --quiet
+
+  brokers:
+    name: Broker cold recovery integration
+    needs: changes
+    if: needs.changes.outputs.brokers == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare pinned broker and client images before starting probe deadlines
+        run: python3 infra/terraform/qa/brokers/probe_runtime.py
+      - name: Verify synthetic TLS, quorum, clean shutdown and cold restore locally
+        run: UIO_QA_BROKER_TEST=1 python3 -u -m unittest discover -s infra/terraform/qa -p test_brokers.py -v
 
   tooling:
     name: Workflow and infrastructure lint
@@ -488,7 +504,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, docker]
+    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
