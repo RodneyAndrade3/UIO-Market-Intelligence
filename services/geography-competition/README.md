@@ -52,8 +52,9 @@ review have separate idempotency scopes.
 
 The synthetic connector permits only `cafeteria` as the competitor activity.
 The mapping includes university and transit station context. MS-03 uses
-spheroidal WGS84 distance and accepts radii of 100–3000 m inclusive when the
-query fits in the authorized circle. Each response retains up to 50 matches.
+spheroidal WGS84 distance. The request limit is 100–3000 m, and the search
+circle must fit inside the authorized scope. The Quito v1 scope is limited to
+500 m around its catalog center. Each response retains up to 50 matches.
 The fixture does not issue network requests. Its features have stable,
 study-scoped IDs and reviews append revisions with the owner, date and reason.
 

@@ -5,6 +5,7 @@ import ec.uio.contracts.studies.v1.ResolveStudyScopeRequest;
 import ec.uio.contracts.studies.v1.StudyAuthorizationGrpc;
 import ec.uio.contracts.studies.v1.StudyOperation;
 import ec.uio.contracts.studies.v1.StudyRevision;
+import ec.uio.studies.application.ScopeCatalog;
 import ec.uio.studies.application.StudyScopeLookup;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -13,9 +14,11 @@ import java.util.UUID;
 
 final class StudyAuthorizationGrpcService extends StudyAuthorizationGrpc.StudyAuthorizationImplBase {
     private final StudyScopeLookup lookup;
+    private final ScopeCatalog scopes;
 
-    StudyAuthorizationGrpcService(StudyScopeLookup lookup) {
+    StudyAuthorizationGrpcService(StudyScopeLookup lookup, ScopeCatalog scopes) {
         this.lookup = lookup;
+        this.scopes = scopes;
     }
 
     @Override
@@ -61,14 +64,20 @@ final class StudyAuthorizationGrpcService extends StudyAuthorizationGrpc.StudyAu
         if (access.hasExpected() && !revision.equals(access.getExpected())) {
             throw failed("STALE_STUDY_SCOPE");
         }
-        if (!study.synthetic() || !"synthetic:quito-pilot".equals(study.reference()) || study.scopeVersion() != 1) {
+        if (!study.synthetic()) {
+            throw failed("STUDY_SCOPE_UNAVAILABLE");
+        }
+        ScopeCatalog.Scope scope;
+        try {
+            scope = scopes.resolve(study.reference(), study.scopeVersion());
+        } catch (IllegalArgumentException error) {
             throw failed("STUDY_SCOPE_UNAVAILABLE");
         }
         return AuthorizedStudyScope.newBuilder().setStudyId(study.studyId().toString())
                 .setOwnerAccountId(study.ownerId().toString()).setState(study.state()).setRevision(revision)
-                .setCenterLatitude(-0.2202).setCenterLongitude(-78.5123).setMaxRadiusM(3000)
-                .setActivityCode("cafeteria").setCoverage("Synthetic Quito scope, 3000 m. Actual coverage unverified.")
-                .setSynthetic(true).build();
+                .setCenterLatitude(scope.centerLatitude()).setCenterLongitude(scope.centerLongitude())
+                .setMaxRadiusM(scope.maxRadiusM()).setActivityCode(scope.activityCode()).setCoverage(scope.coverage())
+                .setSynthetic(scope.synthetic()).build();
     }
 
     private static StatusRuntimeException failed(String reason) {

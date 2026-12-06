@@ -15,12 +15,12 @@ and scope. Absent/foreign studies return NOT_FOUND, stale study version or epoch
 and scope mismatch return FAILED_PRECONDITION. An unavailable owner service
 fails the request. A write must supply all four expected revision fields.
 A read can omit the revision to resolve the current one. Local v1 scopes begin
-at study version 1 and control epoch 1. The only supported scope is
-`synthetic:quito-pilot@1`, activity `cafeteria`, centered at
-latitude −0.2202, longitude −78.5123. Coordinates use WGS84 and the requested
-circle must fit within the 3,000 m synthetic authorization circle. The initial
-500 m study fixture remains unchanged. A production lifecycle with coordinated
-cross-owner fencing requires a separate increment.
+at study version 1 and control epoch 1. MS-02 resolves the stored reference and
+version from the same catalog used to create the study. The supported scope
+`synthetic:quito-pilot@1` authorizes activity `cafeteria` within 500 m of
+WGS84 latitude -0.2202, longitude -78.5123. The discovery circle must fit inside
+that scope. A production lifecycle with coordinated cross-owner fencing
+requires a separate increment.
 
 `EstablishmentPublication.ApplyEstablishments` accepts only the authenticated
 MS-04 workload with URI SAN `spiffe://uio/ms-04`. MS-04 validates permission and

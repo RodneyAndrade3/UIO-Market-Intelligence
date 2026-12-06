@@ -45,6 +45,11 @@ class StudyPostgresTest {
                 .isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT control_epoch FROM studies.study WHERE id = ?", Long.class, legacyStudy))
                 .isEqualTo(1L);
+        var legacyReference = jdbc.queryForObject(
+                "SELECT geographic_reference FROM studies.study WHERE id = ?", String.class, legacyStudy);
+        var legacyVersion = jdbc.queryForObject(
+                "SELECT geographic_version FROM studies.study WHERE id = ?", Integer.class, legacyStudy);
+        assertThat(new SyntheticScopeCatalog().resolve(legacyReference, legacyVersion).maxRadiusM()).isEqualTo(500);
         jdbc.update("DELETE FROM studies.study WHERE id = ?", legacyStudy);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();

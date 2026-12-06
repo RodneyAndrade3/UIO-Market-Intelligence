@@ -42,7 +42,10 @@ class EstablishmentPublicationTest {
         try {
             var studyAuthorization = StudyAuthorizationGrpc.newBlockingStub(studiesChannel).withDeadlineAfter(10, TimeUnit.SECONDS);
             var resolution = ResolveStudyScopeRequest.newBuilder().setAccess(access).setOperation(StudyOperation.EVIDENCE_WRITE).build();
-            assertThat(studyAuthorization.resolveStudyScope(resolution).getRevision()).isEqualTo(access.getExpected());
+            var authorizedScope = studyAuthorization.resolveStudyScope(resolution);
+            assertThat(authorizedScope.getRevision()).isEqualTo(access.getExpected());
+            assertThat(authorizedScope.getMaxRadiusM()).isEqualTo(500);
+            assertThat(authorizedScope.getActivityCode()).isEqualTo("cafeteria");
             assertThatThrownBy(() -> studyAuthorization.resolveStudyScope(resolution.toBuilder()
                     .setOperation(StudyOperation.GEOGRAPHIC_WRITE).build()))
                     .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
@@ -61,6 +64,14 @@ class EstablishmentPublicationTest {
                     .setAccess(access.toBuilder().setStudyId(required("GEO_TEST_FOREIGN_STUDY"))).build()))
                     .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
                             assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND));
+
+            var outsideScope = request.toBuilder().setCommandId(UUID.randomUUID().toString())
+                    .setEstablishments(0, record.toBuilder().setLatitude(-0.2252).setLongitude(-78.5123)).build();
+            assertThatThrownBy(() -> publisher.applyEstablishments(outsideScope))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error -> {
+                        assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+                        assertThat(error.getStatus().getDescription()).isEqualTo("OUTSIDE_AUTHORIZED_SCOPE");
+                    });
 
             var receipt = publisher.applyEstablishments(request);
             assertThat(receipt.getCommandId()).isEqualTo(request.getCommandId());

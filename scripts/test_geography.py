@@ -176,6 +176,10 @@ def main(build, offline):
         geo = [f'/{study}/geography' for study in studies]
         scope = api(geo[0] + '/scope', 200)[0]
         revision = scope['revision']
+        assert revision['scopeReference'] == 'synthetic:quito-pilot' and revision['scopeVersion'] == 1, scope
+        assert scope['maxRadiusM'] == 500, scope
+        assert scope['center'] == {'latitude': -0.2202, 'longitude': -78.5123}, scope
+        assert scope['activityCode'] == 'cafeteria' and '500 m' in scope['coverage'], scope
         pins = {'X-Study-Version': str(revision['studyVersion']), 'X-Study-Control-Epoch': str(revision['controlEpoch']),
                 'X-Study-Scope': revision['scopeReference'], 'X-Study-Scope-Version': str(revision['scopeVersion'])}
         body = dict(center=scope['center'], radiusM=100, activityCode=scope['activityCode'])
@@ -195,8 +199,12 @@ def main(build, offline):
         discover(400, 'latitude', center={'latitude': 91, 'longitude': -78.5123})
         discover(400, 'longitude', center={'latitude': -0.2202, 'longitude': -181})
         discover(400, 'activity', activityCode='retail')
-        discover(400, 'outside-scope', center={'latitude': -0.20, 'longitude': -78.5123}, radiusM=1000)
-        print('PASS authenticated scope, foreign ownership, revision and WGS84 validation', flush=True)
+        for radius in (501, 3000):
+            rejected, _ = discover(400, f'outside-v1-{radius}', radiusM=radius)
+            assert rejected['code'] == 'OUTSIDE_AUTHORIZED_SCOPE', rejected
+        rejected, _ = discover(400, 'overlapping-scope', center={'latitude': -0.224, 'longitude': -78.5123})
+        assert rejected['code'] == 'OUTSIDE_AUTHORIZED_SCOPE', rejected
+        print('PASS v1 scope of 500 m, foreign ownership, revision and WGS84 validation', flush=True)
 
         run1, _ = discover(201, 'repeat')
         assert run1['outcome'] == 'SUCCEEDED' and run1['source']['synthetic']
@@ -204,19 +212,19 @@ def main(build, offline):
         assert run1['coverage']['outboundRequests'] == run1['coverage']['outboundRequestLimit'] == 0
         matches = {item['featureId']: item for item in run1['matches']}
         assert set(matches) == {'cafe-1', 'campus-1'} and 95 < matches['cafe-1']['distanceM'] <= 100, matches
-        max_run, _ = discover(201, 'max', radiusM=3000)
-        max_matches = {item['featureId']: item for item in max_run['matches']}
-        assert 2995 < max_matches['cafe-3']['distanceM'] <= 3000 and 'cafe-4' not in max_matches, max_matches
+        v1_max, _ = discover(201, 'v1-max', radiusM=500)
+        v1_matches = {item['featureId'] for item in v1_max['matches']}
+        assert v1_matches == {'cafe-1', 'cafe-2', 'campus-1'}, v1_matches
         repeated, headers = discover(200, 'repeat')
         assert repeated == run1 and headers['Idempotency-Replayed'] == 'true'
         discover(409, 'repeat', radiusM=101)
         other, _ = discover(201, 'repeat', actor=1, parent=1)
         assert other['id'] != run1['id'] and other['matches'][0]['establishmentId'] != run1['matches'][0]['establishmentId']
-        empty, _ = discover(201, 'empty', center={'latitude': -0.2302, 'longitude': -78.5123})
+        empty, _ = discover(201, 'empty', center={'latitude': -0.2232, 'longitude': -78.5123})
         assert empty['outcome'] == 'EMPTY' and empty['matches'] == []
         api(geo[0] + '/discoveries/' + run1['id'], 404, owner=1)
         api(geo[1] + '/discoveries/' + run1['id'], 404, owner=1)
-        print('PASS 100 m, 3000 m, context, deduplication, empty, replay and private discovery', flush=True)
+        print('PASS 100 m and 500 m, context, deduplication, empty, replay and private discovery', flush=True)
 
         path = '/establishments/' + matches['cafe-1']['establishmentId']
         candidate, _ = api(geo[0] + path, 200)
