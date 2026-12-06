@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: geography-competition
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      connection-timeout: 3000
+      maximum-pool-size: 5
+  flyway:
+    clean-disabled: true
+  jdbc:
+    template:
+      query-timeout: 3s
+server:
+  port: 8080
+  shutdown: graceful
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+uio:
+  grpc:
+    port: ${GEOGRAPHY_GRPC_PORT:9092}
+    certificate: ${SERVICE_CERTIFICATE}
+    private-key: ${SERVICE_PRIVATE_KEY}
+    trust-certificate: ${SERVICE_TRUST_CERTIFICATE}
+  studies:
+    host: ${STUDIES_GRPC_HOST:studies}
+    port: ${STUDIES_GRPC_PORT:9091}
+  source:
+    scenario: ${GEOGRAPHY_SOURCE_SCENARIO:COMPLETE}

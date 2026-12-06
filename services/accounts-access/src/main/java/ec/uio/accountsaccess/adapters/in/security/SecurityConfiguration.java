@@ -99,6 +99,8 @@ public class SecurityConfiguration {
                                 "/actuator/health/liveness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/account", "/openapi.yaml").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/notification-outcomes").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> {

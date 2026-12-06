@@ -14,6 +14,7 @@ def main():
         "ACCOUNTS_DB_PASSWORD": secrets.token_hex(24),
         "STUDIES_DB_USER": "studies_local",
         "STUDIES_DB_PASSWORD": secrets.token_hex(24),
+        "GEOGRAPHY_DB_PASSWORD": secrets.token_hex(24),
         "RABBITMQ_USER": "uio_local",
         "RABBITMQ_PASSWORD": secrets.token_hex(24),
         "N8N_ENCRYPTION_KEY": secrets.token_hex(32),

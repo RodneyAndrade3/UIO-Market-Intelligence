@@ -1,0 +1,55 @@
+services:
+  geography-db:
+    image: postgis/postgis:15-3.4-alpine
+    environment:
+      POSTGRES_DB: geography_db
+      POSTGRES_USER: ${GEOGRAPHY_DB_USER:-geography_local}
+      POSTGRES_PASSWORD: ${GEOGRAPHY_DB_PASSWORD:?Set a local Geography database password}
+    volumes:
+      - geography-data:/var/lib/postgresql/data
+    networks: [geography-data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d geography_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  geography-competition:
+    image: uio/geography-competition:local
+    build: ./services/geography-competition
+    environment:
+      DB_URL: jdbc:postgresql://geography-db:5432/geography_db
+      DB_USER: ${GEOGRAPHY_DB_USER:-geography_local}
+      DB_PASSWORD: ${GEOGRAPHY_DB_PASSWORD:?Set a local Geography database password}
+      SERVICE_CERTIFICATE: /run/uio-tls/geography.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/geography.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+      GEOGRAPHY_SOURCE_SCENARIO: ${GEOGRAPHY_SOURCE_SCENARIO:-COMPLETE}
+    volumes:
+      - ./.local/study-tls/geography.crt:/run/uio-tls/geography.crt:ro
+      - ./.local/study-tls/geography.key:/run/uio-tls/geography.key:ro
+      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+    networks: [geography-data, integration]
+    depends_on:
+      geography-db: {condition: service_healthy}
+      studies: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 30
+
+  accounts-access:
+    environment:
+      UIO_GEOGRAPHY_ENABLED: "true"
+      UIO_GEOGRAPHY_HOST: geography-competition
+    depends_on:
+      geography-competition: {condition: service_healthy}
+
+networks:
+  geography-data:
+    internal: true
+
+volumes:
+  geography-data: {}

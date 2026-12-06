@@ -10,7 +10,7 @@ build, image and release. Calls cross versioned contracts, never SQL/entity impo
 | --- | --- | --- | --- | --- |
 | MS-01 | services/accounts-access | accounts_db | Current account and role checks, authentication, sole public REST facade and gRPC routing | Executable bootstrap, Flyway, health; no account/login behavior |
 | MS-02 | services/studies | studies_db | Business idea, objective, ownership, lifecycle, study authorization and consistent-cut coordination | Executable bootstrap, Flyway, health; no study creation |
-| MS-03 | services/geography-competition | geography_db | Authorized nearby competitor/context discovery, WGS84 radius, attribution and coverage | Planned; synthetic connector fixture location only |
+| MS-03 | services/geography-competition | geography_db | Authorized nearby competitor/context discovery, WGS84 radius, attribution and coverage | Local synthetic discovery, review and manual fallback; approved live coverage pending |
 | MS-04 | services/sources-evidence | evidence_db | Owner evidence entry/import, provenance, permissions, review, private attachments and typed publication orchestration | Planned |
 | MS-05 | services/products-prices | prices_db | Comparable products, currencies, dated prices, normalization and explicit unknowns | Planned |
 | MS-06 | services/suppliers-quotes | suppliers_db | Supplier relevance, coverage, published offers versus confirmed quotes, conditions and contact provenance | Planned |
