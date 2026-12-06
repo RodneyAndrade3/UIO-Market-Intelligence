@@ -8,8 +8,10 @@ output "application_hosts" {
 output "messaging_contract" {
   value = {
     qa_stage = "partial", studies_environment = {
-      UIO_QA_STAGE   = "partial", UIO_DELIVERY_ENABLED = "false", MESSAGING_PROFILE = "qa-partial"
-    }, studies_files = {}, n8n_environment = {}
+      UIO_QA_STAGE         = var.enable_studies_broker_delivery ? "full" : "partial"
+      UIO_DELIVERY_ENABLED = tostring(var.enable_studies_broker_delivery)
+      MESSAGING_PROFILE    = var.enable_studies_broker_delivery ? "mtls" : "qa-partial"
+    }, studies_files       = {}, n8n_environment = {}
   }
 }
 output "future_messaging_attachment" {

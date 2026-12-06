@@ -69,3 +69,15 @@ USD, Linux x86 us-east-1, tarifas de referencia consultadas el 2026-12-01; presu
 | Subtotal anterior | ~1.1831 | 143.9444 |
 
 **Subtotal incompleto**: añadir RDS automatización Multi-AZ/20 GB/backups (obtener cotización regional), snapshot EBS y recuperación duplicada, S3/custodia externa, KMS, secretos, logs/alarms, transferencia inter-AZ, NAT por GB, ECR y créditos T3. NLB interno opcional añade horas + NLCU si se elige. NAT/ALB/RDS de MS-01/MS-02 siguen en la base; no se vuelven a contar como creación de esta extensión, pero siguen facturando fuera de sesión. No hay ahorro EKS que contabilizar porque la QA EC2 no tiene EKS. Coste total aprobable pendiente de esos precios, volúmenes/retención/tráfico medidos y ventana real. Detener EC2 no elimina costes retenidos ni RDS/NAT/ALB. Custodia y restauración deben funcionar incluso tras reset del lab.
+
+## Conexión de MS-02 para el primer envío en QA
+
+La salida de MS-02 y la entrada de los brokers se revisan en sus respectivos estados de Terraform. Cada plan de red solo agrega TCP 9093 y 5671 entre los dos grupos de seguridad privados. Conservar `enable_studies_broker_delivery=false` durante la preparación. La versión de Secrets Manager con la identidad mTLS de MS-02 se prepara por separado y el servicio continúa fijado a la versión parcial.
+
+Antes de habilitar el envío, capturar el estado del evento restaurado en PostgreSQL con la consulta de solo lectura que genera `python infra/terraform/qa/verify_studies_relay.py sql <event-id>`. Pasar el resultado por `database_snapshot` en el host para conservar una huella de la carga útil. Capturar los offsets finales de las tres particiones de `uio.qa.studies.StudyCreated.v1` y los contadores de la cola `uio.qa.n8n.study-registration.v1` y su DLQ. Usar comprobaciones pasivas de RabbitMQ y guardar la evidencia en una ubicación privada. Validar la captura con `python infra/terraform/qa/verify_studies_relay.py baseline before.json`.
+
+Con la aprobación para activar el envío, regenerar el plan con la versión inmutable del secreto preparado y `enable_studies_broker_delivery=true`. Si las reglas ya existen, el plan debe actualizar solo el documento y la asociación SSM de MS-02 sobre la misma instancia. Suspender creaciones de estudios durante la prueba para atribuir el incremento de offsets al evento restaurado.
+
+Con n8n apagado, tomar otra captura después de que MS-02 termine el procesamiento. `python infra/terraform/qa/verify_studies_relay.py verify before.json after.json` verifica el mismo evento y la misma carga útil, un registro nuevo en Kafka, un comando lógico con identificador determinista y un solo mensaje listo en RabbitMQ. La cola debe tener cero consumidores, la DLQ debe seguir vacía y no debe haberse producido un resultado de notificación. La medición de un solo registro físico corresponde a este ensayo controlado.
+
+Si se necesita volver al modo parcial, regenerar el plan con `enable_studies_broker_delivery=false` y la versión anterior del secreto de MS-02. La reversión frena envíos futuros. Los mensajes y estados ya confirmados se conservan.
