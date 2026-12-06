@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Configuration;
 class GeographyClientConfiguration {
     @Bean(destroyMethod = "shutdownNow")
     ManagedChannel geographyChannel(@Value("${uio.geography.host:geography-competition}") String host,
-            @Value("${uio.geography.port:9092}") int port, @Value("${uio.studies.certificate}") File certificate,
+            @Value("${uio.geography.port:9091}") int port, @Value("${uio.studies.certificate}") File certificate,
             @Value("${uio.studies.private-key}") File privateKey,
             @Value("${uio.studies.trust-certificate}") File trustCertificate) throws SSLException {
         return NettyChannelBuilder.forAddress(host, port).sslContext(GrpcSslContexts.forClient()

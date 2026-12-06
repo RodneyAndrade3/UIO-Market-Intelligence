@@ -31,7 +31,7 @@ management:
           include: readinessState,db
 uio:
   grpc:
-    port: ${GEOGRAPHY_GRPC_PORT:9092}
+    port: ${GEOGRAPHY_GRPC_PORT:9091}
     certificate: ${SERVICE_CERTIFICATE}
     private-key: ${SERVICE_PRIVATE_KEY}
     trust-certificate: ${SERVICE_TRUST_CERTIFICATE}
