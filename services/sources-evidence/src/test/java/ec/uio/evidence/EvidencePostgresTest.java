@@ -7,8 +7,10 @@ import ec.uio.evidence.application.StudyAuthorization;
 import ec.uio.evidence.application.StudyAuthorization.Access;
 import ec.uio.evidence.application.StudyAuthorization.Actor;
 import ec.uio.evidence.application.StudyAuthorization.Authorized;
+import ec.uio.evidence.application.StudyAuthorization.StudyArea;
 import ec.uio.evidence.domain.EvidenceProblem;
 import ec.uio.evidence.domain.EvidenceValue;
+import ec.uio.evidence.domain.EvidenceValue.Establishment;
 import ec.uio.evidence.domain.EvidenceValue.Price;
 import ec.uio.evidence.domain.EvidenceValue.Supplier;
 import ec.uio.evidence.domain.EvidenceValue.TaxStatus;
@@ -32,7 +34,6 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -75,7 +76,7 @@ class EvidencePostgresTest {
             foreignStudy, randomUUID());
     private final DestinationDouble destination = new DestinationDouble();
     private final StudyAuthorization authority = (request, operation) -> new Authorized(request.studyId(),
-            owners.get(request.studyId()), REVISION, "cafeteria");
+            owners.get(request.studyId()), REVISION, "cafeteria", new StudyArea(-0.2202, -78.5123, 500));
     private final EvidenceService service = service();
 
     @BeforeAll
@@ -250,6 +251,96 @@ class EvidencePostgresTest {
         return new EvidenceService(store, authority, destination, CLOCK);
     }
 
+    @Test
+    void importsNormalAndPromotionalPricesButStopsIdenticalRows() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String regular = row("Coffee", "5");
+        String promotional = regular.replace(",false,UNKNOWN", ",true,UNKNOWN");
+        var duplicate = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + regular + promotional + regular));
+        assertEquals(ImportState.INVALID, duplicate.state());
+        assertNull(duplicate.rows().get(1).error());
+        assertEquals("Duplicate evidence", duplicate.rows().get(2).error());
+
+        var staged = service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + regular + promotional));
+        var confirmed = service.confirmImport(access, staged.id(), true);
+        assertEquals(2, confirmed.evidenceIds().size());
+        var imported = confirmed.evidenceIds().stream().map(id -> service.read(access, id).current().value().price())
+                .toList();
+        assertEquals(List.of(false, true), imported.stream().map(Price::promotion).toList());
+        assertEquals(imported.getFirst().amount(), imported.getLast().amount());
+        assertEquals(ImportState.INVALID, service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + promotional)).state());
+    }
+
+    @Test
+    void preservesSupplierQuoteTermsAndRejectsExactDuplicates() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String header = "name,input,location,coverage,contactReference,unit,minimumQuantity,currency,amount,"
+                + "unknownReason,validThrough,delivery,conditions\r\n";
+        String quote = "Synthetic supplier,beans,Quito,Quito,,kg,1,USD,12,,2026-11-01,Pickup,Payment on delivery\r\n";
+        String alternate = quote.replace("2026-11-01,Pickup,Payment on delivery",
+                "2026-12-01,Delivery,Prepaid");
+        var batch = service.prepare(access, randomUUID(), source, Type.SUPPLIER, csv(header + quote + alternate));
+        assertEquals(ImportState.PREPARED, batch.state());
+        assertEquals(2, service.confirmImport(access, batch.id(), true).evidenceIds().size());
+        assertEquals(ImportState.INVALID, service.prepare(access, randomUUID(), source, Type.SUPPLIER,
+                csv(header + alternate)).state());
+    }
+
+    @Test
+    void checksEstablishmentLengthAttributionAndAuthorizedWgs84Area() {
+        UUID source = createSource(Method.MANUAL, rights(true, true, false));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), source,
+                establishment("x".repeat(201), "-0.2202", "-78.5123")));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), source,
+                establishment("Cafe outside", "-0.226", "-78.5123")));
+        UUID badSource = randomUUID();
+        service.register(access, badSource, new SourceDetails("synthetic://attribution", Method.MANUAL, "Quito",
+                "Owner declaration", "a".repeat(501), OBSERVED, OBSERVED), rights(true, true, false));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), badSource,
+                establishment("Cafe", "-0.2202", "-78.5123")));
+        var item = service.enter(access, randomUUID(), source, establishment("Cafe inside", "-0.2245", "-78.5123"));
+        service.review(access, item.current().id(), 1, Decision.VERIFY, "Verified", null);
+        assertEquals(PublicationState.PENDING,
+                service.requestPublication(access, randomUUID(), item.current().id(), false).state());
+    }
+
+    @Test
+    void preservesDefinitiveRejectionAndRequeuesCorrectedBatchWithUnchangedRows() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        var prepared = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + row("Coffee", "3") + row("Sugar", "2")));
+        var batch = service.confirmImport(access, prepared.id(), true);
+        for (UUID item : batch.evidenceIds()) {
+            service.review(access, item, 1, Decision.VERIFY, "Verified", null);
+        }
+        UUID rejectedCommand = randomUUID();
+        service.requestPublication(access, rejectedCommand, batch.id(), true);
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.review(access, batch.evidenceIds().getFirst(), 2,
+                Decision.CORRECT, "Pending", price(BigDecimal.TEN)));
+        destination.rejection = "INVALID_PRICE_OBSERVATION";
+        var rejected = service.retryPublication(access, rejectedCommand);
+        assertEquals(PublicationState.REJECTED, rejected.state());
+        assertEquals("INVALID_PRICE_OBSERVATION", rejected.rejection().code());
+        assertEquals(rejected, service().retryPublication(access, rejectedCommand));
+        assertEquals(rejected, service().requestPublication(access, rejectedCommand, batch.id(), true));
+        assertEquals(1, destination.calls);
+        assertKind(EvidenceProblem.Kind.CONFLICT,
+                () -> service.requestPublication(access, randomUUID(), batch.id(), true));
+
+        UUID changed = batch.evidenceIds().getFirst();
+        service.review(access, changed, 2, Decision.CORRECT, "Corrected price", price(BigDecimal.TEN));
+        service.review(access, changed, 3, Decision.VERIFY, "Verified correction", null);
+        destination.rejection = null;
+        UUID nextCommand = randomUUID();
+        assertEquals(PublicationState.PENDING, service.requestPublication(access, nextCommand, batch.id(), true).state());
+        assertEquals(PublicationState.CONFIRMED, service.retryPublication(access, nextCommand).state());
+        assertEquals(List.of(4, 2), destination.last.rows().stream().map(row -> row.evidence().version()).toList());
+        assertEquals(rejected, service().readPublication(access, rejectedCommand));
+        assertEquals(1, destination.applied.size());
+    }
+
     private UUID createSource(Method method, Rights rights) {
         UUID id = randomUUID();
         service.register(access, id, new SourceDetails("synthetic://owner-records", method, "Bounded Quito pilot",
@@ -270,6 +361,11 @@ class EvidencePostgresTest {
                 amount == null ? "Not observed" : null, study, false, TaxStatus.UNKNOWN), null);
     }
 
+    private static EvidenceValue establishment(String name, String latitude, String longitude) {
+        return new EvidenceValue(new Establishment(name, "cafeteria", "Quito", new BigDecimal(latitude),
+                new BigDecimal(longitude)), null, null);
+    }
+
     private String row(String product, String amount) {
         return product + ",Bag,1,kg,USD," + amount + "," + (amount.isEmpty() ? "Not observed" : "") + "," + study
                 + ",false,UNKNOWN\r\n";
@@ -283,18 +379,22 @@ class EvidencePostgresTest {
         private final Map<UUID, Receipt> applied = new java.util.HashMap<>();
         private int calls;
         private Publication last;
+        private String rejection;
 
         @Override
-        public Optional<Receipt> apply(Publication command, Actor actor) {
+        public Outcome apply(Publication command, Actor actor) {
             last = command;
             assertFalse(command.rows().isEmpty());
             assertEquals(command.actor(), actor.accountId());
             calls++;
+            if (rejection != null) {
+                return new Rejected(rejection);
+            }
             Receipt receipt = applied.computeIfAbsent(command.commandId(), id -> new Receipt(id, command.studyId(),
                     command.type(), randomUUID(), NOW, command.rows().size(), command.rows().stream()
                             .map(row -> new AppliedItem(row.evidence().id(), row.evidence().version(), randomUUID()))
                             .toList()));
-            return calls == 1 ? Optional.empty() : Optional.of(receipt);
+            return calls == 1 ? new Pending() : new Applied(receipt);
         }
     }
 }

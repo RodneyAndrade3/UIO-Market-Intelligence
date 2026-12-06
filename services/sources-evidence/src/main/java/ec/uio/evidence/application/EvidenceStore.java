@@ -20,7 +20,7 @@ public interface EvidenceStore {
         Optional<Evidence> evidence(UUID id);
         List<Evidence> history(UUID id);
         void add(Evidence evidence);
-        boolean duplicate(Type type, String key, UUID except);
+        boolean duplicate(Type type, String fingerprint, UUID except);
         Optional<StoredBatch> batch(UUID id);
         void add(StoredBatch batch);
         void confirm(Batch batch);
@@ -28,7 +28,7 @@ public interface EvidenceStore {
         boolean alreadyQueued(UUID targetId, List<PublicationVersion> versions);
         boolean evidencePending(UUID evidenceId);
         void add(Publication publication);
-        void confirm(Publication publication);
+        void recordOutcome(Publication publication);
     }
 
     record StoredBatch(Batch batch, String digest) { }

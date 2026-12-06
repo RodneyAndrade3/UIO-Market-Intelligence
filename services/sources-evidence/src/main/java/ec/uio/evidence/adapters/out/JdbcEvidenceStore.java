@@ -6,13 +6,10 @@ import ec.uio.evidence.domain.EvidenceValue.Type;
 import ec.uio.evidence.domain.Records.Batch;
 import ec.uio.evidence.domain.Records.Evidence;
 import ec.uio.evidence.domain.Records.Publication;
+import ec.uio.evidence.domain.Records.PublicationRejection;
 import ec.uio.evidence.domain.Records.Receipt;
 import ec.uio.evidence.domain.Records.Review;
 import ec.uio.evidence.domain.Records.Source;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -93,7 +90,7 @@ public final class JdbcEvidenceStore implements EvidenceStore {
                     studyId, evidence.id(), evidence.version(), evidence.sourceId(), evidence.sourceVersion(),
                     evidence.batchId(), json.writeValueAsString(evidence));
             String key = evidence.review() == Review.DISCARDED ? null
-                    : hash(evidence.value().duplicateKey(evidence.observedOn()));
+                    : evidence.value().fingerprint(evidence.observedOn());
             jdbc.update("""
                     insert into evidence.current_key values (?, ?, ?, ?, ?)
                     on conflict (study_id, id) do update set version = excluded.version,
@@ -102,11 +99,11 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         }
 
         @Override
-        public boolean duplicate(Type type, String key, UUID except) {
+        public boolean duplicate(Type type, String fingerprint, UUID except) {
             return Boolean.TRUE.equals(jdbc.queryForObject("""
                     select exists(select 1 from evidence.current_key
                     where study_id = ? and type = ? and fingerprint = ? and id is distinct from ?::uuid)
-                    """, Boolean.class, studyId, type.name(), hash(key), except));
+                    """, Boolean.class, studyId, type.name(), fingerprint, except));
         }
 
         @Override
@@ -132,10 +129,16 @@ public final class JdbcEvidenceStore implements EvidenceStore {
 
         @Override
         public Optional<Publication> publication(UUID commandId) {
-            return jdbc.query("select request, receipt from evidence.publication where study_id = ? and command_id = ?",
+            return jdbc.query("""
+                    select request, receipt, rejection from evidence.publication where study_id = ? and command_id = ?
+                    """,
                     (row, index) -> {
                         Publication request = read(row.getString(1), Publication.class);
                         String receipt = row.getString(2);
+                        String rejection = row.getString(3);
+                        if (rejection != null) {
+                            return request.reject(read(rejection, PublicationRejection.class));
+                        }
                         return receipt == null ? request : request.confirm(read(receipt, Receipt.class));
                     }, studyId, commandId).stream().findFirst();
         }
@@ -143,19 +146,26 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         @Override
         public boolean alreadyQueued(UUID targetId, List<PublicationVersion> versions) {
             return Boolean.TRUE.equals(jdbc.queryForObject("""
-                    select exists(select 1 from evidence.publication where study_id = ? and target_id = ?)
-                    """, Boolean.class, studyId, targetId))
-                || versions.stream().anyMatch(item -> Boolean.TRUE.equals(jdbc.queryForObject("""
-                    select exists(select 1 from evidence.publication_item
-                    where study_id = ? and evidence_id = ? and version = ?)
-                    """, Boolean.class, studyId, item.id(), item.version())));
+                    select exists(
+                        select 1 from evidence.publication p
+                        where p.study_id = ? and p.target_id = ?
+                        and (p.rejection is null or not exists (
+                            select 1 from evidence.publication_item previous
+                            where previous.study_id = p.study_id and previous.command_id = p.command_id
+                            and not exists (
+                                select 1 from jsonb_to_recordset(?::jsonb) as candidate(id uuid, version integer)
+                                where candidate.id = previous.evidence_id and candidate.version = previous.version
+                            )
+                        ))
+                    )
+                    """, Boolean.class, studyId, targetId, json.writeValueAsString(versions)));
         }
 
         @Override
         public boolean evidencePending(UUID evidenceId) {
             return Boolean.TRUE.equals(jdbc.queryForObject("""
                     select exists(select 1 from evidence.publication_item join evidence.publication using (study_id, command_id)
-                    where study_id = ? and evidence_id = ? and receipt is null)
+                    where study_id = ? and evidence_id = ? and receipt is null and rejection is null)
                     """, Boolean.class, studyId, evidenceId));
         }
 
@@ -170,9 +180,13 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         }
 
         @Override
-        public void confirm(Publication publication) {
-            jdbc.update("update evidence.publication set receipt = ?::jsonb where study_id = ? and command_id = ?",
-                    json.writeValueAsString(publication.receipt()), studyId, publication.commandId());
+        public void recordOutcome(Publication publication) {
+            jdbc.update("""
+                    update evidence.publication set receipt = ?::jsonb, rejection = ?::jsonb
+                    where study_id = ? and command_id = ?
+                    """, publication.receipt() == null ? null : json.writeValueAsString(publication.receipt()),
+                    publication.rejection() == null ? null : json.writeValueAsString(publication.rejection()),
+                    studyId, publication.commandId());
         }
     }
 
@@ -180,12 +194,4 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         return json.readValue(document, type);
     }
 
-    private static String hash(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException error) {
-            throw new IllegalStateException(error);
-        }
-    }
 }

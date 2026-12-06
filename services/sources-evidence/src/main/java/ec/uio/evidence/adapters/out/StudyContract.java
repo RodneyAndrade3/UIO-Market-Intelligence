@@ -33,7 +33,8 @@ public final class StudyContract implements StudyAuthorization {
             StudyRevision revision = result.getRevision();
             return new Authorized(UUID.fromString(result.getStudyId()), UUID.fromString(result.getOwnerAccountId()),
                     new Fence(revision.getStudyVersion(), revision.getControlEpoch(), revision.getScopeReference(),
-                            revision.getScopeVersion()), result.getActivityCode());
+                            revision.getScopeVersion()), result.getActivityCode(),
+                    new StudyArea(result.getCenterLatitude(), result.getCenterLongitude(), result.getMaxRadiusM()));
         } catch (StatusRuntimeException error) {
             throw switch (error.getStatus().getCode()) {
                 case NOT_FOUND, PERMISSION_DENIED, UNAUTHENTICATED -> EvidenceProblem.hidden();

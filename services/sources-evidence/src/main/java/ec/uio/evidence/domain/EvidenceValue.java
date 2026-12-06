@@ -1,8 +1,12 @@
 package ec.uio.evidence.domain;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.Currency;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -25,20 +29,29 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
         return price != null ? Type.PRICE : Type.SUPPLIER;
     }
 
-    public String duplicateKey(LocalDate observedOn) {
-        return switch (type()) {
-            case ESTABLISHMENT -> key(establishment.name, establishment.address);
+    public String fingerprint(LocalDate observedOn) {
+        String key = switch (type()) {
+            case ESTABLISHMENT -> key(establishment.name.toLowerCase(Locale.ROOT),
+                    establishment.address.toLowerCase(Locale.ROOT));
             case PRICE -> key(price.establishmentId, price.product, price.presentation, price.quantity, price.unit,
-                    price.currency, observedOn);
-            case SUPPLIER -> key(supplier.name, supplier.input, supplier.unit, supplier.minimumQuantity,
-                    supplier.currency, observedOn);
+                    price.currency, price.amount, price.unknownReason, price.promotion, price.taxStatus, observedOn);
+            case SUPPLIER -> key(supplier.name, supplier.input, supplier.location, supplier.coverage,
+                    supplier.contactReference, supplier.unit, supplier.minimumQuantity, supplier.currency,
+                    supplier.amount, supplier.unknownReason, supplier.validThrough, supplier.delivery,
+                    supplier.conditions, observedOn);
         };
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(key.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     private static String key(Object... parts) {
         var result = new StringBuilder();
         for (Object part : parts) {
-            String value = part == null ? "" : part.toString().strip().toLowerCase(Locale.ROOT);
+            String value = part == null ? "" : part.toString();
             result.append(value.length()).append(':').append(value);
         }
         return result.toString();

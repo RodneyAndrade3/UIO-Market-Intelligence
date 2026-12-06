@@ -15,6 +15,7 @@ import ec.uio.evidence.domain.Records.ImportRow;
 import ec.uio.evidence.domain.Records.ImportState;
 import ec.uio.evidence.domain.Records.Method;
 import ec.uio.evidence.domain.Records.Publication;
+import ec.uio.evidence.domain.Records.PublicationRejection;
 import ec.uio.evidence.domain.Records.PublicationRow;
 import ec.uio.evidence.domain.Records.PublicationState;
 import ec.uio.evidence.domain.Records.Review;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import net.sf.geographiclib.Geodesic;
 
 import static ec.uio.evidence.domain.EvidenceProblem.conflict;
 import static ec.uio.evidence.domain.EvidenceProblem.hidden;
@@ -236,14 +238,15 @@ public final class EvidenceService {
             List<Evidence> items = importBatch
                     ? confirmedBatch(records, targetId).evidenceIds().stream().map(id -> evidence(records, id)).toList()
                     : List.of(evidence(records, targetId));
-            List<PublicationRow> rows = items.stream().map(item -> publicationRow(records, item, importBatch)).toList();
+            List<PublicationRow> rows = items.stream().map(item -> publicationRow(records, item, importBatch, scope))
+                    .toList();
             var versions = items.stream().map(item -> new EvidenceStore.PublicationVersion(item.id(), item.version()))
                     .toList();
             if (records.alreadyQueued(targetId, versions)) {
-                throw conflict("Publication already has a command identifier");
+                throw conflict("Publication already has a command identifier for these revisions");
             }
             Publication pending = new Publication(commandId, scope.studyId(), targetId, items.getFirst().value().type(),
-                    scope.revision(), scope.owner(), clock.instant(), rows, null);
+                    scope.revision(), scope.owner(), clock.instant(), rows, null, null);
             records.add(pending);
             return pending;
         });
@@ -254,17 +257,22 @@ public final class EvidenceService {
         return inStudy(access, Operation.WRITE, (records, scope) -> {
             Publication saved = publication(records, commandId);
             checkPublication(records, saved);
-            if (saved.receipt() != null) {
+            if (saved.state() != PublicationState.PENDING) {
                 return status(saved);
             }
             if (!saved.fence().equals(scope.revision())) {
                 throw conflict("Study revision changed while publication was pending");
             }
-            return destination.apply(saved, access.actor()).map(receipt -> {
-                Publication confirmed = saved.confirm(receipt);
-                records.confirm(confirmed);
-                return status(confirmed);
-            }).orElseGet(() -> status(saved));
+            Publication outcome = switch (destination.apply(saved, access.actor())) {
+                case Destination.Applied applied when saved.matches(applied.receipt()) -> saved.confirm(applied.receipt());
+                case Destination.Rejected rejected ->
+                    saved.reject(new PublicationRejection(rejected.code(), clock.instant()));
+                default -> saved;
+            };
+            if (outcome != saved) {
+                records.recordOutcome(outcome);
+            }
+            return status(outcome);
         });
     }
 
@@ -278,14 +286,15 @@ public final class EvidenceService {
         });
     }
 
-    private PublicationRow publicationRow(Study records, Evidence item, boolean batch) {
+    private PublicationRow publicationRow(Study records, Evidence item, boolean batch, Authorized scope) {
         Source current = source(records, item.sourceId());
         check(current, Use.STORAGE, Use.REDISTRIBUTION);
         if (item.review() != Review.VERIFIED || (item.batchId() != null) != batch) {
             throw conflict("Verify all evidence and publish imports as a whole batch");
         }
-        return new PublicationRow(item, records.source(item.sourceId(), item.sourceVersion()).orElseThrow(),
-                current.version());
+        Source provenance = records.source(item.sourceId(), item.sourceVersion()).orElseThrow();
+        validateValue(item.value(), provenance, scope);
+        return new PublicationRow(item, provenance, current.version());
     }
 
     private void checkPublication(Study records, Publication publication) {
@@ -300,7 +309,7 @@ public final class EvidenceService {
         }
         try {
             validateValue(row.value(), source, scope);
-            String key = row.value().duplicateKey(source.details().observedOn());
+            String key = row.value().fingerprint(source.details().observedOn());
             if (!keys.add(key) || records.duplicate(row.value().type(), key, null)) {
                 return row.withError("Duplicate evidence");
             }
@@ -313,13 +322,27 @@ public final class EvidenceService {
     private static void validateValue(EvidenceValue value, Source source, Authorized scope) {
         Records.validateDate(value, source.details().observedOn());
         var establishment = value.establishment();
-        if (establishment != null && !establishment.activity().equals(scope.activityCode())) {
+        if (establishment == null) {
+            return;
+        }
+        if (establishment.name().length() > 200 || source.details().attribution().length() > 500) {
+            throw invalid("Establishment name is limited to 200 characters and attribution to 500");
+        }
+        if (!establishment.activity().equals(scope.activityCode())) {
             throw invalid("Establishment activity must match the study");
+        }
+        if (establishment.latitude() != null) {
+            var area = scope.area();
+            double distance = Geodesic.WGS84.Inverse(area.latitude(), area.longitude(),
+                    establishment.latitude().doubleValue(), establishment.longitude().doubleValue()).s12;
+            if (distance > area.radiusMeters()) {
+                throw invalid("Establishment coordinates are outside the authorized study area");
+            }
         }
     }
 
     private static void rejectDuplicate(Study records, EvidenceValue value, LocalDate observedOn, UUID except) {
-        if (records.duplicate(value.type(), value.duplicateKey(observedOn), except)) {
+        if (records.duplicate(value.type(), value.fingerprint(observedOn), except)) {
             throw conflict("Duplicate evidence");
         }
     }
@@ -337,7 +360,7 @@ public final class EvidenceService {
 
     private static PublicationView status(Publication saved) {
         return new PublicationView(saved.commandId(), saved.targetId(), saved.type(), saved.state(),
-                saved.requestedAt(), saved.receipt());
+                saved.requestedAt(), saved.receipt(), saved.rejection());
     }
 
     private static Batch confirmedBatch(Study records, UUID id) {
@@ -413,5 +436,6 @@ public final class EvidenceService {
                                List<Evidence> history) { }
 
     public record PublicationView(UUID commandId, UUID targetId, EvidenceValue.Type type, PublicationState state,
-                                  java.time.Instant requestedAt, Records.Receipt receipt) { }
+                                  java.time.Instant requestedAt, Records.Receipt receipt,
+                                  PublicationRejection rejection) { }
 }

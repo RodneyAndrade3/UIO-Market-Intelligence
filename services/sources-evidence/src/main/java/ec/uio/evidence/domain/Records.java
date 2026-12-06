@@ -19,7 +19,7 @@ public final class Records {
     public enum Review { PENDING, VERIFIED, DISCARDED }
     public enum Decision { VERIFY, CORRECT, DISCARD }
     public enum ImportState { PREPARED, INVALID, CONFIRMED }
-    public enum PublicationState { PENDING, CONFIRMED }
+    public enum PublicationState { PENDING, CONFIRMED, REJECTED }
 
     public record Rights(boolean storage, boolean display, boolean redistribution, boolean modelUse,
                          String approvalReference, Instant validUntil, boolean revoked) {
@@ -121,21 +121,40 @@ public final class Records {
 
     public record PublicationRow(Evidence evidence, Source source, int policyVersion) { }
 
+    public record PublicationRejection(String code, Instant recordedAt) {
+        public PublicationRejection {
+            if (code == null || !code.matches("[A-Z][A-Z0-9_]{0,63}") || recordedAt == null) {
+                throw invalid("Invalid publication rejection");
+            }
+        }
+    }
+
     public record Publication(UUID commandId, UUID studyId, UUID targetId, EvidenceValue.Type type, Fence fence,
-                              UUID actor, Instant requestedAt, List<PublicationRow> rows, Receipt receipt) {
+                              UUID actor, Instant requestedAt, List<PublicationRow> rows, Receipt receipt,
+                              PublicationRejection rejection) {
         public Publication {
             rows = List.copyOf(rows);
+            if (receipt != null && rejection != null) {
+                throw EvidenceProblem.conflict("Publication cannot be confirmed and rejected");
+            }
         }
 
         public PublicationState state() {
+            if (rejection != null) {
+                return PublicationState.REJECTED;
+            }
             return receipt == null ? PublicationState.PENDING : PublicationState.CONFIRMED;
         }
 
+        public boolean matches(Receipt confirmation) {
+            return confirmation != null && commandId.equals(confirmation.commandId())
+                    && studyId.equals(confirmation.studyId()) && type == confirmation.type()
+                    && confirmation.receiptId() != null && confirmation.appliedAt() != null
+                    && confirmation.appliedCount() == rows.size() && matchesItems(confirmation);
+        }
+
         public Publication confirm(Receipt confirmation) {
-            if (!commandId.equals(confirmation.commandId()) || !studyId.equals(confirmation.studyId())
-                    || type != confirmation.type() || confirmation.receiptId() == null
-                    || confirmation.appliedAt() == null || confirmation.appliedCount() != rows.size()
-                    || !matchesItems(confirmation)) {
+            if (rejection != null || !matches(confirmation)) {
                 throw EvidenceProblem.conflict("Destination receipt does not match the publication");
             }
             if (receipt != null) {
@@ -144,7 +163,14 @@ public final class Records {
                 }
                 return this;
             }
-            return new Publication(commandId, studyId, targetId, type, fence, actor, requestedAt, rows, confirmation);
+            return new Publication(commandId, studyId, targetId, type, fence, actor, requestedAt, rows, confirmation, null);
+        }
+
+        public Publication reject(PublicationRejection outcome) {
+            if (receipt != null || (rejection != null && !rejection.equals(outcome))) {
+                throw EvidenceProblem.conflict("Publication already has a different final outcome");
+            }
+            return new Publication(commandId, studyId, targetId, type, fence, actor, requestedAt, rows, null, outcome);
         }
 
         private boolean matchesItems(Receipt confirmation) {

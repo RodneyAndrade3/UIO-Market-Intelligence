@@ -48,7 +48,7 @@ each new operation and reuse it for a retry of that operation.
 | `POST /imports/{batchId}/confirm` | JSON `{"confirmed":true}`, creates all pending evidence in one transaction |
 | `PUT /publications/{commandId}` | JSON `targetId` and `importBatch`. Target a verified manual item or a batch with every item verified |
 | `POST /publications/{commandId}/dispatch` | Attempt delivery or replay by the same command ID |
-| `GET /publications/{commandId}` | Read the durable phase and the eventual owner receipt |
+| `GET /publications/{commandId}` | Read the durable phase and the owner receipt or definitive rejection |
 
 The source describes an owner-provided record. Use `CSV` for import.
 
@@ -88,7 +88,10 @@ establishments (MS-03 contract), 1,000 prices and 100 suppliers. The preparation
 retains typed rows and diagnostics. Confirmation rejects all rows together if any
 are invalid or if a concurrent import created a duplicate. The source observation date
 applies to every row in its batch. Use separate sources for distinct observation dates.
-Empty amounts require an explicit reason and remain null. An amount of zero is preserved.
+Price observations distinguish the amount, promotion, tax status and unknown reason.
+Supplier quotes also distinguish price and quote terms, including validity, delivery and conditions.
+Identical observations and quotes are duplicates. Empty amounts require an explicit reason
+and remain null. An amount of zero is preserved.
 
 ```csv
 name,activity,address,latitude,longitude
@@ -96,13 +99,23 @@ product,presentation,quantity,unit,currency,amount,unknownReason,establishmentId
 name,input,location,coverage,contactReference,unit,minimumQuantity,currency,amount,unknownReason,validThrough,delivery,conditions
 ```
 
+Before queuing establishments, MS-04 checks name and attribution length, the study
+activity and any WGS84 coordinates against the authorized study circle. MS-03 verifies
+the scope again when applying the command.
+
 The idempotency identity is the publication UUID. MS-04 commits the request before
-returning 202 and dispatch uses that recorded version of each item. If the owner times
-out or hasn't implemented the contract, the command stays pending. Retry dispatch
-with the original UUID. A study revision change blocks dispatch of the queued revision.
-An acknowledged command returns its original receipt on replay. Review and correction
-remain in the local evidence history after an acknowledgment. Reconciliation and
-republishing a previously delivered target are outside this first increment.
+returning 202 and dispatch uses that recorded version of each item. A timeout,
+missing or malformed receipt, or any other uncertain owner outcome keeps the command
+pending. Retry dispatch with the original UUID. A study revision change blocks
+dispatch of the queued revision.
+
+MS-03 returns definitive validation errors for invalid establishment fields, an
+out-of-scope location or activity, and invalid evidence revisions. These errors follow
+the owner receipt lookup and roll back the entire batch. MS-04 records the error code
+and time in a terminal `REJECTED` state. After correcting and verifying the affected
+evidence, queue the revised target with a new command UUID. Replay of a confirmed
+command returns its original receipt. Republishing a previously delivered target
+remains outside this increment.
 
 The MS-02 StudyAuthorization and MS-03 EstablishmentPublication protobuf snapshots
 come from [414a5d3](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/commit/414a5d393577d3d7a406e217bbb54dc6a103fdbc).
@@ -129,7 +142,7 @@ The CI workflow provides a disposable server and publishes JUnit reports.
 
 | Integration | Coverage |
 | --- | --- |
-| MS-04 and PostgreSQL | Real migration, concurrent confirmation, stale duplicates with rollback, audit revisions and durable publication status |
+| MS-04 and PostgreSQL | Real migrations, concurrent confirmation, promotion and quote variants, duplicate rollback, audit revisions and durable publication outcomes |
 | StudyAuthorization | Contract double, including owner and exact resource-to-study checks and local rights revocation |
-| MS-03 establishments | Protobuf contract over real gRPC to a double. Live combined Compose acceptance remains pending |
+| MS-03 establishments | Protobuf contract and definitive versus uncertain result classification tested over gRPC. The combined check also runs both services with the real study authority and disposable databases |
 | MS-05 prices and MS-06 suppliers | Typed destination doubles with missing prices and repeated receipts. No production endpoint is configured |
