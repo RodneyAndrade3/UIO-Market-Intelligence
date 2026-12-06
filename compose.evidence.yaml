@@ -1,0 +1,48 @@
+# Combine with compose.yaml and the MS-03 overlay for live study authorization and establishment receipts.
+services:
+  accounts-access:
+    environment:
+      UIO_EVIDENCE_HOST: sources-evidence
+  evidence-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: evidence_db
+      POSTGRES_USER: evidence_local
+      POSTGRES_PASSWORD: ${EVIDENCE_DB_PASSWORD:?Set EVIDENCE_DB_PASSWORD for this local database}
+    volumes:
+      - evidence-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, evidence_local, -d, evidence_db]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [evidence-data]
+  sources-evidence:
+    image: uio/sources-evidence:local
+    build: ./services/sources-evidence
+    environment:
+      DB_URL: jdbc:postgresql://evidence-db:5432/evidence_db
+      DB_USER: evidence_local
+      DB_PASSWORD: ${EVIDENCE_DB_PASSWORD:?Set EVIDENCE_DB_PASSWORD for this local database}
+      SERVICE_CERTIFICATE: /run/evidence-tls/evidence.crt
+      SERVICE_PRIVATE_KEY: /run/evidence-tls/evidence.key
+      SERVICE_TRUST_CERTIFICATE: /run/evidence-tls/ca.crt
+    volumes:
+      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/evidence.crt:/run/evidence-tls/evidence.crt:ro
+      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/evidence.key:/run/evidence-tls/evidence.key:ro
+      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/ca.crt:/run/evidence-tls/ca.crt:ro
+    depends_on:
+      evidence-db: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [integration, evidence-data]
+
+networks:
+  evidence-data:
+    internal: true
+
+volumes:
+  evidence-data:

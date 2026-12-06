@@ -1,0 +1,71 @@
+name: Sources and Evidence CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'services/sources-evidence/**'
+      - 'services/accounts-access/**'
+      - 'contracts/protobuf/uio/evidence/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/geography/**'
+      - '.github/workflows/sources-evidence-ci.yml'
+      - 'compose.evidence.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    name: MS-04 build, PostgreSQL and OCI image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.7-alpine
+        env:
+          POSTGRES_DB: evidence_db
+          POSTGRES_USER: evidence_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U evidence_test -d evidence_db"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      EVIDENCE_TEST_DB_USER: evidence_test
+      EVIDENCE_TEST_DB_PASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/sources-evidence/gradle.lockfile
+      - name: Verify protobuf snapshots and test with PostgreSQL
+        env:
+          EVIDENCE_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/evidence_db
+        run: |
+          set -eu
+          canonical=contracts/protobuf/uio/evidence/v1/evidence.proto
+          cmp "$canonical" services/accounts-access/src/main/proto/evidence.proto
+          cmp "$canonical" services/sources-evidence/src/main/proto/evidence.proto
+          for contract in studies/v1/study_authorization.proto geography/v1/establishment_publication.proto; do
+            if test -f "contracts/protobuf/uio/$contract"; then
+              cmp "contracts/protobuf/uio/$contract" "services/sources-evidence/src/main/proto/${contract##*/}"
+            fi
+          done
+          python3 scripts/ci_retry.py -- bash services/sources-evidence/gradlew -p services/sources-evidence --no-daemon --console=plain build postgresTest
+      - name: Build independent image
+        run: docker build -t uio/sources-evidence:ci services/sources-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: sources-evidence-tests
+          path: services/sources-evidence/build/test-results/*/TEST-*.xml
+          if-no-files-found: ignore
