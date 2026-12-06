@@ -1,3 +1,20 @@
+variable "enable_qa_notification_callback" {
+  description = "Opt MS-01 into the private signed callback using a pinned owner bundle."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_qa_notification_callback || var.enable_application_release
+    error_message = "The callback requires an MS-01 application release."
+  }
+}
+
+locals {
+  owner_runners = {
+    accounts-access = var.enable_qa_notification_callback ? "accounts_callback.py" : "host_service.py"
+    studies         = var.enable_studies_broker_delivery ? "studies_messaging.py" : "host_service.py"
+  }
+}
+
 # Only nonsecret release references/code enter the SSM document or Terraform state.
 # Updating the image/bundle document updates the service in place, not the EC2 host.
 resource "aws_ssm_document" "application" {
@@ -12,10 +29,13 @@ resource "aws_ssm_document" "application" {
       action = "aws:runShellScript", name = "ownerRelease"
       inputs = {
         timeoutSeconds = "180"
-        runCommand = [templatefile("${path.module}/bootstrap.sh.tftpl", {
-          config = base64encode(jsonencode(local.boot_config[each.key]))
-          runner = filebase64("${path.module}/host_service.py")
-        })]
+        runCommand = concat(local.owner_runners[each.key] != "host_service.py" ? [
+          "install -d -m 0700 /opt/uio-qa",
+          "umask 077; printf '%s' '${filebase64("${path.module}/host_service.py")}' | base64 --decode > /opt/uio-qa/partial_host_service.py",
+          ] : [], [templatefile("${path.module}/bootstrap.sh.tftpl", {
+            config = base64encode(jsonencode(local.boot_config[each.key]))
+            runner = filebase64(format("%s/%s", path.module, local.owner_runners[each.key]))
+        })])
       }
     }]
   })

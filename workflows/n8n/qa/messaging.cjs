@@ -66,6 +66,22 @@ function importCredential(env) {
     if (imported.error || imported.status !== 0) throw new Error('QA credential import failed');
   } finally { fs.rmSync(folder, {recursive: true, force: true}); }
 }
+function prepareWorkflow(env) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'uio-qa-workflow-'));
+  fs.chmodSync(folder, 0o700);
+  try {
+    const workflow = bindWorkflow(JSON.parse(fs.readFileSync(path.join(__dirname, 'study-registration.v1.json'), 'utf8')));
+    if (workflow.id !== 'uioStudyNotificationV1') throw new Error('Unexpected QA workflow ID');
+    const file = path.join(folder, 'workflow.json');
+    fs.writeFileSync(file, JSON.stringify(workflow), {mode: 0o600});
+    const steps = [['import:workflow', '--input=' + file], ['publish:workflow', '--id=' + workflow.id]];
+    for (const step of steps) {
+      const result = spawnSync('n8n', step, {env, stdio: 'ignore'});
+      if (result.error || result.status !== 0) throw new Error('QA workflow preparation failed');
+    }
+    console.log('QA workflow prepared');
+  } finally { fs.rmSync(folder, {recursive: true, force: true}); }
+}
 function main(args, env) {
   if (args[0] === 'render-workflow') {
     if (args.length !== 2) throw new Error('Specify the private output file');
@@ -77,6 +93,10 @@ function main(args, env) {
   const runtime = {...env, NODE_TLS_REJECT_UNAUTHORIZED: '1'};
   for (const name of secretNames) delete runtime[name];
   // Credentials are now in the encrypted n8n DB, not workflow-accessible environment expressions.
+  if (args.length === 1 && args[0] === 'prepare-workflow') {
+    prepareWorkflow(runtime);
+    return;
+  }
   const child = spawn('/docker-entrypoint.sh', args, {env: runtime, stdio: 'inherit'});
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
   child.on('error', () => { console.error('QA n8n startup failed'); process.exitCode = 1; });

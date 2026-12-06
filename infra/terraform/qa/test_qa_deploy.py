@@ -1,4 +1,5 @@
 """Automatic QA can consume only tested artifacts and update existing services."""
+import base64
 import copy
 import hashlib
 import json
@@ -36,11 +37,39 @@ class QaDeploymentBoundaryChecks(unittest.TestCase):
             bad=dict(env);bad[key]=value
             with self.subTest(key=key,value=value),self.assertRaises(ValueError):deploy_qa.verify_context(bad)
 
+    def owner_content(self, image, *, enabled=True, version='accepted-version'):
+        config={'owner':'studies','image':image,'secret_version':version,'secret_arn':'fixture-secret'}
+        data=base64.b64encode(json.dumps(config).encode()).decode()
+        setup=['install -d -m 0700 /opt/uio-qa',
+               "umask 077; printf '%s' 'fixture' | base64 --decode > /opt/uio-qa/partial_host_service.py"] if enabled else []
+        launch=f"printf '%s' '{data}' | base64 --decode > /opt/uio-qa/config.json"
+        return json.dumps({'mainSteps':[{'inputs':{'runCommand':[*setup,launch]}}]})
+
+    def test_automatic_release_preserves_active_features_and_the_secret_version(self):
+        plan=self.document()
+        before=self.owner_content('existing-image')
+        item={'address':'aws_ssm_document.application["studies"]','change':{
+            'actions':['update'],'before':{'content':before},'after':{'content':self.owner_content('new-image')}}}
+        plan['resource_changes']=[item]
+        deploy_qa.inspect_deployment_plan(plan)
+        for content in (self.owner_content('new-image',enabled=False),
+                        self.owner_content('new-image',version='different-version')):
+            item['change']['after']['content']=content
+            with self.assertRaisesRegex(ValueError,'preserve the active launcher and owner bundle'):
+                deploy_qa.inspect_deployment_plan(plan)
+
+    def test_host_probe_checks_activated_connections(self):
+        for owner in deploy_qa.OWNERS:
+            probe=deploy_qa.host_probe(owner,'tested-image',studies_delivery=True,accounts_callback=True)
+            compile(probe,'qa-probe','exec')
+            self.assertIn("INVALID_CALLBACK",probe)
+            self.assertIn("UIO_DELIVERY_ENABLED=true",probe)
+
     def document(self):
         return {'planned_values':{'root_module':{'resources':[
             {'mode':'managed','type':'aws_instance','values':{'associate_public_ip_address':False,'tags':{'Service':owner}}}
             for owner in deploy_qa.OWNERS]},'outputs':{'application_release_enabled':{'value':True}}},
-            'resource_changes':[{'address':f'aws_ssm_document.application["{owner}"]','change':{'actions':['update']}} for owner in deploy_qa.OWNERS]}
+            'resource_changes':[{'address':'aws_ssm_association.application["studies"]','change':{'actions':['update']}}]}
 
     def test_automatic_release_cannot_create_delete_or_modify_infrastructure(self):
         d=self.document();deploy_qa.inspect_deployment_plan(d)

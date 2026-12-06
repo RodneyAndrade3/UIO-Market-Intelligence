@@ -210,3 +210,60 @@ run "reject_arbitrary_shared_academy_identity" {
   }
   expect_failures = [var.instance_profiles]
 }
+
+run "only_studies_can_opt_in_to_private_broker_delivery" {
+  command = plan
+  variables {
+    studies_broker_security_group_id = "sg-00000000000000001"
+    enable_studies_broker_delivery   = true
+  }
+  override_resource {
+    target = aws_vpc.qa
+    values = { id = "vpc-00000000000000001" }
+  }
+  override_resource {
+    target          = aws_db_instance.owned["studies"]
+    override_during = plan
+    values          = { address = "studies.db.example.invalid" }
+  }
+  override_resource {
+    target          = aws_db_instance.owned["accounts-access"]
+    override_during = plan
+    values          = { address = "accounts.db.example.invalid" }
+  }
+  override_data {
+    target = data.aws_security_group.studies_brokers[0]
+    values = {
+      id     = "sg-00000000000000001"
+      vpc_id = "vpc-00000000000000001"
+      tags   = { Project = "UIO-Market-Intelligence", Environment = "qa", Service = "brokers" }
+    }
+  }
+  assert {
+    condition = (
+      output.messaging_contract.studies_environment.UIO_DELIVERY_ENABLED == "true" &&
+      output.messaging_contract.studies_environment.MESSAGING_PROFILE == "mtls" &&
+      output.qa_stage == "partial" &&
+      length(output.messaging_contract.n8n_environment) == 0 &&
+      length(jsondecode(aws_ssm_document.application["studies"].content).mainSteps[0].inputs.runCommand) == 3 &&
+      length(jsondecode(aws_ssm_document.application["accounts-access"].content).mainSteps[0].inputs.runCommand) == 1
+    )
+    error_message = "Opt in only the Studies host and keep QA automation off."
+  }
+  assert {
+    condition = (
+      toset([for rule in aws_vpc_security_group_egress_rule.studies_brokers : rule.from_port]) == toset([9093, 5671]) &&
+      alltrue([for rule in aws_vpc_security_group_egress_rule.studies_brokers :
+        rule.from_port == rule.to_port && rule.ip_protocol == "tcp" &&
+        rule.referenced_security_group_id == "sg-00000000000000001"
+      ])
+    )
+    error_message = "MS-02 can connect only to the two approved private TLS listeners."
+  }
+}
+
+run "reject_delivery_without_broker_group" {
+  command = plan
+  variables { enable_studies_broker_delivery = true }
+  expect_failures = [var.enable_studies_broker_delivery]
+}

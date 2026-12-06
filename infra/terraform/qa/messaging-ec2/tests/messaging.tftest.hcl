@@ -121,25 +121,55 @@ run "pin_proposed_automation_but_leave_it_stopped" {
   }
   variables {
     automation = {
-      execution_role_arn = "arn:aws:iam::000000000000:role/qa-execution"
-      task_role_arn      = "arn:aws:iam::000000000000:role/qa-task"
+      execution_role_arn = "arn:aws:iam::000000000000:role/LabRole"
       images             = { for name in ["n8n", "automation-adapter"] : name => "sha256:${sha256(name)}" }
       secrets = {
         for name, keys in {
           n8n                = ["DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER", "DB_POSTGRESDB_PASSWORD", "DB_POSTGRESDB_SSL_CA", "N8N_ENCRYPTION_KEY", "AUTOMATION_TOKEN", "UIO_N8N_RABBITMQ_CA", "UIO_N8N_RABBITMQ_CLIENT_CERT", "UIO_N8N_RABBITMQ_CLIENT_KEY", "UIO_N8N_RABBITMQ_KEY_PASSPHRASE"]
-          automation-adapter = ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET"]
+          automation-adapter = ["AUTOMATION_DB_URL", "AUTOMATION_TOKEN", "UIO_NOTIFICATION_CALLBACK_SECRET", "AUTOMATION_DB_TLS_CA", "UIO_CALLBACK_TLS_CA"]
         } : name => { for key in keys : key => "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${key == "AUTOMATION_TOKEN" ? "automation-shared" : name}-fixture:${key}::00000000-0000-4000-8000-000000000001" }
       }
     }
   }
   assert {
     condition = (
-      aws_ecs_service.automation[0].desired_count == 0 &&
+      aws_ecs_service.automation[0].desired_count == 0 && aws_ecs_task_definition.automation[0].task_role_arn == null &&
       !aws_ecs_service.automation[0].network_configuration[0].assign_public_ip &&
       alltrue([for container in jsondecode(aws_ecs_task_definition.automation[0].container_definitions) :
         can(regex("@sha256:[a-f0-9]{64}$", container.image)) && try(length(container.portMappings), 0) == 0
       ])
     )
     error_message = "The Fargate task must use pinned images, have no public entry and remain stopped."
+  }
+}
+
+run "keep_consumer_off_without_the_private_callback_route" {
+  command = plan
+  variables { automation_desired_count = 1 }
+  expect_failures = [var.automation_desired_count]
+}
+
+run "prepare_private_assets_without_a_task_or_secret_values" {
+  command = plan
+  variables { automation_accounts_security_group_id = "sg-00000000000000002" }
+  override_data {
+    target = data.aws_security_group.automation_accounts[0]
+    values = {
+      id     = "sg-00000000000000002"
+      vpc_id = "vpc-00000000000000001"
+      tags   = { Project = "UIO-Market-Intelligence", Environment = "qa", Service = "accounts-access" }
+    }
+  }
+  assert {
+    condition = (
+      length(aws_ecs_service.automation) == 0 &&
+      length(aws_ecr_repository.automation_image) == 2 &&
+      alltrue([for repository in aws_ecr_repository.automation_image : repository.image_tag_mutability == "IMMUTABLE"]) &&
+      length(aws_secretsmanager_secret.automation_bundle) == 3 &&
+      aws_vpc_security_group_ingress_rule.automation_callback[0].security_group_id == "sg-00000000000000002" &&
+      aws_vpc_security_group_ingress_rule.automation_callback[0].from_port == 8080 &&
+      aws_vpc_security_group_ingress_rule.automation_callback[0].cidr_ipv4 == null
+    )
+    error_message = "Prepare only private dependencies and keep the automation consumer absent."
   }
 }
