@@ -1,4 +1,4 @@
-"""CI deployment of tested artifacts to the existing partial QA hosts only."""
+"""CI deployment of tested artifacts to the existing QA hosts only."""
 import argparse
 import base64
 import hashlib
@@ -24,6 +24,21 @@ def verify_context(env):
         raise ValueError('Automatic deployment is restricted to the trusted qa branch after its push checks pass.')
 
 
+def owner_release_contract(content):
+    steps=json.loads(content)['mainSteps']
+    commands=steps[0]['inputs']['runCommand']
+    if len(steps)!=1 or len(commands) not in (1,3):
+        raise ValueError('Unexpected owner SSM release script.')
+    if len(commands)==3 and ' > /opt/uio-qa/partial_host_service.py' not in commands[1]:
+        raise ValueError('Unexpected owner SSM release launcher.')
+    match=re.search(r"printf '%s' '([A-Za-z0-9+/=]+)' \| base64 --decode > /opt/uio-qa/config\.json",commands[-1])
+    if not match:
+        raise ValueError('The owner SSM release is missing its pinned configuration.')
+    config=json.loads(base64.b64decode(match[1],validate=True))
+    config.pop('image')
+    return config,len(commands)==3
+
+
 def inspect_deployment_plan(document):
     verify_plan(document,'partial',topology='ec2')
     allowed={f'aws_ssm_{kind}.application["{owner}"]' for kind in ('document','association') for owner in OWNERS}
@@ -32,6 +47,11 @@ def inspect_deployment_plan(document):
         if actions in (['no-op'],['read']):continue
         if item['address'] not in allowed or actions!=['update']:
             raise ValueError('Automatic QA releases may only update the four existing owner SSM resources; infrastructure changes require separate review.')
+        if item['address'].startswith('aws_ssm_document.application['):
+            before=owner_release_contract(item['change']['before']['content'])
+            after=owner_release_contract(item['change']['after']['content'])
+            if before!=after:
+                raise ValueError('Automatic QA releases must preserve the active launcher and owner bundle. Reconcile the accepted manifest before deploying.')
     outputs=document['planned_values'].get('outputs',{})
     if outputs.get('application_release_enabled',{}).get('value') is not True:
         raise ValueError('Automatic QA deployment cannot create an initial environment or disable its accepted service release.')
@@ -71,21 +91,34 @@ def verify_registry_artifact(response, digest, expected_id, resolve_manifest=Non
         raise ValueError('The registry tag does not contain the exact image tested by this CI run; refusing to deploy a different artifact.')
 
 
-def host_probe(owner, image):
+def host_probe(owner, image, *, studies_delivery=False, accounts_callback=False):
     # Only checked image references enter this remote read-only probe; no secret values.
     return '''import json,subprocess
 from pathlib import Path
 d=json.loads(subprocess.check_output(['docker','inspect','uio-qa']))[0]
 assert d['State']['Running'] and d['State'].get('Health',{}).get('Status')=='healthy'
 assert d['Config']['Image']==EXPECTED_IMAGE and d['Config']['User']=='10001:10001' and d['HostConfig']['ReadonlyRootfs']
+if OWNER=='studies':
+ expected={'UIO_QA_STAGE=full','UIO_DELIVERY_ENABLED=true','MESSAGING_PROFILE=mtls'} if STUDIES_DELIVERY else {'UIO_QA_STAGE=partial','UIO_DELIVERY_ENABLED=false','MESSAGING_PROFILE=qa-partial'}
+ assert expected <= set(d['Config']['Env'])
 c=json.loads(Path('/opt/uio-qa/config.json').read_text())
 args=['docker','exec','uio-qa','curl','--fail','--silent','--max-time','8']
 if OWNER=='accounts-access':
  args+=['--cacert','/run/uio-tls/ca.crt','--resolve',c['hostname']+':8080:127.0.0.1','https://'+c['hostname']+':8080/actuator/health/readiness']
 else:args+=['http://127.0.0.1:8080/actuator/health/readiness']
 assert json.loads(subprocess.check_output(args))['status']=='UP'
+if OWNER=='accounts-access' and ACCOUNTS_CALLBACK:
+ import time,uuid
+ probe=['docker','exec','uio-qa','curl','--silent','--max-time','8','--cacert','/run/uio-tls/ca.crt',
+        '--resolve',c['hostname']+':8080:127.0.0.1',
+        '--header','Content-Type: application/json','--header','X-UIO-Timestamp: '+str(int(time.time())),
+        '--header','X-UIO-Nonce: '+str(uuid.uuid4()),'--header','X-UIO-Signature: '+'0'*64,
+        '--data','{}','--write-out',r'\\n%{http_code}','https://'+c['hostname']+':8080/api/v1/notification-outcomes']
+ body,status=subprocess.check_output(probe,text=True).rsplit('\\n',1)
+ assert status=='401' and json.loads(body).get('code')=='INVALID_CALLBACK'
 print(json.dumps({'healthy':True,'owner':OWNER}))
-'''.replace('EXPECTED_IMAGE',repr(image)).replace('OWNER',repr(owner))
+'''.replace('EXPECTED_IMAGE',repr(image)).replace('OWNER',repr(owner)).replace(
+        'STUDIES_DELIVERY',repr(studies_delivery)).replace('ACCOUNTS_CALLBACK',repr(accounts_callback))
 
 
 def main():
@@ -150,7 +183,10 @@ def main():
         while True:
             commands={}
             for owner in OWNERS:
-                code=host_probe(owner,registry+'/uio/qa/'+owner+'@'+new['app_digests'][owner]);encoded=base64.b64encode(code.encode()).decode()
+                code=host_probe(owner,registry+'/uio/qa/'+owner+'@'+new['app_digests'][owner],
+                                studies_delivery=new.get('enable_studies_broker_delivery',False),
+                                accounts_callback=new.get('enable_qa_notification_callback',False))
+                encoded=base64.b64encode(code.encode()).decode()
                 call=read_aws('ssm','send-command','--document-name','AWS-RunShellScript','--instance-ids',hosts[owner],
                     '--timeout-seconds','60','--parameters',json.dumps({'commands':["python3 -c \"import base64; exec(base64.b64decode('"+encoded+"'))\""]}),
                     '--comment','Read-only post-release image and owned-database readiness verification')
