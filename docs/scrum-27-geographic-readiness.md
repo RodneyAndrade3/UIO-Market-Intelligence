@@ -50,20 +50,20 @@ against the approved scope.
 
 | Source | Coverage and query | Storage, attribution and redistribution | Model use | Quotas and costs |
 | --- | --- | --- | --- | --- |
-| **Overture Maps Places** | Global composite POIs, monthly releases with variable local completeness and freshness. Select the area using STAC and the GeoParquet bounds, then filter the Places taxonomy and apply an exact WGS84 circle. The current schema uses `basic_category` and `taxonomy`. `confidence` estimates existence. Places can represent named schools, offices and similar POIs. Area-level land use would require its own source review. | Places is distributed under CDLA-Permissive-2.0 with per-source notices, including Apache-2.0/NOTICE for Foursquare and CC0 for AllThePlaces. Keep release, GERS feature ID and version, contributing sources and the Overture citation. Supply the license text when sharing covered data and honor record/source notices. The license sets no fixed local retention period. Overture keeps only the last two releases in its public buckets. Review retention, purge and any joins to ODbL data separately. | CDLA permits computational analysis and does not restrict results, including model outputs. Require app approval for external inference and minimization before MS-08 can use even aggregates. Start with raw POIs and training disabled by project policy. | Public anonymous reads. No per-search subscription, metered API SKU or guaranteed capacity is published for this dataset. Budget refresh reads, bytes, cache, PostGIS and any hosting or egress. [Places guide](https://docs.overturemaps.org/guides/places/) · [Attribution and licenses](https://docs.overturemaps.org/attribution/#places) · [CDLA](https://cdla.dev/permissive-2.0/) · [AWS Open Data registry](https://registry.opendata.aws/overture/) · [Release and retention policy](https://docs.overturemaps.org/release-calendar/) |
+| **Overture Maps Places** | Global composite POIs, monthly releases with variable local completeness and freshness. Select the area using STAC and the GeoParquet bounds, then filter the Places taxonomy and apply an exact WGS84 circle. The current schema uses `basic_category` and `taxonomy`. `confidence` estimates existence. Places can represent named schools, offices and similar POIs. Area-level land use would require its own source review. | Places combines contributions under CDLA-Permissive-2.0, Apache-2.0 and CC0-1.0. Preserve release, GERS feature ID and version, field-level provenance and the Overture citation. Follow each source's license and redistribution notices. The listed licenses set no fixed local retention period. Overture keeps only the last two releases in its public buckets. Review retention, purge and any joins to ODbL data separately. | For data under CDLA-Permissive-2.0, the license permits computational analysis and leaves results, including model outputs, unrestricted. Apply the terms of the contributing source to other inputs. Require app approval for external inference and minimization before MS-08 can use even aggregates. Start with raw POIs and training disabled by project policy. | Public anonymous reads. No per-search subscription, metered API SKU or guaranteed capacity is published for this dataset. Budget refresh reads, bytes, cache, PostGIS and any hosting or egress. [Places guide](https://docs.overturemaps.org/guides/places/) · [Attribution and licenses](https://docs.overturemaps.org/attribution/#places) · [CDLA](https://cdla.dev/permissive-2.0/) · [AWS Open Data registry](https://registry.opendata.aws/overture/) · [Release and retention policy](https://docs.overturemaps.org/release-calendar/) |
 | **OpenStreetMap via Overpass** | The Ecuador extract is available. Volunteer coverage and tagging vary by area. Query `node/way/relation` by allowlisted tags and `around` meters. After retrieval, apply the MS-03 radius rule and mark any representative geometry. OSM IDs are keyed by element type plus ID. | ODbL 1.0, credit © OpenStreetMap contributors with a license link. No fixed general retention limit in the license. Public use of a derivative database can trigger share-alike and availability of the derivative or qualifying alterations. Preserve the OSM layer and source lineage. | OSMF defines attribution and derivative-data obligations for ML, including substantial training extracts made public and models that reproduce data. Keep prompts and downstream redistribution gated by source-use policy. | FOSSGIS publishes a guideline of 10,000 queries, 1 GB and 10 minutes of processing per day, with dynamic slots and 429/504 possible. Private.coffee publishes free access, no rate limit and fair use without availability guarantees. Use a versioned regional extract or a dedicated service if reliability becomes a requirement. [Ecuador data](https://download.geofabrik.de/south-america/ecuador.html) · [Overpass QL](https://wiki.openstreetmap.org/wiki/Overpass_API/Overpass_QL) · [Instance guidance](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances) · [FOSSGIS limits](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html) · [Private.coffee terms](https://overpass.private.coffee/) · [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) · [OSMF attribution and ML](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines) |
 | **Google Places API (New)** | Nearby Search takes a circle up to 50 km, supported types and a field mask, and returns at most 20 ranked results. Verify Ecuador feature availability and local completeness on the precise method before selecting it. Google lists Ecuador for Places Aggregate, a separate API. | Google branding and third-party attributions apply. Standard terms prohibit general caching/export and mixing Places content with a non-Google map. Place IDs can be held indefinitely. The non-EEA Places terms allow latitude/longitude caching for up to 30 consecutive days and require deletion thereafter. The planned persistent evidence and export would need a separately verified permissions fit. | Standard terms restrict deriving content, including the cited point-in-polygon example, and improving models through training, testing, validation or fine-tuning. External model inference also needs verified permitted use for the workflow. | Requires an enabled project, billing and credentials. The published global Nearby Search Pro cap is 5,000 monthly events at no charge for the SKU, then USD 32 per 1,000 in the first paid tier. Field masks can trigger higher SKUs. Quotas are per method/project, and this project's available quota was unverified. [Nearby Search](https://developers.google.com/maps/documentation/places/web-service/nearby-search) · [Policies](https://developers.google.com/maps/documentation/places/web-service/policies) · [Platform terms](https://cloud.google.com/maps-platform/terms) · [Service terms §15](https://cloud.google.com/maps-platform/terms/maps-service-terms) · [Billing and quotas](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing) · [Pricing](https://developers.google.com/maps/billing-and-pricing/pricing) · [Aggregate coverage](https://developers.google.com/maps/documentation/places-aggregate/coverage) |
 
 ## Reproducible public source check
 
-One anonymous Places download completed on **2026-12-06 at 14:30:38 in
-Quito (19:30:38 UTC)**. The public STAC catalog and S3 endpoint responded over
+The repeat anonymous Places download completed on **2026-12-06 at 14:46:46
+in Quito (19:46:46 UTC)**. The public STAC catalog and S3 endpoint responded over
 HTTPS. The AWS Open Data registry documents anonymous access without an AWS
 account; there is no project-specific provider quota to allocate for this
 public download. The tested configuration used the catalog index, one
 explicit download command and a small rectangle in Quito. The client may
 issue multiple metadata and range requests. The test did not meter those
-underlying requests or egress. GeoJSON was 4,235,086 bytes, with about 8 seconds
+underlying requests or egress. GeoJSON was 4,235,086 bytes, with about 6 seconds
 elapsed for the CLI command.
 [Open Data registry](https://registry.opendata.aws/overture/) ·
 [Overture STAC and hosting](https://docs.overturemaps.org/getting-data/cloud-sources/)
@@ -71,22 +71,60 @@ elapsed for the CLI command.
 | Item | Observed |
 | --- | --- |
 | Release and scope | `2026-11-18.0`, schema `v2.0.0`, Places; WGS84 center (latitude −0.2009, longitude −78.4916), radius 600 m; reference activity for the probe was cafés. |
-| Returned and filtered | 3,326 features in the bounding box; 593 excluded by GeographicLib's WGS84 inverse distance; 2,733 unique feature IDs with points inside. Zero repeated IDs, missing IDs or missing points in this sample. |
-| Candidate categories | 50 café candidates (23 `cafe`, 27 `coffee_shop`) and 4 context candidates (`shopping_mall`). No matches for the other context categories in the probe mapping. |
+| Returned and filtered | 3,326 features in the bounding box; 593 excluded by GeographicLib's WGS84 inverse distance; 2,733 unique feature IDs with points inside. Zero repeated IDs, missing IDs, missing points or invalid point coordinates in this sample. |
+| Candidate categories | 50 café candidates (23 `cafe`, 27 `coffee_shop`) and 29 context candidates (19 `college_university`, 6 `corporate_or_business_office`, 4 `shopping_mall`). The counts match the independent review. |
 | Raw download SHA-256 | `9f7fae96a132a366f0e2f3d35d6ebe0cdf1f4f5a6e17df87dd8d213ee6e6c52c`. The digest describes these file bytes; compare counts and categories for a semantic replay. |
 | Overpass checks | The FOSSGIS `/api/status` responded HTTP 406 and Private.coffee's `/api/status` responded HTTP 500 from this host. Slot/capacity was unconfirmed. No Overpass place query was sent. |
 | Google Places check | No authorized API project/credential and remaining quota were verified. No Google Places query was sent. |
 
-Attribution for the observed sample is Overture Maps Foundation, Places,
-release `2026-11-18.0`, accessed 2026-12-06. The probe uses the place's primary
-taxonomy (fallback to `basic_category`) and exact provider ID. The counts
-describe returned records. They do not establish completeness, current
-operation, distinct real-world businesses, audiences or demand. No field
-inventory, approved pilot scope, PostGIS service or deployed connector was
-exercised. The test kept raw POIs and contacts out of Git and reports.
+The repeated download has the same SHA-256 as the original. The increase from
+4 to 29 context candidates comes from recognizing `college_university` and
+`corporate_or_business_office` in this release. The probe still uses
+`taxonomy.primary` with `basic_category` as the fallback. It accepts two
+finite WGS84 coordinates in longitude/latitude order and excludes invalid
+points before computing distance. These are geographic candidates with
+deduplicated GERS identifiers. Verifying establishments and assessing
+coverage for the approved pilot still require a comparison with independently
+known local places. The test retained only aggregates in Git and reports.
 [Release history](https://docs.overturemaps.org/release-calendar/) ·
-[Attribution](https://docs.overturemaps.org/attribution/#places) ·
-[Places category schema](https://docs.overturemaps.org/guides/places/)
+[Places taxonomy](https://docs.overturemaps.org/guides/places/taxonomy/)
+
+### Observed source provenance and licenses
+
+Attribution for the sample is Overture Maps Foundation, Places, release
+`2026-11-18.0`, accessed 2026-12-06. The table counts each dataset/license
+pair once per unique feature within 600 m. The same feature can contribute to
+several rows because `sources` includes feature- and field-level sources.
+
+| Dataset label in the sample | Observed license | Features within 600 m | Café or context candidates |
+| --- | --- | ---: | ---: |
+| Overture | CDLA-Permissive-2.0 | 2,733 | 79 |
+| meta | CDLA-Permissive-2.0 | 2,694 | 78 |
+| Microsoft | CDLA-Permissive-2.0 | 18 | 0 |
+| PinMeTo | CDLA-Permissive-2.0 | 2 | 0 |
+| Uberall | CDLA-Permissive-2.0 | 5 | 0 |
+| Foursquare | Apache-2.0 | 11 | 1 |
+| AllThePlaces | CC0-1.0 | 3 | 0 |
+
+- **CDLA-Permissive-2.0.** Make the license text available with any shared
+  data covered by CDLA. Keep the source and field provenance in retained
+  evidence. [CDLA, section 2](https://cdla.dev/permissive-2.0/)
+- **Apache-2.0.** For redistribution of Foursquare data or derivatives,
+  provide the Apache license, keep applicable attribution and copyright
+  notices, identify modifications where required, and include the applicable
+  attribution from the Foursquare NOTICE. Overture identifies its schema
+  transformation in the attribution notice.
+  [Overture Places attribution and Foursquare NOTICE](https://docs.overturemaps.org/attribution/#places) ·
+  [Apache-2.0, section 4](https://www.apache.org/licenses/LICENSE-2.0)
+- **CC0-1.0.** The public-domain dedication applies to the AllThePlaces
+  contribution. Any other contributions to a feature retain their applicable
+  terms. [Overture Places attribution](https://docs.overturemaps.org/attribution/#places) ·
+  [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+Keep the release, source dataset, license and `sources[].property` field
+scope when deciding which data may be displayed, retained or redistributed.
+A missing license needs verification against the source terms.
+[Overture SourceItem schema](https://docs.overturemaps.org/schema/reference/common/source_item/)
 
 Reproduce in PowerShell from the repository root with Python 3.12, outbound
 HTTPS and the public pinned release. Use the official client's STAC path.
@@ -116,6 +154,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not summarize the sample.' }
 
 [Official client](https://docs.overturemaps.org/getting-data/overturemaps-py/) ·
 [Summary script](evidence/scrum-27-overture-summary.py).
+
+The synthetic checks exercised 16 malformed positions, including latitude
+91°, out-of-range longitude and incomplete or null coordinates. The script
+counted them under `invalidCoordinates` and excluded them before the
+distance calculation. Missing or unsupported geometry is counted under
+`withoutPoint`. A point at 599.9 m was included and a point at 600.1 m was
+excluded. The checks also covered taxonomy fallback and source aggregation
+without emitting record identifiers.
 
 ## Proposed MS-03 contract
 
