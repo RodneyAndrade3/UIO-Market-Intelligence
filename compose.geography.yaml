@@ -14,6 +14,25 @@ services:
       timeout: 5s
       retries: 30
 
+  geography-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/geography.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/geography.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - geography-study-tls:/tls/prepared
+
   geography-competition:
     image: uio/geography-competition:local
     build: ./services/geography-competition
@@ -21,17 +40,17 @@ services:
       DB_URL: jdbc:postgresql://geography-db:5432/geography_db
       DB_USER: ${GEOGRAPHY_DB_USER:-geography_local}
       DB_PASSWORD: ${GEOGRAPHY_DB_PASSWORD:?Set a local Geography database password}
-      SERVICE_CERTIFICATE: /run/uio-tls/geography.crt
-      SERVICE_PRIVATE_KEY: /run/uio-tls/geography.key
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
       SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
       GEOGRAPHY_SOURCE_SCENARIO: ${GEOGRAPHY_SOURCE_SCENARIO:-COMPLETE}
     volumes:
-      - ./.local/study-tls/geography.crt:/run/uio-tls/geography.crt:ro
-      - ./.local/study-tls/geography.key:/run/uio-tls/geography.key:ro
-      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+      - geography-study-tls:/run/uio-tls:ro
+    group_add: ["10001"]
     networks: [geography-data, integration]
     depends_on:
       geography-db: {condition: service_healthy}
+      geography-tls-prepare: {condition: service_completed_successfully}
       studies: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
@@ -53,3 +72,4 @@ networks:
 
 volumes:
   geography-data: {}
+  geography-study-tls: {}

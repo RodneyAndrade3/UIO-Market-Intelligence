@@ -20,9 +20,11 @@ docker compose -f compose.yaml -f compose.geography.yaml up -d --build --wait ac
 An existing `.env` needs its own `GEOGRAPHY_DB_PASSWORD`. Local TLS folders created
 before SCRUM-28 need a fresh synthetic certificate set. Point both services at
 certificates from the same local CA. The additional client/server certificates
-use `spiffe://uio/ms-03` and `spiffe://uio/ms-04`. Compose mounts the certificates
-and private keys by service. MS-01 and MS-04 dial `geography-competition:9091` on
-its internal Compose hostname. The geography database and gRPC port stay internal.
+use `spiffe://uio/ms-03` and `spiffe://uio/ms-04`. Compose prepares a separate
+read-only TLS volume for each application. Set `STUDY_TLS_DIR` to use another
+synthetic certificate directory. MS-01 and MS-04 dial
+`geography-competition:9091` on its internal Compose hostname.
+[Local mTLS mount contract](../../docs/local-development.md#local-mtls-mounts)
 
 ## REST flow
 

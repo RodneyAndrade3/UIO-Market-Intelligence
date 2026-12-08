@@ -10,6 +10,8 @@ on:
       - 'contracts/protobuf/**'
       - 'scripts/check_geography_contracts.py'
       - 'scripts/test_geography.py'
+      - 'scripts/test_compose_tls.py'
+      - 'infra/local/postgres/**'
       - 'scripts/setup_local.py'
       - 'scripts/study_tls.py'
       - 'scripts/fixtures/foundation_provider.cjs'
@@ -41,9 +43,13 @@ jobs:
           docker compose -f compose.yaml -f compose.geography.yaml config --quiet
       - name: Run geography acceptance with real services and PostGIS
         run: python3 scripts/test_geography.py
-      - name: Build independent runtime image from the verified geography JAR
+      - name: Build independent runtime images from the verified JARs
         run: |
-          service=services/geography-competition
-          mkdir -p "$service/.local/ci-artifact"
-          cp "$service/build/libs/geography-competition.jar" "$service/.local/ci-artifact/"
-          docker build --target ci-runtime --tag uio/geography-competition:ci "$service"
+          for service in accounts-access studies geography-competition; do
+            context="services/$service"
+            mkdir -p "$context/.local/ci-artifact"
+            cp "$context/build/libs/$service.jar" "$context/.local/ci-artifact/"
+            docker build --target ci-runtime --tag "uio/$service:ci" "$context"
+          done
+      - name: Verify Linux Compose TLS mounts and authenticated service calls
+        run: python3 scripts/test_compose_tls.py --image-tag ci
