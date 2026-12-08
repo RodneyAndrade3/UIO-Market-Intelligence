@@ -20,6 +20,13 @@ python scripts/study_tls.py
 docker compose -f compose.yaml -f compose.geography.yaml -f compose.evidence.yaml up --build -d --wait
 ```
 
+The gRPC workloads use the same synthetic CA. Set `STUDY_TLS_DIR` to the
+certificate directory if you generated it outside `.local/study-tls`. A one-shot
+initializer copies only the MS-04 key, certificate and CA certificate into the
+`evidence-study-tls` volume. The key is mode `0440` with group `10001`. MS-04
+mounts this volume read-only and runs as its image's unprivileged user with access
+through supplemental group `10001`.
+
 Only MS-01 exposes evidence REST. MS-04 authenticates the MS-01 workload using
 mTLS and its `spiffe://uio/ms-01` URI SAN. MS-04 checks the live StudyAuthorization
 contract for each operation using the verified account in that envelope. Missing or

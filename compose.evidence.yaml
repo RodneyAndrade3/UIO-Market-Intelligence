@@ -17,6 +17,24 @@ services:
       timeout: 3s
       retries: 12
     networks: [evidence-data]
+  evidence-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/evidence.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/evidence.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - evidence-study-tls:/tls/prepared
   sources-evidence:
     image: uio/sources-evidence:local
     build: ./services/sources-evidence
@@ -24,15 +42,15 @@ services:
       DB_URL: jdbc:postgresql://evidence-db:5432/evidence_db
       DB_USER: evidence_local
       DB_PASSWORD: ${EVIDENCE_DB_PASSWORD:?Set EVIDENCE_DB_PASSWORD for this local database}
-      SERVICE_CERTIFICATE: /run/evidence-tls/evidence.crt
-      SERVICE_PRIVATE_KEY: /run/evidence-tls/evidence.key
-      SERVICE_TRUST_CERTIFICATE: /run/evidence-tls/ca.crt
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    group_add: ["10001"]
     volumes:
-      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/evidence.crt:/run/evidence-tls/evidence.crt:ro
-      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/evidence.key:/run/evidence-tls/evidence.key:ro
-      - ./${UIO_STUDY_TLS_DIR:-.local/study-tls}/ca.crt:/run/evidence-tls/ca.crt:ro
+      - evidence-study-tls:/run/uio-tls:ro
     depends_on:
       evidence-db: {condition: service_healthy}
+      evidence-tls-prepare: {condition: service_completed_successfully}
     healthcheck:
       test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
       interval: 10s
@@ -46,3 +64,4 @@ networks:
 
 volumes:
   evidence-data:
+  evidence-study-tls:
