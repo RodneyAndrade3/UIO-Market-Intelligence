@@ -26,6 +26,8 @@ does not establish demand, demographics or profitability. Automatic internet-wid
 product, price and supplier crawling is outside mandatory pilot acceptance.
 Mock data and synthetic geographic fixtures must be clearly identified.
 
+SCRUM-28 adds the [local geographic discovery and review flow](services/geography-competition/README.md) with synthetic source data and PostGIS.
+
 ## Architecture
 
 The product uses ten independently deployable Java Spring Boot microservices.

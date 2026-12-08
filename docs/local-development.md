@@ -19,10 +19,30 @@ is in [provider configuration](../infra/auth/README.md). Institutional Active Di
 and instructor acceptance of OIDC remain pending; SAML is outside this increment.
 SCRUM-22 now provides POST /api/v1/studies through mTLS gRPC. See the
 [Studies contract and integration runner](../services/studies/README.md).
-Run `python scripts/study_tls.py` before starting Compose to create ignored,
-two-day synthetic local certificates. Existing TLS files are never overwritten;
-rotate expired files explicitly while services are stopped. Deployment
-certificates require managed issuance.
+## Local mTLS mounts
+
+Run `python scripts/study_tls.py` before starting Compose to generate two-day
+synthetic certificates in the ignored `.local/study-tls` directory. To use a
+different directory, run `python scripts/study_tls.py --output PATH` and set
+`STUDY_TLS_DIR=PATH` in the shell or `.env`. Relative paths are based on the
+repository's Compose project directory. Rotate expired files while the services
+are stopped, then recreate the affected Compose services and their initializers.
+
+Each local service uses a one-shot initializer from
+[the shared Compose template](../compose.study-tls.yaml).
+The initializer reads that service's certificate and private key plus the
+shared CA. It copies them to a dedicated volume as `root:10001` with mode
+`0440`. Host keys retain their OpenSSL permissions. The application keeps its
+non-root image user, adds supplementary group `10001` and mounts only its own
+prepared volume read-only at `/run/uio-tls`. Its TLS files are `service.crt`,
+`service.key` and `ca.crt`. The application depends on successful initialization.
+
+For another local service overlay, extend `prepare` and bind only its signed
+certificate and private key read-only at `/tls/source/service.crt` and
+`/tls/source/service.key` with `create_host_path: false`. The template already
+binds the CA from `STUDY_TLS_DIR`. Give the initializer its own writable volume
+at `/tls/prepared` and mount that volume read-only in the application.
+Deployment certificates require managed issuance.
 
 ## SCRUM-19 foundation reference
 

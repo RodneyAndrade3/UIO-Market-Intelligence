@@ -1,0 +1,55 @@
+name: Geography CI
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/geography-ci.yml'
+      - '.env.example'
+      - 'compose*.yaml'
+      - 'contracts/protobuf/**'
+      - 'scripts/check_geography_contracts.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_compose_tls.py'
+      - 'infra/local/postgres/**'
+      - 'scripts/setup_local.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/fixtures/foundation_provider.cjs'
+      - 'services/accounts-access/**'
+      - 'services/studies/**'
+      - 'services/geography-competition/**'
+
+permissions:
+  contents: read
+
+jobs:
+  geography:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Verify contracts and local Compose
+        run: |
+          python3 scripts/check_geography_contracts.py
+          python3 scripts/setup_local.py
+          docker compose -f compose.yaml -f compose.geography.yaml config --quiet
+      - name: Run geography acceptance with real services and PostGIS
+        run: python3 scripts/test_geography.py
+      - name: Build independent runtime images from the verified JARs
+        run: |
+          for service in accounts-access studies geography-competition; do
+            context="services/$service"
+            mkdir -p "$context/.local/ci-artifact"
+            cp "$context/build/libs/$service.jar" "$context/.local/ci-artifact/"
+            docker build --target ci-runtime --tag "uio/$service:ci" "$context"
+          done
+      - name: Verify Linux Compose TLS mounts and authenticated service calls
+        run: python3 scripts/test_compose_tls.py --image-tag ci

@@ -1,0 +1,23 @@
+services:
+  prepare:
+    image: eclipse-temurin:25-jre
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        install -d -m 0750 -o 0 -g 10001 /tls/prepared
+        install -m 0440 -o 0 -g 10001 \
+          /tls/source/service.crt /tls/source/service.key /tls/source/ca.crt /tls/prepared/
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/ca.crt
+        target: /tls/source/ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
