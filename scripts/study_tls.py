@@ -23,6 +23,8 @@ def generate(folder, openssl=None):
     for name, san, usage in (
         ('studies', 'DNS:studies,DNS:localhost,IP:127.0.0.1', 'serverAuth'),
         ('accounts', 'URI:spiffe://uio/ms-01', 'clientAuth'),
+        ('geography', 'DNS:geography-competition,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-03', 'serverAuth,clientAuth'),
+        ('evidence', 'DNS:sources-evidence,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-04', 'serverAuth,clientAuth'),
         ('other', 'URI:spiffe://uio/ms-99', 'clientAuth'),
     ):
         run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', name + '.key', '-out', name + '.csr',

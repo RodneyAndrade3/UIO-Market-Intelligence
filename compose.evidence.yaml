@@ -1,0 +1,67 @@
+# Combine with compose.yaml and the MS-03 overlay for live study authorization and establishment receipts.
+services:
+  accounts-access:
+    environment:
+      UIO_EVIDENCE_HOST: sources-evidence
+  evidence-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: evidence_db
+      POSTGRES_USER: evidence_local
+      POSTGRES_PASSWORD: ${EVIDENCE_DB_PASSWORD:?Set EVIDENCE_DB_PASSWORD for this local database}
+    volumes:
+      - evidence-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, evidence_local, -d, evidence_db]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [evidence-data]
+  evidence-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/evidence.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/evidence.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - evidence-study-tls:/tls/prepared
+  sources-evidence:
+    image: uio/sources-evidence:local
+    build: ./services/sources-evidence
+    environment:
+      DB_URL: jdbc:postgresql://evidence-db:5432/evidence_db
+      DB_USER: evidence_local
+      DB_PASSWORD: ${EVIDENCE_DB_PASSWORD:?Set EVIDENCE_DB_PASSWORD for this local database}
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    group_add: ["10001"]
+    volumes:
+      - evidence-study-tls:/run/uio-tls:ro
+    depends_on:
+      evidence-db: {condition: service_healthy}
+      evidence-tls-prepare: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [integration, evidence-data]
+
+networks:
+  evidence-data:
+    internal: true
+
+volumes:
+  evidence-data:
+  evidence-study-tls:

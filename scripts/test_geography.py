@@ -1,0 +1,286 @@
+"""Exercise the geography increment with real services, PostGIS and synthetic identities."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from study_tls import generate
+
+ROOT = Path(__file__).resolve().parents[1]
+ISSUER = 'https://foundation.synthetic.invalid/auth/v1'
+STUDY = {'businessIdea': 'Synthetic cafe', 'objective': 'Review nearby synthetic competitors',
+         'geographicReference': 'synthetic:quito-pilot', 'geographicVersion': 1}
+SERVICES = ('studies', 'geography-competition', 'accounts-access')
+
+
+def run(args, **kwargs):
+    return subprocess.run(args, cwd=ROOT, check=True, **kwargs)
+
+
+def gradle(service, *tasks, offline=False, env=None):
+    project = ROOT / 'services' / service
+    wrapper = project / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
+    run([str(wrapper), '-p', str(project), '--console=plain', *(['--offline'] if offline else []), *tasks], env=env)
+
+
+def http(port, path, status, body=None, headers=None):
+    request = Request(f'http://127.0.0.1:{port}{path}',
+                      data=None if body is None else json.dumps(body).encode(),
+                      headers={'Content-Type': 'application/json', **(headers or {})})
+    try:
+        with urlopen(request, timeout=16) as response:
+            actual, content, received = response.status, response.read(), response.headers
+    except HTTPError as error:
+        actual, content, received = error.code, error.read(), error.headers
+    assert actual == status, f'{path}: expected HTTP {status}, got {actual}: {content[:250]!r}'
+    return (json.loads(content) if content else None), received
+
+
+def wait(check, name):
+    end = time.monotonic() + 90
+    while time.monotonic() < end:
+        try:
+            if check():
+                return
+        except (OSError, AssertionError):
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f'{name} failed to become ready')
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def main(build, offline):
+    if build:
+        for service in SERVICES:
+            gradle(service, 'check', 'bootJar', offline=offline)
+    scratch = ROOT / '.local'
+    scratch.mkdir(exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix='geography-', dir=scratch))
+    tls = generate(folder / 'tls')
+    password = secrets.token_hex(24)
+    suffix = uuid4().hex[:10]
+    users = [dict(account=str(uuid4()), subject=str(uuid4()), identity=str(uuid4()), email=f'owner{i}@example.test')
+             for i in range(2)]
+    print(f'Geography acceptance logs: {folder}', flush=True)
+
+    with ExitStack() as clean:
+        def container(kind, internal_port, image, settings, *, options=(), command=()):
+            name = f'uio-geography-test-{kind}-{suffix}'
+            env = {**os.environ, **settings}
+            run(['docker', 'run', '-d', '--rm', '--name', name, '-p', f'127.0.0.1::{internal_port}',
+                 *(word for key in settings for word in ('-e', key)), *options, image, *command],
+                env=env, capture_output=True)
+            clean.callback(subprocess.run, ['docker', 'rm', '-f', name], capture_output=True)
+            binding = run(['docker', 'port', name, f'{internal_port}/tcp'], capture_output=True, text=True).stdout
+            return name, int(binding.strip().rsplit(':', 1)[-1])
+
+        def db(name, image='postgres:17.7-alpine'):
+            container_name, local_port = container(name, 5432, image, {
+                'POSTGRES_USER': 'test_owner', 'POSTGRES_PASSWORD': password, 'POSTGRES_DB': name})
+            wait(lambda: subprocess.run(['docker', 'exec', container_name, 'pg_isready', '-h', '127.0.0.1',
+                                         '-U', 'test_owner', '-d', name], capture_output=True).returncode == 0, name)
+            return container_name, local_port
+
+        def sql(container_name, database, statements):
+            return run(['docker', 'exec', '-i', container_name, 'psql', '-U', 'test_owner', '-d', database,
+                        '-At', '-v', 'ON_ERROR_STOP=1'], input=statements, capture_output=True, text=True).stdout.strip()
+
+        accounts_db, accounts_db_port = db('accounts_db')
+        _, studies_db_port = db('studies_db')
+        geography_db, geography_db_port = db('geography_db', 'postgis/postgis:15-3.4-alpine')
+        _, provider_port = container('provider', 9000, 'node:22.22.2-alpine', {
+            'SYNTHETIC_USERS': json.dumps(users), 'SYNTHETIC_PASSWORD': password,
+            'SYNTHETIC_WEB_ORIGIN': 'http://127.0.0.1'}, options=(
+                '--mount', f'type=bind,source={ROOT / "scripts/fixtures/foundation_provider.cjs"},target=/provider.cjs,readonly',
+            ), command=('node', '/provider.cjs'))
+        wait(lambda: http(provider_port, '/auth/v1/.well-known/jwks.json', 200)[0]['keys'], 'Synthetic provider')
+        studies_grpc, geography_grpc, accounts_port, geography_port = (port() for _ in range(4))
+
+        def service(name, database, db_port, identity, http_port, extra, label=None):
+            env = {**os.environ, 'DB_URL': f'jdbc:postgresql://127.0.0.1:{db_port}/{database}',
+                   'DB_USER': 'test_owner', 'DB_PASSWORD': password, 'SERVER_ADDRESS': '127.0.0.1',
+                   'SERVER_PORT': str(http_port), 'SERVICE_CERTIFICATE': str(tls / f'{identity}.crt'),
+                   'SERVICE_PRIVATE_KEY': str(tls / f'{identity}.key'), 'SERVICE_TRUST_CERTIFICATE': str(tls / 'ca.crt'),
+                   **extra}
+            jar = ROOT / 'services' / name / 'build' / 'libs' / f'{name}.jar'
+            with (folder / f'{label or name}.log').open('w', encoding='utf-8') as log:
+                process = subprocess.Popen(['java', '-Xmx256m', '-jar', str(jar)], cwd=ROOT,
+                                           env=env, stdout=log, stderr=subprocess.STDOUT)
+            clean.callback(stop, process)
+            def ready():
+                if process.poll() is not None:
+                    raise RuntimeError(f'{name} exited with {process.returncode}. See {folder}.')
+                return http(http_port, '/actuator/health/readiness', 200)[0]['status'] == 'UP'
+            wait(ready, name)
+            return process
+
+        service('studies', 'studies_db', studies_db_port, 'studies', port(), {
+            'STUDIES_GRPC_PORT': str(studies_grpc), 'UIO_DELIVERY_ENABLED': 'false', 'UIO_ENVIRONMENT': 'test'})
+        def geography(scenario):
+            return service('geography-competition', 'geography_db', geography_db_port, 'geography', geography_port, {
+                'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
+                'GEOGRAPHY_GRPC_PORT': str(geography_grpc), 'GEOGRAPHY_SOURCE_SCENARIO': scenario}, scenario)
+        running = geography('COMPLETE')
+        provider = f'http://127.0.0.1:{provider_port}/auth/v1'
+        service('accounts-access', 'accounts_db', accounts_db_port, 'accounts', accounts_port, {
+            'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
+            'UIO_GEOGRAPHY_ENABLED': 'true', 'UIO_GEOGRAPHY_HOST': 'localhost',
+            'UIO_GEOGRAPHY_PORT': str(geography_grpc),
+            'SUPABASE_ISSUER': ISSUER, 'SUPABASE_JWKS_URI': provider + '/.well-known/jwks.json',
+            'SUPABASE_USER_URI': provider + '/user', 'SUPABASE_JWT_ALGORITHM': 'RS256',
+            'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_test_only'})
+        for user in users:
+            sql(accounts_db, 'accounts_db', f"""
+                INSERT INTO accounts.account(id,active) VALUES ('{user['account']}', true);
+                INSERT INTO accounts.external_identity(issuer,subject,account_id,email_verified)
+                    VALUES ('{ISSUER}','{user['subject']}','{user['account']}',true);
+                INSERT INTO accounts.account_role VALUES ('{user['account']}','STUDY_OWNER');
+                INSERT INTO accounts.approved_provider_identity VALUES
+                    ('{ISSUER}','{user['subject']}','email','{user['identity']}');
+            """)
+        tokens = [http(provider_port, '/auth/v1/token', 200, {'email': user['email'], 'password': password})[0]['access_token']
+                  for user in users]
+
+        def api(path, status, owner=0, body=None, key=None, extra=None):
+            headers = {**({'Authorization': 'Bearer ' + tokens[owner]} if owner is not None else {}), **(extra or {})}
+            if key is not None:
+                headers['Idempotency-Key'] = key
+            return http(accounts_port, '/api/v1/studies' + path, status, body, headers)
+
+        studies = [api('', 201, owner=i, body=STUDY, key='create')[0]['id'] for i in range(2)]
+        geo = [f'/{study}/geography' for study in studies]
+        scope = api(geo[0] + '/scope', 200)[0]
+        revision = scope['revision']
+        assert revision['scopeReference'] == 'synthetic:quito-pilot' and revision['scopeVersion'] == 1, scope
+        assert scope['maxRadiusM'] == 500, scope
+        assert scope['center'] == {'latitude': -0.2202, 'longitude': -78.5123}, scope
+        assert scope['activityCode'] == 'cafeteria' and '500 m' in scope['coverage'], scope
+        pins = {'X-Study-Version': str(revision['studyVersion']), 'X-Study-Control-Epoch': str(revision['controlEpoch']),
+                'X-Study-Scope': revision['scopeReference'], 'X-Study-Scope-Version': str(revision['scopeVersion'])}
+        body = dict(center=scope['center'], radiusM=100, activityCode=scope['activityCode'])
+
+        def discover(status, key, actor=0, parent=0, extra=None, **changes):
+            return api(geo[parent] + '/discoveries', status, actor, {**body, **changes}, key, {**pins, **(extra or {})})
+
+        api(geo[0] + '/scope', 401, owner=None)
+        api(geo[0] + '/scope', 404, owner=1)
+        api(geo[1] + '/scope', 200, owner=1)
+        discover(404, 'foreign', actor=1)
+        discover(409, 'stale-version', extra={'X-Study-Version': '2'})
+        discover(409, 'stale-epoch', extra={'X-Study-Control-Epoch': '2'})
+        discover(409, 'foreign-scope', extra={'X-Study-Scope': 'synthetic:foreign'})
+        discover(400, 'under', radiusM=99)
+        discover(400, 'over', radiusM=3001)
+        discover(400, 'latitude', center={'latitude': 91, 'longitude': -78.5123})
+        discover(400, 'longitude', center={'latitude': -0.2202, 'longitude': -181})
+        discover(400, 'activity', activityCode='retail')
+        for radius in (501, 3000):
+            rejected, _ = discover(400, f'outside-v1-{radius}', radiusM=radius)
+            assert rejected['code'] == 'OUTSIDE_AUTHORIZED_SCOPE', rejected
+        rejected, _ = discover(400, 'overlapping-scope', center={'latitude': -0.224, 'longitude': -78.5123})
+        assert rejected['code'] == 'OUTSIDE_AUTHORIZED_SCOPE', rejected
+        print('PASS v1 scope of 500 m, foreign ownership, revision and WGS84 validation', flush=True)
+
+        run1, _ = discover(201, 'repeat')
+        assert run1['outcome'] == 'SUCCEEDED' and run1['source']['synthetic']
+        assert run1['coverage']['duplicates'] == 1 and run1['coverage']['excludedActivity'] == 1
+        assert run1['coverage']['outboundRequests'] == run1['coverage']['outboundRequestLimit'] == 0
+        matches = {item['featureId']: item for item in run1['matches']}
+        assert set(matches) == {'cafe-1', 'campus-1'} and 95 < matches['cafe-1']['distanceM'] <= 100, matches
+        v1_max, _ = discover(201, 'v1-max', radiusM=500)
+        v1_matches = {item['featureId'] for item in v1_max['matches']}
+        assert v1_matches == {'cafe-1', 'cafe-2', 'campus-1'}, v1_matches
+        repeated, headers = discover(200, 'repeat')
+        assert repeated == run1 and headers['Idempotency-Replayed'] == 'true'
+        discover(409, 'repeat', radiusM=101)
+        other, _ = discover(201, 'repeat', actor=1, parent=1)
+        assert other['id'] != run1['id'] and other['matches'][0]['establishmentId'] != run1['matches'][0]['establishmentId']
+        empty, _ = discover(201, 'empty', center={'latitude': -0.2232, 'longitude': -78.5123})
+        assert empty['outcome'] == 'EMPTY' and empty['matches'] == []
+        api(geo[0] + '/discoveries/' + run1['id'], 404, owner=1)
+        api(geo[1] + '/discoveries/' + run1['id'], 404, owner=1)
+        print('PASS 100 m and 500 m, context, deduplication, empty, replay and private discovery', flush=True)
+
+        path = '/establishments/' + matches['cafe-1']['establishmentId']
+        candidate, _ = api(geo[0] + path, 200)
+        assert candidate['decision'] == 'PENDING' and candidate['version'] == 1
+        api(geo[1] + path, 404, owner=1)
+        review = dict(expectedVersion=1, decision='CORRECTED', reason='Synthetic review', correctedName='Corrected cafe')
+        reviewed, _ = api(geo[0] + path + '/reviews', 200, body=review, key='review', extra=pins)
+        assert reviewed['version'] == 2 and reviewed['reviewedBy'] == users[0]['account']
+        assert reviewed['name'] == 'Corrected cafe' and reviewed['attribution'] == candidate['attribution']
+        api(geo[0] + path + '/reviews', 409, body=review, key='stale-review', extra=pins)
+        api(geo[1] + path + '/reviews', 404, 1, review, 'foreign-review', pins)
+        assert api(geo[0] + path + '/reviews', 200, body=review, key='review', extra=pins)[0] == reviewed
+        print('PASS review audit, versions and nested-resource isolation', flush=True)
+
+        gradle('geography-competition', 'publicationTest', offline=offline, env={
+            **os.environ, 'GEO_TEST_TLS': str(tls), 'GEO_TEST_PORT': str(geography_grpc),
+            'GEO_TEST_STUDIES_PORT': str(studies_grpc),
+            'GEO_TEST_STUDY': studies[0], 'GEO_TEST_FOREIGN_STUDY': studies[1],
+            'GEO_TEST_ACTOR': users[0]['account'], 'GEO_TEST_SUBJECT': users[0]['subject'], 'GEO_TEST_ISSUER': ISSUER})
+        assert sql(geography_db, 'geography_db', 'SELECT count(*) FROM geography.publication_item') == '1'
+        print('PASS typed publication, exact replay, batch rollback and workload SAN', flush=True)
+
+        stop(running)
+        running = geography('PARTIAL')
+        partial, _ = discover(201, 'partial')
+        assert partial['outcome'] == 'PARTIAL' and partial['coverage']['missingCoordinates'] == 1
+        assert api(geo[0] + path, 200)[0] == reviewed
+        stop(running)
+        geography('FAILED')
+        failure, _ = discover(201, 'failed')
+        assert failure['outcome'] == 'FAILED' and failure['coverage']['limitation'] == 'SYNTHETIC_SOURCE_UNAVAILABLE'
+        assert api(geo[0] + '/discoveries/' + failure['id'], 200)[0] == failure
+        assert discover(200, 'failed')[0] == failure
+        manual = dict(name='Owner-supplied cafe', activityCode='cafeteria', sourceReference='Synthetic owner observation')
+        manual_record, _ = api(geo[0] + '/establishments', 201, body=manual, key='manual', extra=pins)
+        assert manual_record['origin'] == 'MANUAL' and manual_record['position'] is None
+        assert api(geo[0] + '/establishments', 200, body=manual, key='manual', extra=pins)[0] == manual_record
+        print('PASS durable partial/failure outcomes and manual entry during outage', flush=True)
+
+        for i in range(14):
+            discover(201, f'quota-{i}')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(discover, 201, 'concurrent-new')
+            # Race an exact retry with a completed one elsewhere in the same quota bucket.
+            replay = pool.submit(discover, 200, 'repeat')
+            pending.result()
+            assert replay.result()[0] == run1
+        discover(429, 'over-quota')
+        assert discover(200, 'repeat')[0] == run1
+        discover(201, 'independent-quota', actor=1, parent=1)
+        print('PASS atomic study query budget, replay without consumption and owner isolation', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--skip-build', action='store_true', help='Reuse JARs built from this checkout')
+    parser.add_argument('--offline', action='store_true', help='Resolve Gradle dependencies from the local cache')
+    args = parser.parse_args()
+    main(not args.skip_build, args.offline)

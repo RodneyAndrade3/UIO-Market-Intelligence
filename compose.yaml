@@ -33,6 +33,25 @@ services:
       timeout: 5s
       retries: 30
 
+  accounts-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/accounts.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/accounts.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - accounts-study-tls:/tls/prepared
+
   accounts-access:
     image: uio/accounts-access:local
     build: ./services/accounts-access
@@ -46,23 +65,42 @@ services:
       SUPABASE_JWT_ALGORITHM: ${SUPABASE_JWT_ALGORITHM:-ES256}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
       STUDIES_GRPC_HOST: studies
-      SERVICE_CERTIFICATE: /run/uio-tls/accounts.crt
-      SERVICE_PRIVATE_KEY: /run/uio-tls/accounts.key
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
       SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
     volumes:
-      - ./.local/study-tls/accounts.crt:/run/uio-tls/accounts.crt:ro
-      - ./.local/study-tls/accounts.key:/run/uio-tls/accounts.key:ro
-      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+      - accounts-study-tls:/run/uio-tls:ro
+    group_add: ["10001"]
     ports: ["127.0.0.1:8080:8080"]
     networks: [accounts-data, integration]
     depends_on:
       accounts-db: {condition: service_healthy}
+      accounts-tls-prepare: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
       interval: 5s
       timeout: 5s
       start_period: 30s
       retries: 30
+
+  studies-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/studies.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/studies.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - studies-study-tls:/tls/prepared
 
   studies:
     image: uio/studies:local
@@ -75,18 +113,18 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_USER: ${RABBITMQ_USER:?Run python scripts/setup_local.py}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Run python scripts/setup_local.py}
-      SERVICE_CERTIFICATE: /run/uio-tls/studies.crt
-      SERVICE_PRIVATE_KEY: /run/uio-tls/studies.key
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
       SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
     volumes:
-      - ./.local/study-tls/studies.crt:/run/uio-tls/studies.crt:ro
-      - ./.local/study-tls/studies.key:/run/uio-tls/studies.key:ro
-      - ./.local/study-tls/ca.crt:/run/uio-tls/ca.crt:ro
+      - studies-study-tls:/run/uio-tls:ro
+    group_add: ["10001"]
     # Local management health only; MS-02 exposes no business REST API.
     ports: ["127.0.0.1:8081:8080"]
     networks: [studies-data, integration]
     depends_on:
       studies-db: {condition: service_healthy}
+      studies-tls-prepare: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
       interval: 5s
@@ -195,3 +233,5 @@ volumes:
   kafka-data: {}
   rabbitmq-data: {}
   n8n-data: {}
+  accounts-study-tls: {}
+  studies-study-tls: {}

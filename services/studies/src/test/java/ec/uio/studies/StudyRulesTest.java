@@ -14,6 +14,10 @@ class StudyRulesTest {
         assertThat(scope.synthetic()).isTrue();
         assertThat(scope.status()).isEqualTo("SYNTHETIC_UNVERIFIED");
         assertThat(scope.coverage()).contains("Quito", "500 m");
+        assertThat(scope.maxRadiusM()).isEqualTo(500);
+        assertThat(scope.centerLatitude()).isEqualTo(-0.2202);
+        assertThat(scope.centerLongitude()).isEqualTo(-78.5123);
+        assertThat(scope.activityCode()).isEqualTo("cafeteria");
         assertThatThrownBy(() -> catalog.resolve("Guayaquil", 1)).hasMessage("UNKNOWN_GEOGRAPHIC_REFERENCE");
         assertThatThrownBy(() -> catalog.resolve("synthetic:quito-pilot", 2)).hasMessage("UNSUPPORTED_GEOGRAPHIC_VERSION");
     }
