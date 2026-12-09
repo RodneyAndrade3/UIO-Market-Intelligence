@@ -89,6 +89,18 @@ must record registry digests and promote QA-accepted digests through normal PRs.
 Only synthetic data belongs in test output; never print tokens or participant
 data. Gitleaks is redacted and does not scan ignored local credentials.
 
+### Load reports and Actions links
+
+The Service CI run summary links its job logs and available test artifacts.
+Geography CI and Sources and Evidence CI link their JSON and JUnit reports
+from the jobs that run the bounded synthetic workloads against disposable
+PostgreSQL/PostGIS stores.
+
+```sh
+python scripts/test_geography.py --load-output-dir .local/ci/ms03-load
+python scripts/test_evidence_load.py --seconds 30 --output .local/ci/ms04-load
+```
+
 ### Reproduce and extend the checks
 
 From the repository root (on Windows, use each service's `gradlew.bat`):

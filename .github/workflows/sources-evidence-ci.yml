@@ -6,11 +6,19 @@ on:
     paths:
       - 'services/sources-evidence/**'
       - 'services/accounts-access/**'
+      - 'services/geography-competition/**'
+      - 'services/studies/**'
       - 'contracts/protobuf/uio/evidence/**'
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/geography/**'
       - '.github/workflows/sources-evidence-ci.yml'
-      - 'compose.evidence.yaml'
+      - 'compose*.yaml'
+      - 'scripts/ci_retry.py'
+      - 'scripts/fixtures/foundation_provider.cjs'
+      - 'scripts/load_workload.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
 
 permissions:
   contents: read
@@ -65,7 +73,51 @@ jobs:
         run: docker build -t uio/sources-evidence:ci services/sources-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
+        id: evidence-tests
         with:
           name: sources-evidence-tests
           path: services/sources-evidence/build/test-results/*/TEST-*.xml
-          if-no-files-found: ignore
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link evidence service tests
+        if: always() && steps.evidence-tests.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.evidence-tests.outputs.artifact-url }}
+        run: printf '[Evidence service unit and PostgreSQL tests](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  evidence-load:
+    name: MS-04 load through the four-service REST and gRPC flow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Run bounded load with real services and disposable databases
+        run: |
+          python3 scripts/test_evidence_load.py --seconds 30 --output .local/ci/ms04-load
+          test -s .local/ci/ms04-load/load.json
+          test -s .local/ci/ms04-load/load-junit.xml
+      - name: Publish evidence load results
+        if: always()
+        id: evidence-load-report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sources-evidence-load-results
+          path: |
+            .local/ci/ms04-load/load.json
+            .local/ci/ms04-load/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link evidence load results
+        if: always() && steps.evidence-load-report.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.evidence-load-report.outputs.artifact-url }}
+        run: printf '[Evidence load JSON and JUnit](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"

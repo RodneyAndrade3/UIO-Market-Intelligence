@@ -507,6 +507,9 @@ jobs:
     needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -516,6 +519,11 @@ jobs:
           CI_NEEDS: ${{ toJSON(needs) }}
           CI_SELECTION: ${{ toJSON(needs.changes.outputs) }}
         run: python3 scripts/ci_gate.py
+      - name: Link job results and test reports
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_evidence.py
 
   deploy-qa:
     name: Deploy tested microservices to existing QA
