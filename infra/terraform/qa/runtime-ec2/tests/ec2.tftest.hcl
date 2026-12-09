@@ -128,6 +128,20 @@ run "reject_unmatched_official_image" {
   }
   expect_failures = [aws_instance.application]
 }
+run "reviewed_application_update_uses_approved_ami" {
+  command = plan
+  variables {
+    host_ami_origin             = "amazon-ecs"
+    host_ami_parameter_version  = 164
+    reviewed_application_update = true
+  }
+  assert {
+    condition = length(data.aws_ssm_parameter.host) == 0 && alltrue([
+      for host in values(aws_instance.application) : host.ami == var.host_ami
+    ])
+    error_message = "Application updates must reuse the approved image without reading the current recommendation."
+  }
+}
 run "reject_hostname_without_certificate" {
   command = plan
   variables { listener_certificate_arn = null }
