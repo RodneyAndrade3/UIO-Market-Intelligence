@@ -82,6 +82,23 @@ def verify_stage_state(document, stage, topology=None):
         raise ValueError("Existing state has an absent or different runtime topology. No automatic state adoption is allowed.")
 
 
+def verify_release_update_state(document, host_ami):
+    values = document.get("values", {})
+    hosts = {
+        resource["address"]: resource["values"].get("ami")
+        for resource in managed_resources(values.get("root_module", {}))
+        if resource["type"] == "aws_instance"
+    }
+    expected_hosts = {
+        f'aws_instance.application["{owner}"]': host_ami
+        for owner in ("accounts-access", "studies")
+    }
+    if (not isinstance(host_ami, str) or not re.fullmatch(r"ami-[0-9a-f]{17}", host_ami)
+            or hosts != expected_hosts
+            or values.get("outputs", {}).get("application_release_enabled", {}).get("value") is not True):
+        raise ValueError("An application update requires the two existing QA owner hosts on the accepted AMI and an enabled release.")
+
+
 def verify_plan(document, stage, retirement=False, topology="eks", layer="runtime"):
     for item in document.get("resource_changes", []):
         change = item.get("change", {})
@@ -109,12 +126,15 @@ def main():
     parser.add_argument("--retirement", action="store_true", help="Plan temporary runtime removal")
     parser.add_argument("--stage", choices=["partial", "full"], default="full", help="Explicit stage; never rebind another stage's state")
     parser.add_argument("--topology", choices=["ec2", "eks"], help="Partial defaults to the two-host EC2 runtime; full uses the existing EKS root")
+    parser.add_argument("--release-update", action="store_true", help="Plan a release on the existing partial EC2 owner hosts")
     args = parser.parse_args()
     topology = args.topology or ("ec2" if args.stage == "partial" else "eks")
     if topology == "ec2" and args.stage != "partial":
         parser.error("EC2 supports partial QA only; later messaging requires a separate reviewed extension.")
     if args.retirement and args.layer != "runtime":
         parser.error("Retirement plans are restricted to the runtime state.")
+    if args.release_update and (args.layer, args.stage, topology, args.retirement) != ("runtime", "partial", "ec2", False):
+        parser.error("Application updates require the existing partial EC2 runtime.")
     if any(name.startswith("TF_CLI_ARGS") for name in os.environ) or os.environ.get("TF_WORKSPACE", "default") != "default":
         parser.error("Use the default workspace and explicit CLI arguments.")
     if any(os.environ.get(name) for name in (
@@ -141,10 +161,16 @@ def main():
                     f"-backend-config=key={state_key(args.layer, args.stage, topology)}",
                     f'-backend-config=allowed_account_ids=["{account}"]'], check=True)
     state = subprocess.run([*terraform, "show", "-json"], capture_output=True, text=True, check=True)
-    verify_stage_state(json.loads(state.stdout), args.stage, topology if topology == "ec2" or args.layer == "retained" else None)
+    state_document = json.loads(state.stdout)
+    verify_stage_state(state_document, args.stage, topology if topology == "ec2" or args.layer == "retained" else None)
+    if args.release_update:
+        host_ami = json.loads(variables.read_text(encoding="utf-8")).get("host_ami")
+        verify_release_update_state(state_document, host_ami)
     # Store plans below the ignored Terraform directory. Saved plans can contain secrets.
     plan = [*terraform, "plan", "-input=false", "-lock-timeout=30s", f"-var-file={variables}",
             "-var=environment=qa", f"-var=expected_account_id={account}", f"-var=qa_stage={args.stage}"]
+    if args.layer == "runtime" and topology == "ec2":
+        plan.append(f"-var=reviewed_application_update={str(args.release_update).lower()}")
     if args.layer == "retained":
         plan.append(f"-var=qa_topology={topology}")
     if args.retirement:

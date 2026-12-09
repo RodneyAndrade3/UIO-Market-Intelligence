@@ -168,7 +168,7 @@ def main():
             new['app_digests'][owner]=existing['imageDigest']
         inputs=private/'runtime.tfvars.json';inputs.write_text(json.dumps(new));inputs.chmod(0o600)
         env=dict(os.environ,UIO_QA_ACCOUNT_ID=account,UIO_QA_STATE_BUCKET=state_bucket,UIO_QA_STATE_KEY_ARN=state_key)
-        result=subprocess.run([sys.executable,str(ROOT/'review_plan.py'),'runtime',str(inputs),'--stage','partial','--topology','ec2'],capture_output=True,text=True,env=env)
+        result=subprocess.run([sys.executable,str(ROOT/'review_plan.py'),'runtime',str(inputs),'--stage','partial','--topology','ec2','--release-update'],capture_output=True,text=True,env=env)
         (private/'terraform-plan.log').write_text(result.stdout+'\n'+result.stderr,encoding='utf-8')
         if result.returncode:raise ValueError('QA plan failed; no infrastructure fallback or credential bypass is attempted.')
         tf=['terraform','-chdir='+str(ROOT/'runtime-ec2')];plan=ROOT/'runtime-ec2/.terraform/creation.tfplan'

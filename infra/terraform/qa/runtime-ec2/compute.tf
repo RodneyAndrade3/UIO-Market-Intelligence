@@ -22,8 +22,14 @@ variable "host_ami_parameter_version" {
     error_message = "Official AMIs require the exact reviewed public SSM parameter version; owned images use null."
   }
 }
+variable "reviewed_application_update" {
+  type        = bool
+  default     = false
+  description = "Set only by the release planner after it verifies the existing owner hosts use the approved AMI."
+}
 data "aws_ssm_parameter" "host" {
-  count           = var.host_ami_origin == "amazon-ecs" ? 1 : 0
+  # The public recommendation can advance or discard older versions between application releases.
+  count           = var.host_ami_origin == "amazon-ecs" && !var.reviewed_application_update ? 1 : 0
   name            = "/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended"
   with_decryption = false
 }
@@ -154,7 +160,7 @@ resource "aws_instance" "application" {
   volume_tags = { Service = each.key }
   lifecycle {
     precondition {
-      condition     = var.host_ami_origin == "amazon-ecs" ? data.aws_ami.host.id == jsondecode(data.aws_ssm_parameter.host[0].value).image_id && data.aws_ssm_parameter.host[0].version == var.host_ami_parameter_version : true
+      condition     = length(data.aws_ssm_parameter.host) == 0 ? true : data.aws_ami.host.id == jsondecode(data.aws_ssm_parameter.host[0].value).image_id && data.aws_ssm_parameter.host[0].version == var.host_ami_parameter_version
       error_message = "The official image must match the exact reviewed Amazon SSM parameter version."
     }
     precondition {
