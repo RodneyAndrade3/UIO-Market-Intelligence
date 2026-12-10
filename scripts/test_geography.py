@@ -12,8 +12,9 @@ import tempfile
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from load_workload import run_load
 from study_tls import generate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,8 @@ def http(port, path, status, body=None, headers=None):
             actual, content, received = response.status, response.read(), response.headers
     except HTTPError as error:
         actual, content, received = error.code, error.read(), error.headers
-    assert actual == status, f'{path}: expected HTTP {status}, got {actual}: {content[:250]!r}'
+    expected = status if isinstance(status, tuple) else (status,)
+    assert actual in expected, f'{path}: expected HTTP {status}, got {actual}: {content[:250]!r}'
     return (json.loads(content) if content else None), received
 
 
@@ -74,9 +76,83 @@ def stop(process):
             process.wait(timeout=5)
 
 
-def main(build, offline):
+def geography_load(api, sql, geography_db, output):
+    operations = ('create', 'read', 'replay', 'read', 'foreign_read',
+                  'replay', 'read', 'read', 'replay', 'read')
+    duration, rps = 30, 5
+    study_ids = [str(UUID(api('', 201, owner=owner, body=STUDY, key='load-study')[0]['id']))
+                 for owner in range(2)]
+    paths = [f'/{study}/geography' for study in study_ids]
+    fixtures = []
+    for owner, path in enumerate(paths):
+        scope, _ = api(path + '/scope', 200, owner=owner)
+        revision = scope['revision']
+        headers = {'X-Study-Version': str(revision['studyVersion']),
+                   'X-Study-Control-Epoch': str(revision['controlEpoch']),
+                   'X-Study-Scope': revision['scopeReference'],
+                   'X-Study-Scope-Version': str(revision['scopeVersion'])}
+        body = dict(center=scope['center'], radiusM=100, activityCode=scope['activityCode'])
+        fixtures.append((body, headers))
+
+    def discover(owner, key, status):
+        body, headers = fixtures[owner]
+        value, received = api(paths[owner] + '/discoveries', status, owner=owner,
+                              body=body, key=key, extra=headers)
+        assert value['studyId'] == study_ids[owner] and value['outcome'] == 'SUCCEEDED'
+        assert value['source']['synthetic'] and value['coverage']['outboundRequests'] == 0
+        assert {item['featureId'] for item in value['matches']} == {'cafe-1', 'campus-1'}
+        return value, received
+
+    baseline = [discover(owner, 'load-baseline', 201)[0] for owner in range(2)]
+
+    def owner_at(index):
+        cycle, slot = divmod(index, len(operations))
+        return (cycle + slot) % len(study_ids)
+
+    def invoke(index, operation):
+        owner = owner_at(index)
+        if operation == 'create':
+            discover(owner, f'load-new-{index}', 201)
+        elif operation == 'replay':
+            repeated, headers = discover(owner, 'load-baseline', 200)
+            assert repeated == baseline[owner] and headers['Idempotency-Replayed'] == 'true'
+        elif operation == 'read':
+            found, _ = api(f"{paths[owner]}/discoveries/{baseline[owner]['id']}", 200, owner=owner)
+            assert found == baseline[owner]
+        else:
+            foreign = 1 - owner
+            api(f"{paths[foreign]}/discoveries/{baseline[foreign]['id']}", 404, owner=owner)
+
+    def verify():
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            concurrent = [pool.submit(discover, 0, 'load-same-key', (200, 201)) for _ in range(4)]
+            complete = [future.result() for future in concurrent]
+        same_result = all(data == complete[0][0] for data, _ in complete)
+        replay_count = sum(headers.get('Idempotency-Replayed') == 'true' for _, headers in complete)
+        persisted = []
+        for owner, study in enumerate(study_ids):
+            planned_creates = sum(operations[i % len(operations)] == 'create' and owner_at(i) == owner
+                                  for i in range(duration * rps))
+            expected = planned_creates + 1 + (owner == 0)
+            rows = int(sql(geography_db, 'geography_db', f"""SELECT count(*) FROM geography.discovery
+                WHERE study_id = '{study}'"""))
+            receipts = sql(geography_db, 'geography_db', f"""SELECT count(*), count(DISTINCT response->>'id')
+                FROM geography.operation_receipt WHERE study_id = '{study}' AND operation = 'discover'""")
+            persisted.append(rows == expected and receipts == f'{expected}|{expected}')
+        return {'concurrent_first_submission_commits_once': same_result and replay_count == 3,
+                'one_receipt_per_committed_discovery': all(persisted)}
+
+    run_load(output, 'ms03-geography-load', operations, invoke, verify, duration=duration, rps=rps,
+             metadata={'syntheticOwners': 2, 'dataStore': 'PostGIS', 'transport': 'REST and gRPC/mTLS',
+                       'externalGeographyCalls': 0,
+                       'quota': {'newDiscoveriesPerStudy': 20, 'newDiscoveriesPerOwner': 40,
+                                 'maximumNewDiscoveriesInLoadFixturePerStudy': 10}})
+
+
+def main(build, offline, load_output_dir=None, evidence_workload=None):
     if build:
-        for service in SERVICES:
+        services = (*SERVICES, 'sources-evidence') if evidence_workload else SERVICES
+        for service in services:
             gradle(service, 'check', 'bootJar', offline=offline)
     scratch = ROOT / '.local'
     scratch.mkdir(exist_ok=True)
@@ -113,6 +189,8 @@ def main(build, offline):
         accounts_db, accounts_db_port = db('accounts_db')
         _, studies_db_port = db('studies_db')
         geography_db, geography_db_port = db('geography_db', 'postgis/postgis:15-3.4-alpine')
+        if evidence_workload:
+            evidence_db, evidence_db_port = db('evidence_db')
         _, provider_port = container('provider', 9000, 'node:22.22.2-alpine', {
             'SYNTHETIC_USERS': json.dumps(users), 'SYNTHETIC_PASSWORD': password,
             'SYNTHETIC_WEB_ORIGIN': 'http://127.0.0.1'}, options=(
@@ -146,6 +224,14 @@ def main(build, offline):
                 'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
                 'GEOGRAPHY_GRPC_PORT': str(geography_grpc), 'GEOGRAPHY_SOURCE_SCENARIO': scenario}, scenario)
         running = geography('COMPLETE')
+        evidence_settings = {}
+        if evidence_workload:
+            evidence_grpc = port()
+            service('sources-evidence', 'evidence_db', evidence_db_port, 'evidence', port(), {
+                'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
+                'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
+                'EVIDENCE_GRPC_PORT': str(evidence_grpc)})
+            evidence_settings = {'UIO_EVIDENCE_HOST': 'localhost', 'UIO_EVIDENCE_PORT': str(evidence_grpc)}
         provider = f'http://127.0.0.1:{provider_port}/auth/v1'
         service('accounts-access', 'accounts_db', accounts_db_port, 'accounts', accounts_port, {
             'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
@@ -153,7 +239,7 @@ def main(build, offline):
             'UIO_GEOGRAPHY_PORT': str(geography_grpc),
             'SUPABASE_ISSUER': ISSUER, 'SUPABASE_JWKS_URI': provider + '/.well-known/jwks.json',
             'SUPABASE_USER_URI': provider + '/user', 'SUPABASE_JWT_ALGORITHM': 'RS256',
-            'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_test_only'})
+            'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_test_only', **evidence_settings})
         for user in users:
             sql(accounts_db, 'accounts_db', f"""
                 INSERT INTO accounts.account(id,active) VALUES ('{user['account']}', true);
@@ -173,6 +259,9 @@ def main(build, offline):
             return http(accounts_port, '/api/v1/studies' + path, status, body, headers)
 
         studies = [api('', 201, owner=i, body=STUDY, key='create')[0]['id'] for i in range(2)]
+        if evidence_workload:
+            evidence_workload(folder, accounts_port, tokens, studies, sql, evidence_db, geography_db)
+            return
         geo = [f'/{study}/geography' for study in studies]
         scope = api(geo[0] + '/scope', 200)[0]
         revision = scope['revision']
@@ -247,6 +336,9 @@ def main(build, offline):
         assert sql(geography_db, 'geography_db', 'SELECT count(*) FROM geography.publication_item') == '1'
         print('PASS typed publication, exact replay, batch rollback and workload SAN', flush=True)
 
+        if load_output_dir is not None:
+            geography_load(api, sql, geography_db, load_output_dir)
+
         stop(running)
         running = geography('PARTIAL')
         partial, _ = discover(201, 'partial')
@@ -282,5 +374,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--skip-build', action='store_true', help='Reuse JARs built from this checkout')
     parser.add_argument('--offline', action='store_true', help='Resolve Gradle dependencies from the local cache')
+    parser.add_argument('--load-output-dir', type=Path, help='Run the bounded MS-03 load and write JSON and JUnit here')
     args = parser.parse_args()
-    main(not args.skip_build, args.offline)
+    main(not args.skip_build, args.offline, args.load_output_dir)
