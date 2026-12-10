@@ -580,3 +580,74 @@ jobs:
               if path.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()):
                   path.unlink(missing_ok=True)
           PY
+
+  qa-acceptance:
+    name: Authenticated QA verification and bounded load
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa'
+    needs: deploy-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: qa
+    concurrency:
+      group: uio-qa-service-deployment
+      cancel-in-progress: false
+    steps:
+      - name: Check for the approved QA fixture
+        id: qa-fixture
+        env:
+          UIO_QA_ACCEPTANCE_FIXTURE: ${{ secrets.UIO_QA_ACCEPTANCE_FIXTURE }}
+        run: |
+          if [[ -n "$UIO_QA_ACCEPTANCE_FIXTURE" ]]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+            echo 'Authenticated QA E2E and load skipped. The dedicated QA fixture is pending.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.qa-fixture.outputs.configured == 'true'
+        with:
+          persist-credentials: false
+      - name: Configure temporary AWS credentials for QA verification
+        if: steps.qa-fixture.outputs.configured == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: python3 infra/terraform/qa/ci_credentials.py
+      - name: Verify the deployed release via private HTTPS
+        if: steps.qa-fixture.outputs.configured == 'true'
+        env:
+          UIO_QA_ACCOUNT_ID: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+          UIO_QA_RELEASE_BUCKET: ${{ secrets.UIO_QA_RELEASE_BUCKET }}
+          UIO_QA_RELEASE_MANIFEST_KEY: ${{ secrets.UIO_QA_RELEASE_MANIFEST_KEY }}
+          UIO_QA_ACCEPTANCE_FIXTURE: ${{ secrets.UIO_QA_ACCEPTANCE_FIXTURE }}
+        run: python3 infra/terraform/qa/qa_acceptance.py --output .local/ci/qa-acceptance
+      - name: Publish sanitized QA verification results
+        if: always() && steps.qa-fixture.outputs.configured == 'true'
+        id: qa-test-report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-acceptance-results
+          path: |
+            .local/ci/qa-acceptance/qa-acceptance.json
+            .local/ci/qa-acceptance/qa-acceptance-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link QA verification reports
+        if: always() && steps.qa-test-report.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.qa-test-report.outputs.artifact-url }}
+        run: printf '[Authenticated QA and load reports](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary QA credentials
+        if: always() && steps.qa-fixture.outputs.configured == 'true'
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          value = os.environ.get('AWS_SHARED_CREDENTIALS_FILE')
+          if value:
+              path = Path(value).resolve()
+              if path.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()):
+                  path.unlink(missing_ok=True)
+          PY

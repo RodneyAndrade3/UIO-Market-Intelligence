@@ -576,3 +576,17 @@ Real provider/institutional acceptance stays with SCRUM-21. SCRUM-25 deployment,
 QA saturation/ramp and approved production load remain pending, along with
 desktop/mobile and complete product acceptance. No permissions, branch cleanup,
 cloud credentials or release environments are changed by this gate.
+
+### Authenticated verification after a QA deployment
+
+A successful trusted push deployment on `qa` can run the authenticated API and
+bounded load job against the accepted MS-01 and MS-02 images. It uses private
+HTTPS via SSM, the approved QA test account and its existing synthetic study.
+The runner confirms the previous durable receipt with the approved local
+PostgreSQL probe image before replaying the request.
+
+The protected `qa` environment can provide `UIO_QA_ACCEPTANCE_FIXTURE` for the
+dedicated test identity and the prior synthetic request. Keep this fixture out
+of source and runner artifacts. An absent fixture is reported as skipped in the
+job summary. If configured, the job publishes sanitized JSON and JUnit and links
+them in the summary. The current public HTTP frontend is outside this test.
