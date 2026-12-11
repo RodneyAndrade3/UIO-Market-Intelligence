@@ -1,0 +1,42 @@
+# AWS QA expansion for Geography and Sources
+
+This root adds MS-03 Geography and Competition and MS-04 Sources and Evidence to the accepted MS-01/MS-02 QA runtime. It uses a separate state object at `qa/ec2/expansion/terraform.tfstate` in the approved private QA state bucket. The existing runtime, AMIs, accepted application bundles, VPC and API exposure stay in their existing Terraform roots.
+
+The two new owner hosts use private IPv4, IMDSv2, encrypted gp3, SSM and the existing NAT. The owner databases use private RDS PostgreSQL 17.7, independent encryption, security groups, backups and final snapshots. Internal gRPC permits only MS-01 to MS-03/MS-04, MS-03/MS-04 to MS-02 and MS-04 to MS-03 on TCP 9091, with mTLS required by the applications. Each owner connects only to its database on 5432. HTTP readiness remains on host loopback. The authenticated four-service acceptance uses the existing private MS-01 path through SSM. Geography runs only the synthetic `COMPLETE` scenario.
+
+## Validate without a QA session
+
+From the repository root, using Terraform 1.14.8 and Python 3.12 or newer
+
+```sh
+root=infra/terraform/qa/expansion-ec2
+python3 -m unittest discover -s "$root/tests" -v
+terraform -chdir="$root" fmt -check -recursive
+terraform -chdir="$root" init -backend=false -input=false -lockfile=readonly
+terraform -chdir="$root" validate
+terraform -chdir="$root" test
+```
+
+The GitHub Actions validation uses simulated AWS and `command = plan` for every Terraform test. The validation report contains fixture values only.
+
+## Review the first cloud plan
+
+After explicit approval to plan, verify the active STS session, the exactly reviewed QA account ending in `4171`, the existing versioned/private state bucket, the QA KMS keys and the current Learner Lab balance and quotas. The expansion adds two `t3.medium` EC2 instances, two Multi-AZ `db.t3.micro` RDS instances and retained storage. Confirm `db.t3.micro` and PostgreSQL 17.7 are orderable together in both QA availability zones. Validate the original app-subnet associations still route outbound HTTPS through the accepted NAT and that the RDS subnets have no public route. Carry over the network, private DNS and security group IDs from the accepted QA runtime and supply the two private RDS subnet IDs separately. The input guard rejects subnets assigned to the wrong VPC/AZ, groups with the wrong owner tags and a zone that does not match the attached VPC.
+
+Use the reviewed AMI ID and public SSM parameter version from the accepted deployment while that version is still available. If the original AMI has expired or was deregistered, review a new Amazon ECS-optimized AL2023 AMI for the expansion only. AWS Systems Manager Agent 3.3.2746.0 or newer is required for parameter environment interpolation. Use an approved account-scoped profile per owner or explicitly select `iam_mode = "academy"` with `LabInstanceProfile` for both owners. Confirm the unmodified Academy role permits SSM, ECR pulls, logs, RDS describe and Secrets Manager/KMS reads for the intended owners. The shared LabRole is a lab exception to owner-level IAM isolation. [SSM parameter handling](https://docs.aws.amazon.com/systems-manager/latest/userguide/documents-schemas-features.html)
+
+Keep `enable_qa_expansion = true` only in the explicitly approved, private variables file. Its default false rejects the plan, including for an already-provisioned expansion. Use the existing private state KMS key and lock file with the distinct expansion state key. Review a saved, locally protected plan for only the new private resources and added gRPC rules. Under the existing MS-01/MS-02 security groups, the only owned changes here are the explicit new rules for those groups. A first cloud plan needs IAM and account checks in addition to the simulated tests.
+
+## Release only after approval
+
+1. Provision the approved expansion plan. No SSM associations or application activation are part of that operation. Confirm the new instance IDs, security groups, SSM Agent version, documents and routes with read-only AWS calls.
+2. Publish app bundle versions separately in each owner's `uio/qa/<owner>-application` Secrets Manager secret. Use the existing reviewed QA workload CA, with a leaf certificate whose SAN contains the exact private DNS and `spiffe://uio/ms-03` or `spiffe://uio/ms-04`, with server and client extended key usage. Use the official regional RDS CA bundle. Keep signing and credentials in protected custody. [Amazon RDS trust bundles](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+3. Run each version-pinned `ssm_first_seed_document` from the output only on its matching `instance_id` with `BundleVersion`. This prepares the owner's dedicated database, installs PostGIS for MS-03 under the RDS administrator and verifies the TLS-connected app role has no admin privileges. The command verifies an already-prepared database without changing it when the bundle still matches. Geo Flyway baselines at 0 and runs V1 onward as the owner after the extension exists. [PostGIS on Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.PostGIS.html)
+4. Approve the QA Actions inventory in the private release bucket at `qa/ec2/expansion/approved-runtime.json`. Copy the owner instance ID, DNS, ECR name, runtime secret ARN and exact SSM release document name/version/hash from the verified Terraform `qa_expansion` output. Add each reviewed `bundle_version` from Secrets Manager metadata. Reconcile the existing MS-01 gateway configuration and accepted two-owner baseline through a separate approved QA operation before invoking the expansion release. Verify MS-01 still serves the legacy accepted paths and use the private synthetic test account for the expansion endpoints.
+5. Invoke the reviewed QA release flow with the synthetic acceptance account after approval. GitHub makes manual dispatch available only after the workflow is on the default branch. The expansion PRs by themselves leave that dispatch prerequisite open. The flow publishes tested builds as immutable ECR images, verifies new owner readiness and runs authenticated E2E and bounded load. Each `ssm_release_document` accepts exact `ImageDigest` and `BundleVersion` references and is bound to the owner EC2 instance. The launcher verifies private material and restarts a previous pinned config if a candidate rollout fails locally. Retain the digest/version, readiness and synthetic test artifacts, keeping raw plans, application bundle payloads, passwords and TLS private keys in private custody. [GitHub manual workflow dispatch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+
+The bundle uses the existing envelope `application`, `tlsCert`, `tlsKey`, `caCert`, `rdsCa`. Its `application` string decodes to JSON with exactly `spring.application.name` and `spring.datasource`, whose keys are `url`, `username` and `password`. Use database `geography_db` with role `uio_geography_app`, or `evidence_db` with role `uio_evidence_app`. Use `jdbc:postgresql://${UIO_DB_HOST}/<database>?sslmode=verify-full&sslrootcert=/run/uio-tls/rds-ca.crt` and a protected random URL-safe password with at least 32 characters. SSM and Terraform contain only references. The release configuration stores references on the encrypted host disk. Secret payloads and client credentials are read by the host role and materialized under `/run` with restricted permissions.
+
+## Recovery and lab cost
+
+Record an owner snapshot reference, matching bundle version, source digest and the relevant release manifest before retirement. RDS uses seven-day backups, final snapshots, deletion protection and Terraform replacement protection. A separate reviewed operation must explicitly remove protection for a teardown and preserve the KMS and snapshots first. Restore a snapshot only to a separate reviewed private target and verify PostgreSQL role/extension, mTLS readiness and synthetic data receipts before routing to it. Use a separately reviewed import or migration to transfer management to a restored instance. Restoring a database is independent of restoring matching ECR and Secrets Manager references. A code rollback does not reverse applied Flyway migrations. RDS scheduled restart and storage/backup charges continue across stopping periods. [Stopping an RDS instance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)

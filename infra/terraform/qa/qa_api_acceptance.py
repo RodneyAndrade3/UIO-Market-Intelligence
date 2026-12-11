@@ -33,11 +33,16 @@ def run(command, payload=None):
     return subprocess.run(command, input=payload, capture_output=True, check=True, timeout=35).stdout
 
 
-def pinned_bundle(owner, config, digest):
+def pinned_bundle(owner, config, digest, *, required_env=None):
     require(config["owner"] == owner and re.fullmatch(r"sha256:[a-f0-9]{64}", digest), "host_binding")
     container, = json.loads(run(["docker", "inspect", "uio-qa"]))
     require(container["Config"]["Image"].endswith("@" + digest) and
             container["State"]["Health"]["Status"] == "healthy", "release_not_healthy")
+    if required_env is not None:
+        settings = container["Config"]["Env"]
+        for name, value in required_env.items():
+            require([line for line in settings if line.startswith(name + "=")] == [name + "=" + value],
+                    "provider_synthetic_mode_required")
     bundle = json.loads(run(["aws", "secretsmanager", "get-secret-value", "--secret-id", config["secret_arn"],
                              "--version-id", config["secret_version"], "--region", "us-east-1", "--output", "json",
                              "--no-cli-pager"]))
@@ -47,7 +52,6 @@ def pinned_bundle(owner, config, digest):
 
 def database_proof(config, bundle, fixture):
     account, key, study = (str(UUID(fixture[field])) for field in ("account_id", "idempotency_key", "study_id"))
-    database = json.loads(bundle["application"])["spring"]["datasource"]
     encoded = base64.b64encode(json.dumps(fixture["request"]).encode()).decode("ascii")
     sql = f"""BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '6s';
@@ -62,6 +66,13 @@ SELECT json_build_object('receipts',count(*),'events',(
  AND s.proposed_audience=a.request->>'proposedAudience';
 COMMIT;
 """
+    result = read_database(config, bundle, "studies_db", sql)
+    require(result == {"receipts": 1, "events": 1}, "synthetic_study_receipt_missing")
+    return result
+
+
+def read_database(config, bundle, database_name, sql):
+    database = json.loads(bundle["application"])["spring"]["datasource"]
     # The existing QA validation image is local; the probe never pulls an image.
     try:
         run(["docker", "image", "inspect", POSTGRES_PROBE])
@@ -71,7 +82,7 @@ COMMIT;
         path = Path(tmp)
         os.chown(path, 0, 10001)
         os.chmod(path, 0o750)
-        values = (config["db_host"], "5432", "studies_db", database["username"], database["password"])
+        values = (config["db_host"], "5432", database_name, database["username"], database["password"])
         require(not any("\r" in v or "\n" in v for v in values), "postgres_probe_config")
         pgpass = ":".join(v.replace("\\", "\\\\").replace(":", "\\:") for v in values)
         (path / "pass").write_text(pgpass + "\n")
@@ -82,16 +93,14 @@ COMMIT;
         try:
             raw = run(["docker", "run", "--rm", "--pull=never", "-i", "--read-only", "--user", "10001:10001",
                    "--cap-drop=ALL", "--security-opt=no-new-privileges", "--mount", f"type=bind,src={path},dst=/run/proof,readonly",
-                   "--env", "PGHOST=" + config["db_host"], "--env", "PGDATABASE=studies_db",
+                   "--env", "PGHOST=" + config["db_host"], "--env", "PGDATABASE=" + database_name,
                    "--env", "PGUSER=" + database["username"], "--env", "PGPASSFILE=/run/proof/pass",
                    "--env", "PGSSLMODE=verify-full", "--env", "PGSSLROOTCERT=/run/proof/ca",
                    "--env", "PGCONNECT_TIMEOUT=6", POSTGRES_PROBE, "psql", "-XqAt", "--set=ON_ERROR_STOP=1", "--file=-"],
                       sql.encode())
         except subprocess.CalledProcessError:
             raise ValueError("postgres_read_only_failed") from None
-    result = json.loads(raw)
-    require(result == {"receipts": 1, "events": 1}, "synthetic_study_receipt_missing")
-    return result
+    return json.loads(raw)
 
 
 def client(hostname, ca_cert):
@@ -103,22 +112,27 @@ def client(hostname, ca_cert):
             raw = socket.create_connection(("127.0.0.1", 8080), timeout=self.timeout)
             self.sock = context.wrap_socket(raw, server_hostname=hostname)
 
-    def request(method, path, session=None, key=None, payload=None):
-        headers = {}
+    def request(method, path, session=None, key=None, payload=None, *, headers=None):
+        headers = dict(headers or {})
         if session:
             headers["Authorization"] = "Bearer " + session
         if key:
             headers["Idempotency-Key"] = key
-        if payload is not None:
-            headers["Content-Type"] = "application/json"
+        if isinstance(payload, bytes):
+            headers["Content-Type"] = "text/csv"
+            body = payload
+        else:
+            body = None if payload is None else json.dumps(payload)
+            if payload is not None:
+                headers["Content-Type"] = "application/json"
         connection = LocalHttps(hostname, 8080, timeout=4, context=context)
         try:
-            connection.request(method, path, headers=headers, body=None if payload is None else json.dumps(payload))
+            connection.request(method, path, headers=headers, body=body)
             response = connection.getresponse()
             content = response.read(32769)
             require(len(content) <= 32768, "response_too_large")
             status = response.status
-            return status, json.loads(content) if content and status in (200, 201) else {}, response.getheader("Idempotency-Replayed")
+            return status, json.loads(content) if content and status in (200, 201, 202) else {}, response.getheader("Idempotency-Replayed")
         finally:
             connection.close()
     return request

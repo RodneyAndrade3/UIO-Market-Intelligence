@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
+from ci_retry import run as run_gradle
 from load_workload import run_load
 from study_tls import generate
 
@@ -31,7 +32,10 @@ def run(args, **kwargs):
 def gradle(service, *tasks, offline=False, env=None):
     project = ROOT / 'services' / service
     wrapper = project / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
-    run([str(wrapper), '-p', str(project), '--console=plain', *(['--offline'] if offline else []), *tasks], env=env)
+    command = [str(wrapper), '-p', str(project), '--console=plain']
+    if offline:
+        command.append('--offline')
+    run_gradle([*command, *tasks], cwd=ROOT, env=env)
 
 
 def http(port, path, status, body=None, headers=None):

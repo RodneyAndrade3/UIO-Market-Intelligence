@@ -74,7 +74,8 @@ run "two_private_application_hosts" {
     condition = (length(aws_subnet.application) == 2 && length(aws_subnet.database) == 2 && aws_route53_zone.service.name == var.private_domain &&
       !aws_lb.facade.internal && aws_lb_target_group.facade.target_type == "ip" && aws_lb_target_group.facade.protocol == "HTTPS" &&
       aws_vpc_security_group_ingress_rule.grpc.from_port == 9091 && aws_vpc_security_group_ingress_rule.grpc.to_port == 9091 &&
-    local.boot_config.studies.auth == null && local.boot_config.accounts-access.auth == var.qa_auth)
+      local.boot_config.studies.auth == null && local.boot_config.accounts-access.auth == var.qa_auth &&
+    !contains(keys(local.boot_config.accounts-access), "expansion_gateway"))
     error_message = "Keep private service discovery, facade-only HTTPS and owner-specific configuration."
   }
   assert {
@@ -88,6 +89,24 @@ run "reject_full_stage" {
   command = plan
   variables { qa_stage = "full" }
   expect_failures = [var.qa_stage]
+}
+run "reviewed_expansion_gateway_is_private_and_preserves_callback" {
+  command = plan
+  variables {
+    enable_qa_four_service_gateway  = true
+    enable_qa_notification_callback = true
+  }
+  assert {
+    condition = (
+      local.boot_config.accounts-access.expansion_gateway.geography_hostname == "geography-competition.uio-qa.internal" &&
+      local.boot_config.accounts-access.expansion_gateway.evidence_hostname == "sources-evidence.uio-qa.internal" &&
+      local.boot_config.accounts-access.expansion_gateway.callback_enabled &&
+      !contains(keys(local.boot_config.studies), "expansion_gateway") &&
+      local.owner_runners.accounts-access == "accounts_expansion.py" &&
+      local.owner_runners.studies == "host_service.py"
+    )
+    error_message = "The private QA gateway must preserve the callback and leave Studies unchanged."
+  }
 }
 run "dns_handoff_keeps_public_access_closed" {
   command = plan

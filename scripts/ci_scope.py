@@ -6,12 +6,14 @@ import re
 import subprocess
 
 
-JOBS = ('dependencies', 'foundation', 'notification', 'event-delivery', 'study-integration',
+JOBS = ('dependencies', 'foundation', 'notification', 'event-delivery', 'study-integration', 'expansion-integration',
         'java', 'web', 'infrastructure', 'brokers', 'docker')
 JAVA = [dict(service='accounts-access', label='MS-01 Accounts and Access'),
-        dict(service='studies', label='MS-02 Studies')]
+        dict(service='studies', label='MS-02 Studies'),
+        dict(service='geography-competition', label='MS-03 Geography and Competition'),
+        dict(service='sources-evidence', label='MS-04 Sources and Evidence')]
 DOCKER = [dict(component=service, context='services/' + service)
-          for service in ('accounts-access', 'studies')]
+          for service in (item['service'] for item in JAVA)]
 DOCKER.append(dict(component='web', context='clients/web'))
 
 
@@ -35,6 +37,12 @@ def select(paths, full=False):
             backend('accounts-access')
         elif path.startswith('services/studies/'):
             backend('studies')
+        elif path.startswith('services/geography-competition/'):
+            services.add('geography-competition')
+            images.add('geography-competition')
+        elif path.startswith('services/sources-evidence/'):
+            services.add('sources-evidence')
+            images.add('sources-evidence')
         elif path.startswith('clients/web/'):
             flags['web'] = True
             images.add('web')
@@ -43,6 +51,10 @@ def select(paths, full=False):
             full = True
         elif path.startswith('workflows/n8n/'):
             flags.update(notification=True, infrastructure=True)
+        elif path in ('infra/terraform/qa/qa_four_acceptance.py',
+                      'infra/terraform/qa/qa_four_api_acceptance.py'):
+            # QA acceptance logic also runs in the disposable four-service fixture.
+            full = True
         elif path.startswith('infra/terraform/qa/brokers/') or path == 'infra/terraform/qa/test_brokers.py':
             flags.update(brokers=True, infrastructure=True)
         elif path.startswith('infra/'):
