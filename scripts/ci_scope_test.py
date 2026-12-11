@@ -122,12 +122,43 @@ class ScopeTests(unittest.TestCase):
                         self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
                                          {'accounts-access', 'studies', 'geography-competition', 'sources-evidence', 'web'})
 
+    def test_expansion_only_promotion_keeps_full_ci_and_skips_the_baseline_deployment(self):
+        paths = [
+            'infra/terraform/qa/expansion-ec2/compute.tf',
+            '.github/workflows/service-ci.yml',
+            '.github/workflows/qa-four-service-release.yml',
+            'infra/terraform/qa/deploy_qa_expansion.py',
+            'infra/terraform/qa/qa_four_acceptance.py',
+            'infra/terraform/qa/test_qa_four_acceptance.py',
+            'infra/terraform/qa/test_qa_release_expansion.py',
+            'scripts/ci_scope.py',
+            'scripts/ci_scope_test.py',
+            'docs/qa-four-service-release.md',
+        ]
+        with patch('ci_scope.changed_paths', return_value=paths):
+            result = plan('push', {}, 'refs/heads/qa')
+        self.assertEqual(result['qa-baseline-deploy'], 'false')
+        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+        self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
+                         {'accounts-access', 'studies', 'geography-competition', 'sources-evidence', 'web'})
+
+    def test_mixed_qa_promotion_preserves_the_ordinary_deployment(self):
+        expansion = 'infra/terraform/qa/expansion-ec2/compute.tf'
+        for path in ('services/accounts-access/build.gradle', 'services/studies/build.gradle',
+                     'infra/terraform/qa/runtime-ec2/compute.tf', 'new-owner/settings.json'):
+            with self.subTest(path=path), patch('ci_scope.changed_paths', return_value=[expansion, path]):
+                self.assertEqual(plan('push', {}, 'refs/heads/qa')['qa-baseline-deploy'], 'true')
+                self.assertEqual(plan('push', {}, 'refs/heads/dev')['qa-baseline-deploy'], 'false')
+                event = {'pull_request': {'base': {'ref': 'qa'}}}
+                self.assertEqual(plan('pull_request', event, 'refs/pull/49/merge')['qa-baseline-deploy'], 'false')
+
     def test_missing_zero_or_invalid_history_falls_back_to_full(self):
         for payload in [{}, {'before': '0'*40, 'after': 'a'*40}, {'before': '--bad', 'after': 'a'*40},
                         {'before': 'b'*40, 'after': 'a'*40}]:
             with self.subTest(payload=payload):
-                result = plan('push', payload, 'refs/heads/dev')
+                result = plan('push', payload, 'refs/heads/qa')
                 self.assertTrue(all(result[job] == 'true' for job in JOBS))
+                self.assertEqual(result['qa-baseline-deploy'], 'false')
 
     def test_no_300_file_limit(self):
         result = select([f'docs/file-{i}.json' for i in range(350)] + ['services/studies/build.gradle'])

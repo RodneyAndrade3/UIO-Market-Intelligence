@@ -159,6 +159,23 @@ class FourServiceAcceptanceTest(unittest.TestCase):
         report["operations"]["evidence_item"]["p95Seconds"] = 2.1
         self.assertFalse(acceptance.within_load_limits(report))
 
+    def test_live_acceptance_checks_the_running_baseline_digests(self):
+        account = "000000004171"
+        digests = {owner: "sha256:" + str(i) * 64 for i, owner in enumerate(acceptance.OWNERS, start=1)}
+        active = {"environment": "qa", "expected_account_id": account, "enable_application_release": True,
+                  "enable_qa_four_service_gateway": True, "qa_auth": {"issuer": "https://fixture.invalid/auth/v1"},
+                  "app_digests": {owner: digests[owner] for owner in acceptance.BASE_OWNERS}}
+        four = {"environment": "qa", "expected_account_id": account, "source_commit": COMMIT, "app_digests": digests}
+        env = {"GITHUB_REF": "refs/heads/qa", "GITHUB_SHA": COMMIT,
+               "UIO_QA_ACCOUNT_ID": account, "UIO_QA_RELEASE_BUCKET": "uio-qa-recovery-test",
+               "UIO_QA_RELEASE_MANIFEST_KEY": acceptance.BASELINE, "UIO_QA_EXPANSION_MANIFEST_KEY": acceptance.MANIFEST}
+        with patch.dict("os.environ", env), patch.object(acceptance, "read_object", side_effect=[active, four]):
+            self.assertEqual(acceptance.release(COMMIT), (account, digests, active["qa_auth"]["issuer"]))
+        drift = {**active, "app_digests": {**active["app_digests"], "studies": "sha256:" + "f" * 64}}
+        with patch.dict("os.environ", env), patch.object(acceptance, "read_object", side_effect=[drift, four]):
+            with self.assertRaisesRegex(AcceptanceError, "accepted_four_service_release_mismatch"):
+                acceptance.release(COMMIT)
+
     def test_sanitized_reports_fail_before_deployment_or_fixture_when_ref_is_wrong(self):
         with patch.dict("os.environ", {"GITHUB_REF": "refs/heads/main", "GITHUB_SHA": COMMIT,
                                        "UIO_QA_ACCOUNT_ID": "123456789012", "UIO_QA_RELEASE_BUCKET": "uio-qa-recovery-test",

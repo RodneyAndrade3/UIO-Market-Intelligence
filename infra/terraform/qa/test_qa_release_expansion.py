@@ -2,6 +2,7 @@
 
 import copy
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,36 @@ class ExpansionInventoryTests(unittest.TestCase):
                 release.validate_manifest(bad, ACCOUNT, DOMAIN)
         with self.assertRaises(ValueError):
             release.validate_manifest(good, "111111111111", DOMAIN)
+
+    def test_approved_baseline_commit_must_be_in_qa_history(self):
+        old = "d" * 40
+        with patch.object(release.subprocess, "run") as ancestry:
+            self.assertEqual(release.reviewed_baseline_source({}, SHA), SHA)
+            with self.assertRaisesRegex(ValueError, "full baseline"):
+                release.reviewed_baseline_source({"baseline_source_commit": "../archive"}, SHA)
+            ancestry.assert_not_called()
+            ancestry.return_value = subprocess.CompletedProcess([], 0)
+            self.assertEqual(release.reviewed_baseline_source({"baseline_source_commit": old}, SHA), old)
+            ancestry.assert_called_once_with(["git", "merge-base", "--is-ancestor", old, SHA],
+                                             capture_output=True, check=False, timeout=10)
+            ancestry.return_value = subprocess.CompletedProcess([], 1)
+            with self.assertRaisesRegex(ValueError, "outside the current QA history"):
+                release.reviewed_baseline_source({"baseline_source_commit": old}, SHA)
+
+    def test_baseline_reuses_the_two_approved_digests_and_only_allows_gateway_enablement(self):
+        archived = {"environment": "qa", "expected_account_id": ACCOUNT, "qa_stage": "partial",
+                    "iam_mode": "academy", "enable_application_release": True, "private_domain": DOMAIN,
+                    "app_digests": {owner: "sha256:" + str(i) * 64
+                                    for i, owner in enumerate(release.BASE_OWNERS, start=1)},
+                    "application_secrets": {"accounts-access": {"version_id": "protected-fixture-version"}}}
+        live = {**archived, "enable_qa_four_service_gateway": True}
+        release.verify_baseline(live, archived, ACCOUNT)
+        release.verify_baseline(live, live, ACCOUNT)
+        for change in ({"enable_qa_four_service_gateway": False}, {"private_domain": "other.internal"},
+                       {"app_digests": dict.fromkeys(release.BASE_OWNERS, "sha256:" + "a" * 64)},
+                       {"application_secrets": {"accounts-access": {"version_id": "a-different-version"}}}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "accepted QA baseline"):
+                release.verify_baseline({**live, **change}, archived, ACCOUNT)
 
     def test_send_command_is_pinned_to_the_reviewed_document_and_instance(self):
         spec = self.approved()["owners"]["geography-competition"]
