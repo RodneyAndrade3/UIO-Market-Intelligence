@@ -31,7 +31,7 @@ function fixture(commits = [commit(1)], pr = pull(), options = {}) {
       const page = Number(new URL(`https://example.test${path}`).searchParams.get('page'));
       return {total_commits: commits.length, commits: commits.slice((page - 1) * 100, page * 100)};
     }
-    if (options.merged && path === '/pulls/9') return options.merged;
+    if (options.merged && path === `/pulls/${options.mergedNumber ?? 9}`) return options.merged;
     throw new Error(`Unexpected test API request: ${path}`);
   };
   return {api, writes, reads};
@@ -164,6 +164,32 @@ test('a verified GitHub promotion merge passes in a later promotion', async () =
   const {merged, merge} = mergeFixture();
   const pr = promotion('main');
   await validatePull(fixture([merge], pr, {merged}).api, pr, repository);
+});
+
+test('the recorded QA promotion #35 passes and rejects altered provenance', async () => {
+  const historicalSha = '6e5e5d2ccb5dcbe449a32ef1fa2a66954430d5e1';
+  const mutations = [
+    ({merge}) => { merge.sha = sha(2); },
+    ({merge}) => { merge.commit.message += '\nUnexpected text'; },
+    ({merge}) => { merge.commit.verification.verified = false; },
+    ({merge}) => { merge.parents[1].sha = sha(88); },
+    ({merged}) => { merged.merge_commit_sha = sha(88); },
+    ({merged}) => { merged.head.repo.full_name = 'someone/fork'; },
+    ({merged}) => { merged.title = 'chore(SCRUM-37): promote dev to qa'; },
+  ];
+  for (const mutate of [null, ...mutations]) {
+    const data = mergeFixture();
+    data.merge.sha = historicalSha;
+    data.merge.commit.message = 'chore(SCRUM-25): promote dev to qa (#35)\n\nPromote the verified SCRUM-25 messaging release and its prerequisites to QA.';
+    data.merged.title = 'chore(SCRUM-25): promote dev to qa';
+    data.merged.merge_commit_sha = historicalSha;
+    if (mutate) mutate(data);
+    const pr = promotion('main');
+    pr.head.sha = data.merge.sha;
+    const check = validatePull(fixture([data.merge], pr, {merged: data.merged, mergedNumber: 35}).api, pr, repository);
+    if (mutate) await assert.rejects(check);
+    else await check;
+  }
 });
 
 test('merge exemptions require exact provenance, parents, message and signature', async () => {
