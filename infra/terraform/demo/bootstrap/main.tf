@@ -16,7 +16,7 @@ provider "aws" {
   default_tags {
     tags = {
       Project     = "UIO-Market-Intelligence"
-      Environment = "demo"
+      Environment = "main"
       Component   = "state"
       ManagedBy   = "Terraform"
     }
@@ -34,20 +34,20 @@ variable "expected_account_id" {
 }
 
 resource "aws_kms_key" "state" {
-  description             = "UIO Learner Lab demo state"
+  description             = "UIO Learner Lab main state"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   lifecycle { prevent_destroy = true }
 }
 
 resource "aws_kms_alias" "state" {
-  name          = "alias/uio-demo-tfstate"
+  name          = "alias/uio-main-tfstate"
   target_key_id = aws_kms_key.state.key_id
 }
 
 module "state" {
   source      = "../../modules/demo-private-bucket"
-  bucket_name = "uio-demo-${var.expected_account_id}-tfstate"
+  bucket_name = "uio-main-${var.expected_account_id}-tfstate"
   kms_key_arn = aws_kms_key.state.arn
 }
 

@@ -1,5 +1,5 @@
 output "owner_runtime" {
-  description = "References only. Restrict the real output to the authorized demo operator."
+  description = "References only. Restrict the real output to the authorized main operator."
   value = {
     for owner, spec in local.owners : owner => {
       instance_id   = try(aws_instance.owner[owner].id, null)
