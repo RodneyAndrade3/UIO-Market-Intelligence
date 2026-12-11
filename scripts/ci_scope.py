@@ -18,6 +18,9 @@ DOCKER.append(dict(component='web', context='clients/web'))
 DEMO_INFRASTRUCTURE_ROOTS = ('infra/terraform/demo/', 'infra/terraform/modules/demo-private-bucket/')
 # CI, isolated expansion and demo paths do not change the existing QA runtime.
 QA_NON_DEPLOYMENT_FILES = frozenset({
+    '.github/commit-policy.json',
+    '.github/scripts/commit-policy.cjs',
+    '.github/scripts/commit-policy.test.cjs',
     '.github/workflows/README.md',
     '.github/workflows/demo-release-review.yml',
     '.github/workflows/qa-expansion-infrastructure.yml',

@@ -170,12 +170,26 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['qa-baseline-deploy'], 'false')
         self.assertTrue(all(result[job] == 'true' for job in JOBS))
 
+    def test_commit_policy_promotion_runs_full_qa_ci_without_redeploying_the_baseline(self):
+        paths = [
+            '.github/commit-policy.json',
+            '.github/scripts/commit-policy.cjs',
+            '.github/scripts/commit-policy.test.cjs',
+            '.github/workflows/README.md',
+            'scripts/ci_scope.py',
+            'scripts/ci_scope_test.py',
+        ]
+        with patch('ci_scope.changed_paths', return_value=paths):
+            result = plan('push', {}, 'refs/heads/qa')
+        self.assertEqual(result['qa-baseline-deploy'], 'false')
+        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+
     def test_mixed_qa_promotion_preserves_the_ordinary_deployment(self):
         expansion = 'infra/terraform/qa/expansion-ec2/compute.tf'
         for path in ('services/accounts-access/build.gradle', 'services/studies/build.gradle',
                      'infra/terraform/qa/runtime-ec2/compute.tf', 'new-owner/settings.json'):
             with self.subTest(path=path), patch('ci_scope.changed_paths', return_value=[
-                expansion, 'infra/terraform/demo/session/compute.tf', path,
+                expansion, 'infra/terraform/demo/session/compute.tf', '.github/commit-policy.json', path,
             ]):
                 self.assertEqual(plan('push', {}, 'refs/heads/qa')['qa-baseline-deploy'], 'true')
                 self.assertEqual(plan('push', {}, 'refs/heads/dev')['qa-baseline-deploy'], 'false')
