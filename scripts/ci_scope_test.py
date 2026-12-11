@@ -73,6 +73,17 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(result['java'], 'false')
                 self.assertEqual(result['docker'], 'false')
 
+    def test_demo_infrastructure_rehearses_the_four_owner_contract(self):
+        for path in ('infra/terraform/demo/session/network.tf',
+                     'infra/terraform/modules/demo-private-bucket/main.tf'):
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual(result['infrastructure'], 'true')
+                self.assertEqual(result['expansion-integration'], 'true')
+                self.assertEqual(result['gradle-services'],
+                                 'accounts-access geography-competition sources-evidence studies')
+                self.assertEqual(result['docker'], 'false')
+
     def test_automation_validates_callback_without_unrelated_builds_or_load(self):
         result = select(['workflows/n8n/runtime/runtime.py'])
         self.assertEqual(result['notification'], 'true')
@@ -142,11 +153,30 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
                          {'accounts-access', 'studies', 'geography-competition', 'sources-evidence', 'web'})
 
+    def test_demo_only_promotion_runs_full_qa_ci_without_redeploying_the_baseline(self):
+        paths = [
+            '.github/workflows/README.md',
+            '.github/workflows/demo-release-review.yml',
+            '.github/workflows/service-ci.yml',
+            'docs/demo-learner-lab.md',
+            'infra/terraform/demo/bootstrap/main.tf',
+            'infra/terraform/demo/session/compute.tf',
+            'infra/terraform/modules/demo-private-bucket/main.tf',
+            'scripts/ci_scope.py',
+            'scripts/ci_scope_test.py',
+        ]
+        with patch('ci_scope.changed_paths', return_value=paths):
+            result = plan('push', {}, 'refs/heads/qa')
+        self.assertEqual(result['qa-baseline-deploy'], 'false')
+        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+
     def test_mixed_qa_promotion_preserves_the_ordinary_deployment(self):
         expansion = 'infra/terraform/qa/expansion-ec2/compute.tf'
         for path in ('services/accounts-access/build.gradle', 'services/studies/build.gradle',
                      'infra/terraform/qa/runtime-ec2/compute.tf', 'new-owner/settings.json'):
-            with self.subTest(path=path), patch('ci_scope.changed_paths', return_value=[expansion, path]):
+            with self.subTest(path=path), patch('ci_scope.changed_paths', return_value=[
+                expansion, 'infra/terraform/demo/session/compute.tf', path,
+            ]):
                 self.assertEqual(plan('push', {}, 'refs/heads/qa')['qa-baseline-deploy'], 'true')
                 self.assertEqual(plan('push', {}, 'refs/heads/dev')['qa-baseline-deploy'], 'false')
                 event = {'pull_request': {'base': {'ref': 'qa'}}}

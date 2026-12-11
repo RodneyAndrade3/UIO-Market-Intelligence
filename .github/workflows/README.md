@@ -590,3 +590,12 @@ dedicated test identity and the prior synthetic request. Keep this fixture out
 of source and runner artifacts. An absent fixture is reported as skipped in the
 job summary. If configured, the job publishes sanitized JSON and JUnit and links
 them in the summary. The current public HTTP frontend is outside this test.
+
+## Temporary Learner Lab demo
+
+The [demo runbook](../../docs/demo-learner-lab.md) covers the isolated second
+account, the measured workloads and the approved promotion path. Infrastructure
+validation runs Terraform formatting, schema validation and mocked plans with
+the backend disabled. The four-owner PostGIS job in Service CI supplies the
+synthetic acceptance evidence for promotions. The manual artifact review on
+`main` validates the tested QA archives with read-only GitHub permissions.

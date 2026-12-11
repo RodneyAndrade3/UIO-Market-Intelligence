@@ -1,0 +1,73 @@
+name: Demo release artifact review
+
+on:
+  workflow_dispatch:
+    inputs:
+      qa_sha:
+        description: Full tested QA commit SHA (second parent of current main)
+        required: true
+        type: string
+      qa_run_id:
+        description: Successful Service CI push run from that exact QA commit
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the promoted commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify tested sources and image archives without executing them
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QA_SHA: ${{ inputs.qa_sha }}
+          QA_RUN_ID: ${{ inputs.qa_run_id }}
+        run: |
+          [[ "$QA_SHA" =~ ^[a-f0-9]{40}$ && "$QA_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          read -r main_parent qa_parent extra < <(git show -s --format=%P HEAD)
+          [[ -n "$main_parent" && "$qa_parent" == "$QA_SHA" && -z "$extra" ]]
+          [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "${QA_SHA}^{tree}")" ]]
+
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN_ID"
+          gh api "$run" | jq -e --arg sha "$QA_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha == $sha and .head_branch == "qa" and .event == "push" and .conclusion == "success"
+            and .head_repository.full_name == $repo and .path == ".github/workflows/service-ci.yml"
+          ' >/dev/null
+          gh api --paginate --slurp "$run/jobs?per_page=100" > "$RUNNER_TEMP/demo-source-jobs.json"
+          for check in "CI result" "Four-owner integration with PostGIS and bounded synthetic load" "Web CI"; do
+            jq -e --arg check "$check" '
+              [.[] | .jobs[] | select(.name == $check and .conclusion == "success")] | length == 1
+            ' "$RUNNER_TEMP/demo-source-jobs.json" >/dev/null
+          done
+
+          report="$RUNNER_TEMP/demo-verified-images.md"
+          {
+            printf 'QA source %s • Service CI run %s\n\n' "$QA_SHA" "$QA_RUN_ID"
+            printf '| Owner | Image archive SHA-256 |\n| --- | --- |\n'
+          } > "$report"
+          for owner in accounts-access studies geography-competition sources-evidence; do
+            artifact="$RUNNER_TEMP/demo-artifacts/$owner"
+            gh run download "$QA_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "docker-$owner" --dir "$artifact"
+            [[ "$(cat "$artifact/source-sha.txt")" == "$QA_SHA" ]]
+            read -r expected filename extra < "$artifact/SHA256SUMS"
+            [[ "$expected" =~ ^[a-f0-9]{64}$ && "$filename" == image.tar.gz && -z "$extra" ]]
+            read -r actual _ < <(sha256sum "$artifact/image.tar.gz")
+            [[ "$actual" == "$expected" ]]
+            printf '| %s | %s |\n' "$owner" "$actual" >> "$report"
+          done
+
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          printf '\nArchive checks verify provenance for review. AWS QA acceptance, registry digests and lab deployment require separate evidence.\n' >> "$GITHUB_STEP_SUMMARY"
