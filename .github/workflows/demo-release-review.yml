@@ -17,7 +17,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: main-release-${ github.sha }}
+  group: main-release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -31,22 +31,22 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      package_id: ${ steps.stage.outputs.artifact-id }}
+      package_id: ${{ steps.stage.outputs.artifact-id }}
     steps:
       - name: Check out the main event commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${ github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
       - name: Verify promotion and collect the exact QA artifacts
         id: verify
         shell: bash
         env:
-          GH_TOKEN: ${ github.token }}
-          BEFORE: ${ github.event.before }}
-          INPUT_QA_SHA: ${ inputs.qa_sha }}
-          INPUT_QA_RUN: ${ inputs.qa_run_id }}
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          INPUT_QA_SHA: ${{ inputs.qa_sha }}
+          INPUT_QA_RUN: ${{ inputs.qa_run_id }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           read -r main_parent qa_sha extra < <(git show -s --format=%P HEAD)
@@ -156,8 +156,8 @@ jobs:
         id: stage
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: main-release-${ github.sha }}-${ github.run_attempt }}
-          path: ${ runner.temp }}/main-release/
+          name: main-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/main-release/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -175,14 +175,14 @@ jobs:
       - name: Download only the verified package from this run
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: ${ needs.verify.outputs.package_id }}
+          artifact-ids: ${{ needs.verify.outputs.package_id }}
           merge-multiple: true
-          path: ${ runner.temp }}/main-release/
+          path: ${{ runner.temp }}/main-release/
       - name: Upload the verified assets and publish
         shell: bash
-        working-directory: ${ runner.temp }}/main-release/
+        working-directory: ${{ runner.temp }}/main-release/
         env:
-          GH_TOKEN: ${ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           tag="main-$GITHUB_SHA"
