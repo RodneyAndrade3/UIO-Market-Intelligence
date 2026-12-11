@@ -1,0 +1,63 @@
+name: QA expansion infrastructure
+
+on:
+  pull_request:
+    branches: [dev, qa]
+    paths:
+      - '.github/workflows/qa-expansion-infrastructure.yml'
+      - 'infra/terraform/qa/expansion-ec2/**'
+      - 'infra/terraform/qa/runtime-ec2/bootstrap_database.py'
+      - 'infra/terraform/qa/runtime-ec2/host_service.py'
+  push:
+    branches: [dev, qa]
+    paths:
+      - '.github/workflows/qa-expansion-infrastructure.yml'
+      - 'infra/terraform/qa/expansion-ec2/**'
+      - 'infra/terraform/qa/runtime-ec2/bootstrap_database.py'
+      - 'infra/terraform/qa/runtime-ec2/host_service.py'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install verified Terraform
+        run: |
+          curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
+          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+      - name: Validate SSM operations and Terraform with simulated AWS
+        shell: bash
+        run: |
+          mkdir -p .local/ci/qa-expansion
+          {
+            root=infra/terraform/qa/expansion-ec2
+            terraform="$RUNNER_TEMP/terraform"
+            bash -n "$root/host-bootstrap.sh"
+            python3 -m unittest discover -s "$root/tests" -v
+            "$terraform" -chdir="$root" fmt -check -recursive
+            "$terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
+            "$terraform" -chdir="$root" validate -no-color
+            "$terraform" -chdir="$root" test -no-color
+          } 2>&1 | tee .local/ci/qa-expansion/checks.txt
+      - name: Publish infrastructure checks
+        id: report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-expansion-infrastructure-checks
+          path: .local/ci/qa-expansion/checks.txt
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Link infrastructure checks
+        if: always() && steps.report.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.report.outputs.artifact-url }}
+        run: printf '[QA expansion infrastructure checks](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"

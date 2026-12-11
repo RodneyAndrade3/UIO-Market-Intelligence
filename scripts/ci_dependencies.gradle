@@ -1,0 +1,38 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+// Used explicitly by CI preparation AND offline consumers: repository identity
+// is part of Gradle's cached metadata. Local builds keep their own repositories.
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+gradle.settingsEvaluated { settings ->
+    settings.pluginManagement.repositories {
+        clear()
+        maven { url = centralMirror }
+        gradlePluginPortal {
+            // Only plugin marker POMs belong here. Let the mirror resolve their
+            // transitive artifacts instead of the portal redirecting to Central.
+            content { includeModuleByRegex('.*', '.*[.]gradle[.]plugin') }
+        }
+    }
+}
+gradle.afterProject { project ->
+    project.repositories.withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+            repository.url = centralMirror
+        }
+    }
+}
+
+// Resolve artifacts without compiling or running tests. Keep every service's
+// strict lock state, including Checkstyle and the native protobuf toolchains.
+gradle.projectsEvaluated {
+    rootProject.tasks.register('ciResolveDependencies') {
+        doLast {
+            rootProject.allprojects.each { project ->
+                project.configurations.findAll { it.canBeResolved }.sort { it.name }.each { configuration ->
+                    logger.lifecycle("Resolving ${project.name}:${configuration.name}")
+                    configuration.resolve()
+                }
+            }
+        }
+    }
+}

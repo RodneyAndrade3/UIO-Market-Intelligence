@@ -1,0 +1,87 @@
+# Web access client
+
+Minimal React/MVVM access form and initial protected study view. Supabase Auth
+owns credential verification and token renewal. MS-01 must accept the bearer
+session before the protected view appears; there is no study-creation control.
+Loading, invalid credentials, expired/rejected sessions, unavailable backend and
+remote sign-out failure have explicit states. There is no public signup.
+Enabled Google and Microsoft providers add their respective “Continuar con”
+buttons; unavailable providers do not block the invited-account form.
+
+Use Node >=22.12.0: `npm ci`, `npm run lint`, `npm test`, `npm run build`, optionally `npm run dev`.
+From the repository root, `python scripts/ci_tests.py web clients/web` runs
+`npm run test:ci` once and records actual executed/failed/skipped counts.
+Vitest writes `vitest.xml` directly into the supplied `CI_JUNIT_DIR` and exits
+nonzero on failures. Without that variable, the direct hook uses
+`.local/ci/web/junit/` at the repository root. CI uploads this report and
+`test-status.json`; neither is application source or a simulated login result.
+Vite proxies `/api/` to loopback MS-01 on port 8080. The production Nginx build
+proxies the same path to `accounts-access:8080`. Compose waits for MS-01 readiness
+before starting Nginx, avoiding an unresolved upstream during initial startup.
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in an ignored
+`clients/web/.env.local` for host builds. Compose passes these as public build
+arguments from the root ignored `.env`. Rebuild assets after changes. Only the
+provider's public `sb_publishable_...` key is supported; do not pass a secret,
+service-role key, signing key, password or access token to Vite or Docker builds.
+Browser configuration is public by design. Missing/invalid configuration shows
+the pending-access view and provides no test-token shortcut.
+
+Sessions are memory-only, with automatic provider renewal while the page is open;
+reloading requires sign-in. Password input is cleared at submission. Sign-out
+immediately hides protected content and asks Supabase to revoke this session's
+refresh token (`scope: local`). If the network fails, the UI reports that remote
+revocation is unconfirmed and allows retry. Supabase access JWTs remain valid until
+expiry, bounded by MS-01's 15-minute lifetime check; sign-out does not claim immediate
+global JWT revocation. The application never writes session tokens to URLs, logs
+or browser storage. The custom SDK storage adapter persists only PKCE verifiers
+and their flow index in this tab's `sessionStorage`, with a ten-minute deadline.
+It does not persist access/refresh tokens. A unique SDK storage key per document
+also prevents session broadcasts between documents. The authorization code is
+exchanged once outside React effects, then discarded; callback parameters are
+removed before rendering/provider requests. PKCE redirects use the SDK's stable
+default with exact URLs, without its experimental flow-id redirect option.
+Rejected, expired or temporarily unverifiable provider sessions also expose a
+sign-out control while protected content remains hidden; an unsuccessful password
+retry preserves that control so the existing provider session can still be revoked.
+
+Google/Microsoft OAuth uses `signInWithOAuth` and authorization code + PKCE, then
+`exchangeCodeForSession` on `/access/callback`. Supabase validates the provider
+response; MS-01 independently validates the resulting Supabase JWT and approved
+account/identity set before showing protected content. Callback errors and
+cancellation produce a neutral retry message. `SIGNED_OUT` invalidates pending
+password operations, queued provider events and account checks; only an explicit
+fresh sign-in can resume access. See [provider registration and redirect setup](../../infra/auth/README.md).
+
+Configure/approve an actual invited account as described in
+[MS-01](../../services/accounts-access/README.md). The invitation view consumes
+Supabase's default `type=invite` URL fragment, or an optional one-use `token_hash`
+template pointing to `/access/invite`. Credentials are removed from the URL before
+rendering or making provider requests. Supabase verifies the session/link and
+`getUser()` confirms the current user and confirmed email before showing password
+enrollment. The view displays the provider-confirmed email and delegates the new
+password to `auth.updateUser()`, then signs out the activation session. MS-01
+account/role approval remains separate; accepting a link grants no study access.
+
+Nginx does not log request URLs/referers, and the document and responses use
+`Referrer-Policy: no-referrer`. Invitation credentials stay in memory. Password
+confirmation/input clearing are presentation behavior; this client adds no password
+database, public signup or recovery implementation. The default Supabase mailer
+restricts recipients to organization team members and has a low sending limit;
+SMTP for other recipients requires a separate approved provider configuration.
+Institutional Active Directory acceptance remains pending; a personal Microsoft
+login provides no evidence of institutional federation. SAML is outside this increment.
+
+Tests mock provider/API transport only inside test files. They verify protected
+state, credentials errors, expiry, renewal, logout races, failed remote logout,
+safe public configuration, PKCE storage/SDK interoperability, OAuth callbacks,
+provider buttons, invitation validation/enrollment and rendered form
+behavior; they do not prove a real provider login or refresh-token revocation.
+
+Provider reference: [Supabase JavaScript sign-out](https://supabase.com/docs/reference/javascript/auth-signout).
+
+The [foundation acceptance runner](../../docs/local-development.md#foundation-acceptance)
+adds real Chromium navigation against an isolated signed synthetic provider and the
+packaged services. Screenshots and JUnit distinguish browser login/protected-view
+checks from REST creation, which has no web screen yet. Playwright is exactly locked
+as development tooling. This does not replace real provider/institutional acceptance.

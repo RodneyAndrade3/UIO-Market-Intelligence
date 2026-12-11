@@ -1,0 +1,400 @@
+package ec.uio.evidence;
+
+import ec.uio.evidence.adapters.out.JdbcEvidenceStore;
+import ec.uio.evidence.application.Destination;
+import ec.uio.evidence.application.EvidenceService;
+import ec.uio.evidence.application.StudyAuthorization;
+import ec.uio.evidence.application.StudyAuthorization.Access;
+import ec.uio.evidence.application.StudyAuthorization.Actor;
+import ec.uio.evidence.application.StudyAuthorization.Authorized;
+import ec.uio.evidence.application.StudyAuthorization.StudyArea;
+import ec.uio.evidence.domain.EvidenceProblem;
+import ec.uio.evidence.domain.EvidenceValue;
+import ec.uio.evidence.domain.EvidenceValue.Establishment;
+import ec.uio.evidence.domain.EvidenceValue.Price;
+import ec.uio.evidence.domain.EvidenceValue.Supplier;
+import ec.uio.evidence.domain.EvidenceValue.TaxStatus;
+import ec.uio.evidence.domain.EvidenceValue.Type;
+import ec.uio.evidence.domain.Records.AppliedItem;
+import ec.uio.evidence.domain.Records.Decision;
+import ec.uio.evidence.domain.Records.Fence;
+import ec.uio.evidence.domain.Records.ImportState;
+import ec.uio.evidence.domain.Records.Method;
+import ec.uio.evidence.domain.Records.Publication;
+import ec.uio.evidence.domain.Records.PublicationState;
+import ec.uio.evidence.domain.Records.Receipt;
+import ec.uio.evidence.domain.Records.Review;
+import ec.uio.evidence.domain.Records.Rights;
+import ec.uio.evidence.domain.Records.SourceDetails;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static ec.uio.evidence.domain.Records.Use.MODEL;
+import static ec.uio.evidence.domain.Records.Use.REDISTRIBUTION;
+import static java.util.UUID.randomUUID;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+@Tag("postgres")
+class EvidencePostgresTest {
+    private static final Instant NOW = Instant.parse("2026-12-06T12:00:00Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final LocalDate OBSERVED = LocalDate.parse("2026-10-01");
+    private static final Fence REVISION = new Fence(1, 1, "synthetic-quito", 1);
+    private static final String HEADER =
+            "product,presentation,quantity,unit,currency,amount,unknownReason,establishmentId,promotion,taxStatus\r\n";
+    private static JdbcEvidenceStore store;
+    private final UUID study = randomUUID();
+    private final UUID otherStudy = randomUUID();
+    private final UUID foreignStudy = randomUUID();
+    private final Actor actor = new Actor(randomUUID(), "https://synthetic.invalid", randomUUID(),
+            Set.of("STUDY_OWNER", "ADMIN"), "synthetic-correlation");
+    private final Access access = new Access(actor, study, REVISION);
+    private final Map<UUID, UUID> owners = Map.of(study, actor.accountId(), otherStudy, actor.accountId(),
+            foreignStudy, randomUUID());
+    private final DestinationDouble destination = new DestinationDouble();
+    private final StudyAuthorization authority = (request, operation) -> new Authorized(request.studyId(),
+            owners.get(request.studyId()), REVISION, "cafeteria", new StudyArea(-0.2202, -78.5123, 500));
+    private final EvidenceService service = service();
+
+    @BeforeAll
+    static void migrate() {
+        String url = System.getenv("EVIDENCE_TEST_DB_URL");
+        if (url == null || !url.endsWith("/evidence_db")) {
+            throw new IllegalStateException("Set EVIDENCE_TEST_DB_URL to a disposable evidence_db");
+        }
+        var data = new DriverManagerDataSource(url, System.getenv("EVIDENCE_TEST_DB_USER"),
+                System.getenv("EVIDENCE_TEST_DB_PASSWORD"));
+        Flyway.configure().dataSource(data).cleanDisabled(true).load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(data);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
+        store = new JdbcEvidenceStore(jdbc, tx, new EvidenceConfiguration().evidenceJson());
+    }
+
+    @Test
+    void manualReplayReviewCorrectionDiscardAndExactParent() {
+        UUID source = createSource(Method.MANUAL, rights(true, true, false));
+        UUID evidence = randomUUID();
+        var first = service.enter(access, evidence, source, price(null));
+        assertEquals(source, first.provenance().id());
+        assertEquals(1, first.current().sourceVersion());
+        assertEquals(OBSERVED, first.current().observedOn());
+        assertEquals(actor.accountId(), first.current().actor());
+        assertEquals(NOW, first.current().recordedAt());
+        assertTrue(first.stale());
+        assertNull(first.current().value().price().amount());
+        assertEquals(first, service().enter(access, evidence, source, price(null)));
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.enter(access, evidence, source, price(BigDecimal.ZERO)));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.read(new Access(actor, otherStudy, null), evidence));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND,
+                () -> service.enter(new Access(actor, otherStudy, REVISION), randomUUID(), source, price(null)));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.read(new Access(actor, foreignStudy, null), evidence));
+        var wrongOwner = new Actor(randomUUID(), actor.issuer(), randomUUID(), actor.roles(), actor.correlationId());
+        assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.read(new Access(wrongOwner, study, null), evidence));
+        service.review(access, evidence, 1, Decision.VERIFY, "Compared with the receipt", null);
+        service.review(access, evidence, 2, Decision.CORRECT, "Promotion confirmed", price(BigDecimal.ZERO));
+        assertKind(EvidenceProblem.Kind.CONFLICT,
+                () -> service.review(access, evidence, 2, Decision.DISCARD, "Stale revision", null));
+        var discarded = service.review(access, evidence, 3, Decision.DISCARD, "Receipt withdrawn", null);
+        assertEquals(List.of(Review.PENDING, Review.VERIFIED, Review.PENDING, Review.DISCARDED),
+                discarded.history().stream().map(item -> item.review()).toList());
+        assertNull(discarded.history().getFirst().value().price().amount());
+        assertEquals(BigDecimal.ZERO, discarded.current().value().price().amount());
+        assertEquals("Receipt withdrawn", discarded.current().reason());
+    }
+
+    @Test
+    void invalidCsvHasLineErrorsAndConfirmationIsAtomicAndIdempotent() throws Exception {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String valid = row("Coffee", "");
+        var invalid = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + valid + valid + row("Sugar", "-2")));
+        assertEquals(ImportState.INVALID, invalid.state());
+        assertEquals(List.of(3, 4), invalid.rows().stream().filter(row -> row.error() != null)
+                .map(row -> row.line()).toList());
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.confirmImport(access, invalid.id(), true));
+
+        var batch = service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + valid + row("Sugar", "0")));
+        assertTrue(batch.evidenceIds().isEmpty());
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.confirmImport(access, batch.id(), false));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND,
+                () -> service.confirmImport(new Access(actor, otherStudy, REVISION), batch.id(), true));
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var a = workers.submit(() -> service.confirmImport(access, batch.id(), true));
+            var b = workers.submit(() -> service().confirmImport(access, batch.id(), true));
+            var confirmed = a.get(15, TimeUnit.SECONDS);
+            assertEquals(confirmed, b.get(15, TimeUnit.SECONDS));
+            assertEquals(2, confirmed.evidenceIds().size());
+            var first = service.read(access, confirmed.evidenceIds().getFirst());
+            assertNull(first.current().value().price().amount());
+            assertEquals(Review.PENDING, first.current().review());
+            assertEquals(actor.accountId(), confirmed.confirmedBy());
+        }
+        assertEquals(ImportState.INVALID,
+                service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + valid)).state());
+    }
+
+    @Test
+    void confirmationRollsBackIfACompetingBatchAlreadyImportedOneRow() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String duplicate = row("Coffee", "");
+        String unique = row("Sugar", "0");
+        var pending = service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + unique + duplicate));
+        var competitor = service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + duplicate));
+        service.confirmImport(access, competitor.id(), true);
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.confirmImport(access, pending.id(), true));
+        assertEquals(ImportState.PREPARED, service.readBatch(access, pending.id()).state());
+        assertEquals(ImportState.PREPARED,
+                service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + unique)).state());
+    }
+
+    @Test
+    void keepsPublicationPendingAndPersistsReplayedOwnerReceiptExactlyOnce() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        var staged = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + row("Coffee", "") + row("Sugar", "0")));
+        var batch = service.confirmImport(access, staged.id(), true);
+        var command = randomUUID();
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.requestPublication(access, command, batch.id(), true));
+        for (UUID id : batch.evidenceIds()) {
+            service.review(access, id, 1, Decision.VERIFY, "Verified against receipt", null);
+        }
+        assertKind(EvidenceProblem.Kind.CONFLICT,
+                () -> service.requestPublication(access, randomUUID(), batch.evidenceIds().getFirst(), false));
+        assertEquals(PublicationState.PENDING, service.requestPublication(access, command, batch.id(), true).state());
+        assertEquals(0, destination.calls);
+        assertEquals(PublicationState.PENDING, service.retryPublication(access, command).state());
+        assertEquals(1, destination.applied.size());
+        assertNull(destination.last.rows().getFirst().evidence().value().price().amount());
+        assertEquals(PublicationState.PENDING, service().readPublication(access, command).state());
+        var confirmed = service().retryPublication(access, command);
+        assertEquals(PublicationState.CONFIRMED, confirmed.state());
+        assertNotNull(confirmed.receipt());
+        assertEquals(2, confirmed.receipt().appliedCount());
+        assertEquals(confirmed, service().retryPublication(access, command));
+        assertEquals(confirmed, service().requestPublication(access, command, batch.id(), true));
+        assertEquals(2, destination.calls);
+        assertEquals(1, destination.applied.size());
+        assertKind(EvidenceProblem.Kind.CONFLICT,
+                () -> service.requestPublication(access, randomUUID(), batch.id(), true));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND,
+                () -> service.readPublication(new Access(actor, otherStudy, null), command));
+    }
+
+    @Test
+    void revokedOrExpiredRightsAreRecheckedDuringReadConfirmReviewAndDispatch() {
+        UUID source = createSource(Method.MANUAL, rights(true, false, false));
+        UUID item = randomUUID();
+        service.enter(access, item, source, price(null));
+        service.review(access, item, 1, Decision.VERIFY, "Verified", null);
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.authorizeUse(access, item, REDISTRIBUTION));
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.authorizeUse(access, item, MODEL));
+        service.rights(access, source, 1, rights(true, true, true));
+        service.authorizeUse(access, item, MODEL);
+        UUID command = randomUUID();
+        service.requestPublication(access, command, item, false);
+        service.rights(access, source, 2, new Rights(true, true, true, true, "synthetic", NOW, false));
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.retryPublication(access, command));
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.read(access, item));
+        assertKind(EvidenceProblem.Kind.DENIED,
+                () -> service.review(access, item, 2, Decision.DISCARD, "Denied", null));
+        assertEquals(0, destination.calls);
+
+        UUID csvSource = createSource(Method.CSV, rights(true, true, true));
+        var batch = service.prepare(access, randomUUID(), csvSource, Type.PRICE, csv(HEADER + row("Coffee", "")));
+        service.rights(access, csvSource, 1, new Rights(true, true, true, true, "withdrawn", null, true));
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.confirmImport(access, batch.id(), true));
+        assertKind(EvidenceProblem.Kind.DENIED, () -> service.readBatch(access, batch.id()));
+        assertKind(EvidenceProblem.Kind.DENIED,
+                () -> service.prepare(access, randomUUID(), csvSource, Type.PRICE, csv(HEADER + row("Coffee", ""))));
+    }
+
+    @Test
+    void sendsSupplierAsTypedCommandAndKeepsUnknownQuoteNull() {
+        UUID source = createSource(Method.MANUAL, rights(true, true, false));
+        UUID id = randomUUID();
+        var supplier = new Supplier("Synthetic supplier", "Coffee beans", "Quito", "Center", null, "kg",
+                BigDecimal.ONE, "USD", null, "Quote needed", null, "Collection", null);
+        service.enter(access, id, source, new EvidenceValue(null, null, supplier));
+        service.review(access, id, 1, Decision.VERIFY, "Verified", null);
+        UUID command = randomUUID();
+        service.requestPublication(access, command, id, false);
+        assertEquals(PublicationState.PENDING, service.retryPublication(access, command).state());
+        assertEquals(Type.SUPPLIER, destination.last.type());
+        assertNull(destination.last.rows().getFirst().evidence().value().supplier().amount());
+        assertEquals(PublicationState.CONFIRMED, service.retryPublication(access, command).state());
+    }
+
+    private EvidenceService service() {
+        return new EvidenceService(store, authority, destination, CLOCK);
+    }
+
+    @Test
+    void importsNormalAndPromotionalPricesButStopsIdenticalRows() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String regular = row("Coffee", "5");
+        String promotional = regular.replace(",false,UNKNOWN", ",true,UNKNOWN");
+        var duplicate = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + regular + promotional + regular));
+        assertEquals(ImportState.INVALID, duplicate.state());
+        assertNull(duplicate.rows().get(1).error());
+        assertEquals("Duplicate evidence", duplicate.rows().get(2).error());
+
+        var staged = service.prepare(access, randomUUID(), source, Type.PRICE, csv(HEADER + regular + promotional));
+        var confirmed = service.confirmImport(access, staged.id(), true);
+        assertEquals(2, confirmed.evidenceIds().size());
+        var imported = confirmed.evidenceIds().stream().map(id -> service.read(access, id).current().value().price())
+                .toList();
+        assertEquals(List.of(false, true), imported.stream().map(Price::promotion).toList());
+        assertEquals(imported.getFirst().amount(), imported.getLast().amount());
+        assertEquals(ImportState.INVALID, service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + promotional)).state());
+    }
+
+    @Test
+    void preservesSupplierQuoteTermsAndRejectsExactDuplicates() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        String header = "name,input,location,coverage,contactReference,unit,minimumQuantity,currency,amount,"
+                + "unknownReason,validThrough,delivery,conditions\r\n";
+        String quote = "Synthetic supplier,beans,Quito,Quito,,kg,1,USD,12,,2026-11-01,Pickup,Payment on delivery\r\n";
+        String alternate = quote.replace("2026-11-01,Pickup,Payment on delivery",
+                "2026-12-01,Delivery,Prepaid");
+        var batch = service.prepare(access, randomUUID(), source, Type.SUPPLIER, csv(header + quote + alternate));
+        assertEquals(ImportState.PREPARED, batch.state());
+        assertEquals(2, service.confirmImport(access, batch.id(), true).evidenceIds().size());
+        assertEquals(ImportState.INVALID, service.prepare(access, randomUUID(), source, Type.SUPPLIER,
+                csv(header + alternate)).state());
+    }
+
+    @Test
+    void checksEstablishmentLengthAttributionAndAuthorizedWgs84Area() {
+        UUID source = createSource(Method.MANUAL, rights(true, true, false));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), source,
+                establishment("x".repeat(201), "-0.2202", "-78.5123")));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), source,
+                establishment("Cafe outside", "-0.226", "-78.5123")));
+        UUID badSource = randomUUID();
+        service.register(access, badSource, new SourceDetails("synthetic://attribution", Method.MANUAL, "Quito",
+                "Owner declaration", "a".repeat(501), OBSERVED, OBSERVED), rights(true, true, false));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.enter(access, randomUUID(), badSource,
+                establishment("Cafe", "-0.2202", "-78.5123")));
+        var item = service.enter(access, randomUUID(), source, establishment("Cafe inside", "-0.2245", "-78.5123"));
+        service.review(access, item.current().id(), 1, Decision.VERIFY, "Verified", null);
+        assertEquals(PublicationState.PENDING,
+                service.requestPublication(access, randomUUID(), item.current().id(), false).state());
+    }
+
+    @Test
+    void preservesDefinitiveRejectionAndRequeuesCorrectedBatchWithUnchangedRows() {
+        UUID source = createSource(Method.CSV, rights(true, true, false));
+        var prepared = service.prepare(access, randomUUID(), source, Type.PRICE,
+                csv(HEADER + row("Coffee", "3") + row("Sugar", "2")));
+        var batch = service.confirmImport(access, prepared.id(), true);
+        for (UUID item : batch.evidenceIds()) {
+            service.review(access, item, 1, Decision.VERIFY, "Verified", null);
+        }
+        UUID rejectedCommand = randomUUID();
+        service.requestPublication(access, rejectedCommand, batch.id(), true);
+        assertKind(EvidenceProblem.Kind.CONFLICT, () -> service.review(access, batch.evidenceIds().getFirst(), 2,
+                Decision.CORRECT, "Pending", price(BigDecimal.TEN)));
+        destination.rejection = "INVALID_PRICE_OBSERVATION";
+        var rejected = service.retryPublication(access, rejectedCommand);
+        assertEquals(PublicationState.REJECTED, rejected.state());
+        assertEquals("INVALID_PRICE_OBSERVATION", rejected.rejection().code());
+        assertEquals(rejected, service().retryPublication(access, rejectedCommand));
+        assertEquals(rejected, service().requestPublication(access, rejectedCommand, batch.id(), true));
+        assertEquals(1, destination.calls);
+        assertKind(EvidenceProblem.Kind.CONFLICT,
+                () -> service.requestPublication(access, randomUUID(), batch.id(), true));
+
+        UUID changed = batch.evidenceIds().getFirst();
+        service.review(access, changed, 2, Decision.CORRECT, "Corrected price", price(BigDecimal.TEN));
+        service.review(access, changed, 3, Decision.VERIFY, "Verified correction", null);
+        destination.rejection = null;
+        UUID nextCommand = randomUUID();
+        assertEquals(PublicationState.PENDING, service.requestPublication(access, nextCommand, batch.id(), true).state());
+        assertEquals(PublicationState.CONFIRMED, service.retryPublication(access, nextCommand).state());
+        assertEquals(List.of(4, 2), destination.last.rows().stream().map(row -> row.evidence().version()).toList());
+        assertEquals(rejected, service().readPublication(access, rejectedCommand));
+        assertEquals(1, destination.applied.size());
+    }
+
+    private UUID createSource(Method method, Rights rights) {
+        UUID id = randomUUID();
+        service.register(access, id, new SourceDetails("synthetic://owner-records", method, "Bounded Quito pilot",
+                "Owner declaration", "Synthetic owner", OBSERVED, OBSERVED), rights);
+        return id;
+    }
+
+    private Rights rights(boolean display, boolean redistribute, boolean model) {
+        return new Rights(true, display, redistribute, model, "synthetic-approval", NOW.plusSeconds(60), false);
+    }
+
+    private static void assertKind(EvidenceProblem.Kind expected, org.junit.jupiter.api.function.Executable action) {
+        assertEquals(expected, assertThrows(EvidenceProblem.class, action).kind());
+    }
+
+    private EvidenceValue price(BigDecimal amount) {
+        return new EvidenceValue(null, new Price("Coffee", "Bag", BigDecimal.ONE, "kg", "USD", amount,
+                amount == null ? "Not observed" : null, study, false, TaxStatus.UNKNOWN), null);
+    }
+
+    private static EvidenceValue establishment(String name, String latitude, String longitude) {
+        return new EvidenceValue(new Establishment(name, "cafeteria", "Quito", new BigDecimal(latitude),
+                new BigDecimal(longitude)), null, null);
+    }
+
+    private String row(String product, String amount) {
+        return product + ",Bag,1,kg,USD," + amount + "," + (amount.isEmpty() ? "Not observed" : "") + "," + study
+                + ",false,UNKNOWN\r\n";
+    }
+
+    private static byte[] csv(String value) {
+        return value.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static final class DestinationDouble implements Destination {
+        private final Map<UUID, Receipt> applied = new java.util.HashMap<>();
+        private int calls;
+        private Publication last;
+        private String rejection;
+
+        @Override
+        public Outcome apply(Publication command, Actor actor) {
+            last = command;
+            assertFalse(command.rows().isEmpty());
+            assertEquals(command.actor(), actor.accountId());
+            calls++;
+            if (rejection != null) {
+                return new Rejected(rejection);
+            }
+            Receipt receipt = applied.computeIfAbsent(command.commandId(), id -> new Receipt(id, command.studyId(),
+                    command.type(), randomUUID(), NOW, command.rows().size(), command.rows().stream()
+                            .map(row -> new AppliedItem(row.evidence().id(), row.evidence().version(), randomUUID()))
+                            .toList()));
+            return calls == 1 ? new Pending() : new Applied(receipt);
+        }
+    }
+}

@@ -1,0 +1,137 @@
+name: Sources and Evidence CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'services/sources-evidence/**'
+      - 'services/accounts-access/**'
+      - 'services/geography-competition/**'
+      - 'services/studies/**'
+      - 'contracts/protobuf/uio/evidence/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/geography/**'
+      - '.github/workflows/sources-evidence-ci.yml'
+      - 'compose*.yaml'
+      - 'scripts/ci_dependencies.gradle'
+      - 'scripts/ci_image.py'
+      - 'scripts/ci_retry.py'
+      - 'scripts/fixtures/foundation_provider.cjs'
+      - 'scripts/load_workload.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
+
+permissions:
+  contents: read
+
+env:
+  UIO_CI_GRADLE_MIRROR: '1'
+
+jobs:
+  evidence:
+    name: MS-04 build, PostgreSQL and OCI image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.7-alpine
+        env:
+          POSTGRES_DB: evidence_db
+          POSTGRES_USER: evidence_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U evidence_test -d evidence_db"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      EVIDENCE_TEST_DB_USER: evidence_test
+      EVIDENCE_TEST_DB_PASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/sources-evidence/gradle.lockfile
+      - name: Verify protobuf snapshots and test with PostgreSQL
+        env:
+          EVIDENCE_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/evidence_db
+        run: |
+          set -eu
+          canonical=contracts/protobuf/uio/evidence/v1/evidence.proto
+          cmp "$canonical" services/accounts-access/src/main/proto/evidence.proto
+          cmp "$canonical" services/sources-evidence/src/main/proto/evidence.proto
+          for contract in studies/v1/study_authorization.proto geography/v1/establishment_publication.proto; do
+            if test -f "contracts/protobuf/uio/$contract"; then
+              cmp "contracts/protobuf/uio/$contract" "services/sources-evidence/src/main/proto/${contract##*/}"
+            fi
+          done
+          python3 scripts/ci_retry.py -- bash services/sources-evidence/gradlew -p services/sources-evidence \
+            --no-daemon --console=plain --max-workers=1 build postgresTest
+      - name: Build and verify the image from the tested JAR
+        run: |
+          context=services/sources-evidence
+          mkdir -p "$context/.local/ci-artifact"
+          cp "$context/build/libs/sources-evidence.jar" "$context/.local/ci-artifact/"
+          python3 scripts/ci_image.py sources-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        id: evidence-tests
+        with:
+          name: sources-evidence-tests
+          path: services/sources-evidence/build/test-results/*/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link evidence service tests
+        if: always() && steps.evidence-tests.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.evidence-tests.outputs.artifact-url }}
+        run: printf '[Evidence service unit and PostgreSQL tests](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+  evidence-load:
+    name: MS-04 load through the four-service REST and gRPC flow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/*/gradle.lockfile
+      - name: Run bounded load with real services and disposable databases
+        run: |
+          python3 scripts/test_evidence_load.py --seconds 30 --output .local/ci/ms04-load
+          test -s .local/ci/ms04-load/load.json
+          test -s .local/ci/ms04-load/load-junit.xml
+      - name: Publish evidence load results
+        if: always()
+        id: evidence-load-report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sources-evidence-load-results
+          path: |
+            .local/ci/ms04-load/load.json
+            .local/ci/ms04-load/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link evidence load results
+        if: always() && steps.evidence-load-report.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.evidence-load-report.outputs.artifact-url }}
+        run: printf '[Evidence load JSON and JUnit](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"

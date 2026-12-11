@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true
+export AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_CONFIG_FILE=/dev/null
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE
+exec 9>/run/uio-qa-owner-operation.lock
+flock --wait 120 9
+workdir="$(mktemp -d /run/uio-qa-prepare.XXXXXXXX)"
+trap 'rm -rf -- "$workdir"' EXIT
+cd "$workdir"
+printf '%s' '${config}' | base64 --decode > config.json
+printf '%s' '${runner}' | base64 --decode > owner_operation.py
+printf '%s' '${runtime}' | base64 --decode > owner_runtime.py
+printf '%s' '${support}' | base64 --decode > support.py
+printf '%s' '${systemd}' | base64 --decode > uio-qa.service
+%{ if action == "first-seed" ~}
+printf '%s' '${database}' | base64 --decode > first_seed.py
+printf '%s' '${seed_guard}' | base64 --decode > bootstrap_database.py
+%{ endif ~}
+python3 owner_operation.py '${action}'

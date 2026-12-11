@@ -1,0 +1,131 @@
+openapi: 3.1.0
+info:
+  title: UIO Studies creation facade
+  version: 1.0.0
+  description: Draft creation only. Geography fixtures are synthetic; no discovery or evidence validation.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/notification-outcomes:
+    post:
+      operationId: recordNotificationOutcome
+      summary: Receive a signed internal automation outcome
+      description: HMAC over original UTF-8 body bytes; see contracts/commands/README.md. No end-user bearer identity is accepted for this operation.
+      security: []
+      parameters:
+        - {in: header, name: X-UIO-Timestamp, required: true, schema: {type: string, pattern: '^[0-9]{10}$'}}
+        - {in: header, name: X-UIO-Nonce, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: X-UIO-Signature, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schemaVersion, environment, commandId, eventId, correlationId, executionId, notificationId, status, completedAt]
+              properties:
+                schemaVersion: {const: 1}
+                environment: {type: string, pattern: '^[a-z][a-z0-9-]{0,31}$'}
+                commandId: {type: string, format: uuid}
+                eventId: {type: string, format: uuid}
+                correlationId: {type: string, format: uuid}
+                executionId: {type: string, pattern: '^[0-9]{1,32}$'}
+                notificationId: {type: string, format: uuid}
+                status: {enum: [NOTIFIED, FAILED]}
+                completedAt: {type: string, format: date-time}
+      responses:
+        '200': {description: MS-02 durably accepted or replayed the identical outcome}
+        '400': {description: Invalid outcome or body environment}
+        '401': {description: Invalid signature or expired timestamp}
+        '409': {description: Replayed nonce or contradictory or unknown command outcome}
+        '503': {description: Callback disabled or private forwarding unavailable; retry the same outcome with a fresh nonce}
+  /api/v1/studies:
+    post:
+      operationId: createStudy
+      summary: Create an owned Draft study
+      description: Requires an active verified approved STUDY_OWNER. Ownership comes from verified identity. No admin bypass.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, pattern: '^[A-Za-z0-9._:-]{1,128}$'}
+          description: Scoped to owner and CreateStudy v1. Same content replays the original response; changed content conflicts. Retained without automatic expiry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StudyInput'}
+            example:
+              businessIdea: Synthetic coffee shop
+              objective: Assess nearby competition
+              geographicReference: synthetic:quito-pilot
+              geographicVersion: 1
+              proposedAudience: Proposed commuters; hypothesis only
+      responses:
+        '201':
+          description: Study, receipt and pending outbox committed atomically
+          headers:
+            Idempotency-Replayed: {schema: {type: boolean}}
+            X-Correlation-Id: {schema: {type: string, format: uuid}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Study'}
+        '200':
+          description: Original creation response replayed; Idempotency-Replayed is true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Study'}
+        '400':
+          description: Invalid fields/key or incomplete, unknown or unsupported geographic reference/version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '401': {description: Missing/invalid JWT, unavailable account or unapproved provider identity}
+        '403': {description: STUDY_OWNER role required; ADMIN and OPERATOR do not bypass}
+        '409':
+          description: IDEMPOTENCY_CONFLICT; this key already committed different content
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '502': {description: Internal service identity or protocol failure}
+        '503': {description: Service or storage unavailable; retry with the same key and content}
+        '504': {description: Deadline elapsed; commit may have occurred. Retry with the same key and content}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    StudyInput:
+      type: object
+      additionalProperties: false
+      required: [businessIdea, objective, geographicReference, geographicVersion]
+      properties:
+        businessIdea: {type: string, minLength: 1, maxLength: 500}
+        objective: {type: string, minLength: 1, maxLength: 2000}
+        geographicReference: {type: string, const: 'synthetic:quito-pilot'}
+        geographicVersion: {type: integer, const: 1}
+        proposedAudience: {type: string, maxLength: 1000, default: ''}
+    Study:
+      type: object
+      required: [id, ownerAccountId, state, businessIdea, objective, geographicReference, geographicVersion, coverage, geographicStatus, synthetic, proposedAudience, audienceStatus, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        ownerAccountId: {type: string, format: uuid, readOnly: true}
+        state: {type: string, const: Draft}
+        businessIdea: {type: string}
+        objective: {type: string}
+        geographicReference: {type: string}
+        geographicVersion: {type: integer}
+        coverage: {type: string, description: Versioned bounded Quito contract coverage; no geographic records}
+        geographicStatus: {type: string, const: SYNTHETIC_UNVERIFIED}
+        synthetic: {type: boolean, const: true}
+        proposedAudience: {type: string}
+        audienceStatus: {type: string, enum: [UNKNOWN, PROPOSED], description: Never validated customer evidence}
+        createdAt: {type: string, format: date-time}
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string}

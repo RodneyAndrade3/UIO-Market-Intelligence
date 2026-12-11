@@ -1,0 +1,43 @@
+syntax = "proto3";
+package uio.geography.v1;
+option java_package = "ec.uio.contracts.geography.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+message PublishedEstablishment {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string source_id = 3;
+  int64 source_version = 4;
+  string name = 5;
+  string activity_code = 6;
+  optional double latitude = 7;
+  optional double longitude = 8;
+  string observed_at = 9;
+  string attribution = 10;
+}
+
+message ApplyEstablishmentsRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string command_id = 2;
+  repeated PublishedEstablishment establishments = 3;
+}
+
+message EstablishmentResult {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string establishment_id = 3;
+}
+
+message EstablishmentPublicationReceipt {
+  string receipt_id = 1;
+  string command_id = 2;
+  string study_id = 3;
+  repeated EstablishmentResult establishments = 4;
+  string committed_at = 5;
+}
+
+service EstablishmentPublication {
+  rpc ApplyEstablishments(ApplyEstablishmentsRequest) returns (EstablishmentPublicationReceipt);
+}

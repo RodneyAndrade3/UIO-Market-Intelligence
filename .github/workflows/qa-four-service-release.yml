@@ -1,0 +1,110 @@
+name: QA four-service release
+
+on:
+  workflow_dispatch:
+    inputs:
+      qa_sha:
+        description: Approved current QA commit (full SHA)
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: uio-qa-service-deployment
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Approved four-service QA release and synthetic acceptance
+    if: github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' && github.ref == 'refs/heads/qa'
+    runs-on: ubuntu-24.04
+    environment: qa
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require approval, current QA head, and passing Service CI
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_QA_SHA: ${{ inputs.qa_sha }}
+          UIO_QA_EXPANSION_RELEASE_SHA: ${{ secrets.UIO_QA_EXPANSION_RELEASE_SHA }}
+          UIO_QA_ACCEPTANCE_FIXTURE: ${{ secrets.UIO_QA_ACCEPTANCE_FIXTURE }}
+          UIO_QA_FOUR_SERVICE_FIXTURE: ${{ secrets.UIO_QA_FOUR_SERVICE_FIXTURE }}
+        run: python3 infra/terraform/qa/qa_release_gate.py
+      - name: Download tested Geography image from the approved Service CI run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.gate.outputs.ci-run-id }}
+          name: docker-geography-competition
+          path: .local/ci/qa-images/geography-competition
+      - name: Download tested Evidence image from the approved Service CI run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.gate.outputs.ci-run-id }}
+          name: docker-sources-evidence
+          path: .local/ci/qa-images/sources-evidence
+      - name: Configure temporary Academy credentials
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: python3 infra/terraform/qa/ci_credentials.py
+      - name: Release tested digests to the approved existing owners
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_QA_SHA: ${{ inputs.qa_sha }}
+          UIO_QA_EXPANSION_RELEASE_SHA: ${{ secrets.UIO_QA_EXPANSION_RELEASE_SHA }}
+          UIO_QA_ACCOUNT_ID: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+          UIO_QA_RELEASE_BUCKET: ${{ secrets.UIO_QA_RELEASE_BUCKET }}
+          UIO_QA_RELEASE_MANIFEST_KEY: ${{ secrets.UIO_QA_RELEASE_MANIFEST_KEY }}
+        run: >-
+          python3 infra/terraform/qa/deploy_qa_expansion.py
+          --artifacts .local/ci/qa-images
+          --output .local/ci/qa-four-acceptance/qa-four-release.json
+      - name: Run authenticated synthetic E2E and bounded load across the four services
+        env:
+          UIO_QA_ACCOUNT_ID: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+          UIO_QA_RELEASE_BUCKET: ${{ secrets.UIO_QA_RELEASE_BUCKET }}
+          UIO_QA_RELEASE_MANIFEST_KEY: ${{ secrets.UIO_QA_RELEASE_MANIFEST_KEY }}
+          UIO_QA_EXPANSION_MANIFEST_KEY: qa/ec2/expansion/accepted-runtime.json
+          UIO_QA_ACCEPTANCE_FIXTURE: ${{ secrets.UIO_QA_ACCEPTANCE_FIXTURE }}
+          UIO_QA_FOUR_SERVICE_FIXTURE: ${{ secrets.UIO_QA_FOUR_SERVICE_FIXTURE }}
+        run: python3 infra/terraform/qa/qa_four_acceptance.py --output .local/ci/qa-four-acceptance
+      - name: Publish sanitized four-service evidence
+        if: always() && steps.gate.outputs.approved == 'true'
+        id: evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-four-service-results
+          path: |
+            .local/ci/qa-four-acceptance/qa-four-release.json
+            .local/ci/qa-four-acceptance/qa-four-acceptance.json
+            .local/ci/qa-four-acceptance/qa-four-acceptance-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link four-service result reports
+        if: always() && steps.evidence.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: printf '[Four-service release, E2E and load reports](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary QA credentials
+        if: always() && steps.gate.outputs.approved == 'true'
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          value = os.environ.get('AWS_SHARED_CREDENTIALS_FILE')
+          if value:
+              path = Path(value).resolve()
+              if path.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()):
+                  path.unlink(missing_ok=True)
+          PY

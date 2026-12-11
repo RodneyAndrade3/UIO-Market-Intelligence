@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "preparedDate": "2026-12-03",
+  "environment": "qa",
+  "branch": "fix/SCRUM-25-messaging-recovery",
+  "sourceBase": "ee544dabe8c3384017cde7853a717d6116b1cc71",
+  "referenceDraftPr": {
+    "number": 17,
+    "head": "c7ce4e59f8672cda5d3b7abfa3f03bd8d2924802",
+    "changedByThisWork": false
+  },
+  "observedPromotionRefs": {
+    "qa": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+    "main": "2561bb6c9f8258b53ae36f2eb8da95ba8f1bef92"
+  },
+  "localDrillImages": {
+    "kafka": "apache/kafka:4.1.2@sha256:5cc2a2fd93fa2687b44015eee04fb2c3edd9e526bd64bf8bec5ff1e268772e0e",
+    "rabbitmq": "rabbitmq:4.2.1-management-alpine@sha256:f1f1ec0bb9b5cb55335a433c00e2f4804bdf90f513e53260ce47b82d2165de24",
+    "n8nProbe": "ghcr.io/n8n-io/n8n:2.49.8@sha256:9a83f64039070a846723cdf7d95b85db9ad1e6fadb38cad1ca12eceb04e04f33"
+  },
+  "releaseArtifacts": {
+    "accounts-access": {
+      "repository": "uio/qa/accounts-access",
+      "registryDigest": "sha256:ec53e929fcb9834e5ce47acbaaf006ad6119ab82aeafea7fca0161ccfe9da1c7",
+      "sourceSha": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+      "qaObservedDigest": "sha256:ec53e929fcb9834e5ce47acbaaf006ad6119ab82aeafea7fca0161ccfe9da1c7",
+      "evidence": "docs/evidence/qa-post-promotion-verification.json"
+    },
+    "studies": {
+      "repository": "uio/qa/studies",
+      "registryDigest": "sha256:1e9afe7405dc774b9116d5367726cc380ad77979778e3cc794656e4dc120c168",
+      "sourceSha": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+      "qaObservedDigest": "sha256:1e9afe7405dc774b9116d5367726cc380ad77979778e3cc794656e4dc120c168",
+      "evidence": "docs/evidence/qa-post-promotion-verification.json"
+    },
+    "n8n-qa-package": {
+      "registryDigest": null,
+      "sourceSha": null,
+      "qaObservedDigest": null
+    },
+    "notification-adapter": {
+      "registryDigest": null,
+      "sourceSha": null,
+      "qaObservedDigest": null
+    }
+  },
+  "partialQa": {
+    "accepted": true,
+    "privateApiAccepted": true,
+    "imageUpdatePreservedHosts": true,
+    "originalPendingEventPreserved": true,
+    "publicHttpsAccepted": false,
+    "automaticQaPushAccepted": true,
+    "reason": "Deployment of d509ad4 and owner readiness confirmed; public HTTP view without login reported by the user. Public HTTPS, current public authenticated journey and coordinated independent recovery remain separate gates.",
+    "acceptedScope": "Confirmed automatic two-service QA deployment with healthy owner containers on unchanged EC2 hosts; historical private API acceptance retained separately.",
+    "privateApiAcceptanceRepeatedForCurrentCommit": false,
+    "originalPendingEventEvidenceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+    "publicHttpViewVisible": true,
+    "publicViewHasLogin": false,
+    "initialFunctionalAcceptanceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9"
+  },
+  "fullQa": {
+    "accepted": false,
+    "reason": "Full EC2 extension, live signed E2E and encrypted off-site coordinated restore remain required."
+  },
+  "promotionAuthorized": false,
+  "previousAcceptedRelease": {
+    "scope": "Current QA baseline to preserve before a future messaging release",
+    "imageSourceCommit": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+    "evidence": "docs/evidence/qa-post-promotion-verification.json",
+    "ownerDigests": {
+      "accounts-access": "sha256:ec53e929fcb9834e5ce47acbaaf006ad6119ab82aeafea7fca0161ccfe9da1c7",
+      "studies": "sha256:1e9afe7405dc774b9116d5367726cc380ad77979778e3cc794656e4dc120c168"
+    },
+    "preserveExistingHttpWebOnMs01": true,
+    "pinnedBundleVersionsAndWebConfigurationRequiredFromProtectedManifest": true
+  },
+  "rollbackReadyToExecute": false,
+  "rollbackReason": "Use the current d509ad4 digests as the future messaging rollback baseline; preserve the HTTP view on MS-01, retrieve pinned bundle/web configuration and verify a coordinated encrypted recovery set before executing rollback.",
+  "initialSourceBase": "3c043e8b3ae6d7735f70f2b7bbacac183ef8af49",
+  "qaPartialHandoff": {
+    "path": "docs/qa-partial-handoff.json",
+    "sha256": "650fb08e5bd39e68cbc0e73fb76485fbd9bc25985adbc325dbfcc2da00f30179",
+    "imageSourceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+    "operationsCommit": "ee544dabe8c3384017cde7853a717d6116b1cc71",
+    "verifiedBy": "partial QA deployment agent",
+    "liveAwsRecheckedByThisBranch": false,
+    "purpose": "Historical network/private API acceptance references only; initial image digests are superseded by currentQaRelease."
+  },
+  "privateConnections": {
+    "accounts-access": {
+      "endpoint": "https://accounts-access.uio-qa.internal:8080",
+      "protocol": "HTTPS",
+      "rdsEndpoint": "uio-qa-accounts-access.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rdsPort": 5432,
+      "rdsTls": "verify-full"
+    },
+    "studies": {
+      "endpoint": "studies.uio-qa.internal:9091",
+      "protocol": "gRPC mTLS, client SPIFFE spiffe://uio/ms-01",
+      "rdsEndpoint": "uio-qa-studies.cewnytd7pkeb.us-east-1.rds.amazonaws.com",
+      "rdsPort": 5432,
+      "rdsTls": "verify-full"
+    }
+  },
+  "networkAttachmentEvidence": "docs/qa-partial-handoff.json#/network",
+  "brokerRebaseEvidence": "docs/qa-broker-rebase-result.json",
+  "currentQaRelease": {
+    "commit": "d509ad4c26aa6ce8b6d96930d84c316d85f39158",
+    "githubRun": 47041084759,
+    "githubRunUrl": "https://github.com/RodneyAndrade3/UIO-Market-Intelligence/actions/runs/47041084759",
+    "githubRunConclusion": "success",
+    "evidence": "docs/evidence/qa-post-promotion-verification.json",
+    "evidenceSha256": "b3e2ea2b66317d1d8b5cc798727788fda3050a9437e3578965b06a9e4e1c9fde",
+    "verifiedAtUtc": "2026-12-03T05:27:29.570695+00:00",
+    "supersedesInitialImageSourceCommit": "f0f7975ad311dd1abfb2729f81a8f98fd3bd53c9",
+    "liveAwsRecheckedByThisBranch": false
+  },
+  "publicWeb": {
+    "url": "http://uio-qa-ec2-alb-474991024.us-east-1.elb.amazonaws.com",
+    "protocol": "HTTP",
+    "visible": true,
+    "loginAvailable": false,
+    "hostOwner": "accounts-access",
+    "ec2Recreated": false,
+    "evidenceSource": "User confirmation on 2026-12-03; web visibility is not asserted by the service verification JSON.",
+    "preserveExistingConfiguration": true,
+    "configurationChangedByThisBranch": false
+  }
+}

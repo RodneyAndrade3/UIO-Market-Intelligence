@@ -1,0 +1,39 @@
+name: Commit policy gate
+
+on:
+  pull_request_target:
+    branches: [dev, qa, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+# Serialize title/head changes. Each run reads current metadata, never an old title.
+concurrency:
+  group: commit-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    name: Validate trusted PR metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    steps:
+      - name: Use Node.js 22 without dependency caching
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check out only the trusted workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Report Commit policy on the actual PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-commit-policy.cjs --publish

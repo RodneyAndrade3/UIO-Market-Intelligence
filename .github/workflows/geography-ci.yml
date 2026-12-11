@@ -1,0 +1,84 @@
+name: Geography CI
+
+on:
+  pull_request:
+    branches: [dev, qa]
+    paths:
+      - '.github/workflows/geography-ci.yml'
+      - '.env.example'
+      - 'compose*.yaml'
+      - 'contracts/protobuf/**'
+      - 'scripts/check_geography_contracts.py'
+      - 'scripts/ci_dependencies.gradle'
+      - 'scripts/ci_retry.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/test_compose_tls.py'
+      - 'infra/local/postgres/**'
+      - 'scripts/setup_local.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/fixtures/foundation_provider.cjs'
+      - 'services/accounts-access/**'
+      - 'services/studies/**'
+      - 'services/geography-competition/**'
+
+permissions:
+  contents: read
+
+env:
+  UIO_CI_GRADLE_MIRROR: '1'
+
+jobs:
+  geography:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/*/gradle.lockfile
+      - name: Verify contracts and local Compose
+        run: |
+          python3 scripts/check_geography_contracts.py
+          python3 scripts/setup_local.py
+          docker compose -f compose.yaml -f compose.geography.yaml config --quiet
+      - name: Run geography acceptance with real services and PostGIS
+        run: |
+          python3 scripts/test_geography.py --load-output-dir .local/ci/ms03-load
+          test -s .local/ci/ms03-load/load.json
+          test -s .local/ci/ms03-load/load-junit.xml
+      - name: Build independent runtime images from the verified JARs
+        run: |
+          for service in accounts-access studies geography-competition; do
+            context="services/$service"
+            mkdir -p "$context/.local/ci-artifact"
+            cp "$context/build/libs/$service.jar" "$context/.local/ci-artifact/"
+            docker build --target ci-runtime --tag "uio/$service:ci" "$context"
+          done
+      - name: Verify Linux Compose TLS mounts and authenticated service calls
+        run: python3 scripts/test_compose_tls.py --image-tag ci
+      - name: Publish geography test and load reports
+        if: always()
+        id: geography-reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: geography-test-evidence
+          path: |
+            services/geography-competition/build/test-results/**/TEST-*.xml
+            .local/ci/ms03-load/load.json
+            .local/ci/ms03-load/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link geography reports
+        if: always() && steps.geography-reports.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.geography-reports.outputs.artifact-url }}
+        run: printf '[Geography test and load reports](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
