@@ -1,5 +1,5 @@
 locals {
-  domain = "demo.uio.internal"
+  domain = "main.uio.internal"
   owners = {
     accounts-access       = { db = "accounts_db", user = "accounts_app", class = "db.t3.micro", id = "ms-01" }
     studies               = { db = "studies_db", user = "studies_app", class = "db.t3.micro", id = "ms-02" }
@@ -21,30 +21,30 @@ locals {
 
 data "aws_availability_zones" "available" { state = "available" }
 
-resource "aws_vpc" "demo" {
+resource "aws_vpc" "main" {
   cidr_block           = "10.83.0.0/20"
   enable_dns_support   = true
   enable_dns_hostnames = true
-  tags                 = { Name = "uio-demo" }
+  tags                 = { Name = "uio-main" }
   lifecycle { prevent_destroy = true }
 }
 
 resource "aws_subnet" "app" {
-  vpc_id            = aws_vpc.demo.id
+  vpc_id            = aws_vpc.main.id
   availability_zone = data.aws_availability_zones.available.names[0]
   cidr_block        = "10.83.1.0/24"
-  tags              = { Name = "uio-demo-application" }
+  tags              = { Name = "uio-main-application" }
 }
 
 resource "aws_subnet" "db" {
   for_each          = { first = 2, second = 3 }
-  vpc_id            = aws_vpc.demo.id
+  vpc_id            = aws_vpc.main.id
   availability_zone = data.aws_availability_zones.available.names[each.value - 2]
   cidr_block        = "10.83.${each.value}.0/24"
-  tags              = { Name = "uio-demo-data-${each.key}" }
+  tags              = { Name = "uio-main-data-${each.key}" }
 }
 
-resource "aws_route_table" "app" { vpc_id = aws_vpc.demo.id }
+resource "aws_route_table" "app" { vpc_id = aws_vpc.main.id }
 
 resource "aws_route_table_association" "app" {
   subnet_id      = aws_subnet.app.id
@@ -53,20 +53,20 @@ resource "aws_route_table_association" "app" {
 
 resource "aws_internet_gateway" "session" {
   for_each = local.session
-  vpc_id   = aws_vpc.demo.id
+  vpc_id   = aws_vpc.main.id
 }
 
 resource "aws_subnet" "egress" {
   for_each          = local.session
-  vpc_id            = aws_vpc.demo.id
+  vpc_id            = aws_vpc.main.id
   availability_zone = aws_subnet.app.availability_zone
   cidr_block        = "10.83.0.0/24"
-  tags              = { Name = "uio-demo-egress" }
+  tags              = { Name = "uio-main-egress" }
 }
 
 resource "aws_route_table" "egress" {
   for_each = local.session
-  vpc_id   = aws_vpc.demo.id
+  vpc_id   = aws_vpc.main.id
 }
 
 resource "aws_route_table_association" "egress" {
@@ -102,7 +102,7 @@ resource "aws_route" "app_egress" {
 }
 
 resource "aws_vpc_endpoint" "s3" {
-  vpc_id            = aws_vpc.demo.id
+  vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.us-east-1.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.app.id]
@@ -110,7 +110,7 @@ resource "aws_vpc_endpoint" "s3" {
 
 resource "aws_route53_zone" "private" {
   name = local.domain
-  vpc { vpc_id = aws_vpc.demo.id }
+  vpc { vpc_id = aws_vpc.main.id }
 }
 
 resource "aws_route53_record" "owner" {
@@ -124,17 +124,17 @@ resource "aws_route53_record" "owner" {
 
 resource "aws_security_group" "owner" {
   for_each    = local.owners
-  name        = "uio-demo-${each.key}"
+  name        = "uio-main-${each.key}"
   description = "Private owner ${each.value.id}"
-  vpc_id      = aws_vpc.demo.id
+  vpc_id      = aws_vpc.main.id
   tags        = { Service = each.key }
 }
 
 resource "aws_security_group" "db" {
   for_each    = local.owners
-  name        = "uio-demo-db-${each.key}"
+  name        = "uio-main-db-${each.key}"
   description = "Only the associated owner connects over PostgreSQL TLS"
-  vpc_id      = aws_vpc.demo.id
+  vpc_id      = aws_vpc.main.id
   tags        = { Service = each.key }
 }
 

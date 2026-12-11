@@ -5,8 +5,8 @@ mock_provider "aws" {
   }
   mock_data "aws_iam_instance_profile" {
     defaults = {
-      arn      = "arn:aws:iam::123456789012:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::123456789012:role/LabRole"
+      arn      = "arn:aws:iam::123456784309:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::123456784309:role/LabRole"
     }
   }
   mock_data "aws_ami" {
@@ -15,7 +15,7 @@ mock_provider "aws" {
 }
 
 variables {
-  expected_account_id = "123456789012"
+  expected_account_id = "123456784309"
 }
 
 run "closed_session_keeps_four_protected_stores" {
@@ -31,6 +31,16 @@ run "closed_session_keeps_four_protected_stores" {
       for db in aws_db_instance.owner : db.storage_encrypted && !db.publicly_accessible && db.deletion_protection && db.backup_retention_period == 7 && !db.skip_final_snapshot
     ])
     error_message = "All four owners must retain independent, protected storage and release references."
+  }
+
+  assert {
+    condition = local.domain == "main.uio.internal" && alltrue([
+      for owner in keys(local.owners) :
+      aws_db_instance.owner[owner].identifier == "uio-main-${owner}" &&
+      aws_ecr_repository.owner[owner].name == "uio/main/${owner}" &&
+      aws_secretsmanager_secret.owner[owner].name == "uio/main/${owner}-application"
+    ])
+    error_message = "Use main DNS, database, registry and secret names for every service."
   }
 
   assert {
@@ -84,7 +94,7 @@ run "reject_incomplete_release" {
     release = {
       studies = {
         image_digest   = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-        bundle_version = "12345678-1234-1234-1234-123456789012"
+        bundle_version = "12345678-1234-1234-1234-123456784309"
       }
     }
   }
@@ -102,6 +112,15 @@ run "reject_shared_roles_without_acceptance" {
       geography-competition = "LabInstanceProfile"
       sources-evidence      = "LabInstanceProfile"
     }
+  }
+  expect_failures = [terraform_data.contract]
+}
+
+run "shared_profile_is_scoped_to_the_main_lab" {
+  command = plan
+  variables {
+    expected_account_id          = "123456789012"
+    allow_shared_academy_profile = true
   }
   expect_failures = [terraform_data.contract]
 }

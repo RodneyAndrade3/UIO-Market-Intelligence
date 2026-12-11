@@ -1,12 +1,12 @@
 module "web" {
   source      = "../../modules/demo-private-bucket"
-  bucket_name = "uio-demo-${var.expected_account_id}-web"
-  kms_key_arn = null # Public static assets use SSE-S3 at rest. Runtime and recovery use the demo data key.
+  bucket_name = "uio-main-${var.expected_account_id}-web"
+  kms_key_arn = null # Public static assets use SSE-S3 at rest. Runtime and recovery use the main data key.
 }
 
 resource "aws_cloudfront_origin_access_control" "preview" {
   count                             = var.enable_web_preview ? 1 : 0
-  name                              = "uio-demo-web"
+  name                              = "uio-main-web"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -20,12 +20,12 @@ resource "aws_cloudfront_distribution" "preview" {
 
   origin {
     domain_name              = module.web.regional_domain_name
-    origin_id                = "uio-demo-web"
+    origin_id                = "uio-main-web"
     origin_access_control_id = aws_cloudfront_origin_access_control.preview[0].id
   }
 
   default_cache_behavior {
-    target_origin_id       = "uio-demo-web"
+    target_origin_id       = "uio-main-web"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]

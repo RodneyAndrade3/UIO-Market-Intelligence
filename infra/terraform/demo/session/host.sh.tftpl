@@ -7,13 +7,13 @@ fi
 systemctl enable --now docker.service amazon-ssm-agent.service
 %{ if activate ~}
 umask 077
-install -d -m 0700 /opt/uio-demo
-printf '%s' '${support}' | base64 -d >/opt/uio-demo/host_service.py
-printf '%s' '${runner}' | base64 -d >/opt/uio-demo/run_owner.py
-printf '%s' '${config}' | base64 -d >/opt/uio-demo/config.json
-cat >/etc/systemd/system/uio-demo.service <<'UNIT'
+install -d -m 0700 /opt/uio-main
+printf '%s' '${support}' | base64 -d >/opt/uio-main/host_service.py
+printf '%s' '${runner}' | base64 -d >/opt/uio-main/run_owner.py
+printf '%s' '${config}' | base64 -d >/opt/uio-main/config.json
+cat >/etc/systemd/system/uio-main.service <<'UNIT'
 [Unit]
-Description=UIO demonstration owner
+Description=UIO main service
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
@@ -22,10 +22,10 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-RuntimeDirectory=uio-demo
+RuntimeDirectory=uio-main
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/python3 /opt/uio-demo/run_owner.py
-ExecStop=-/usr/bin/docker stop --time 30 uio-demo
+ExecStart=/usr/bin/python3 /opt/uio-main/run_owner.py
+ExecStop=-/usr/bin/docker stop --time 30 uio-main
 Restart=on-failure
 RestartSec=20
 TimeoutStopSec=45
@@ -34,5 +34,5 @@ TimeoutStopSec=45
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now uio-demo.service
+systemctl enable --now uio-main.service
 %{ endif ~}

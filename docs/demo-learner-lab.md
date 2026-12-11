@@ -1,6 +1,6 @@
-# Demostración temporal desde main en el segundo Learner Lab
+# Entorno de main en el segundo Learner Lab
 
-La demostración propone cuatro instancias EC2 privadas con cuatro RDS PostgreSQL en
+El entorno de main contempla cuatro instancias EC2 privadas con cuatro RDS PostgreSQL en
 `us-east-1`. Usa datos sintéticos y un perfil de mensajería aislado con entrega
 desactivada. La interfaz API se verifica mediante Session Manager. El plan de
 CloudFront con origen S3 privado es optativo. Todo se revisa como variante de
@@ -91,17 +91,17 @@ distinta para datos. No comparten rutas, recursos, perfiles ni valores de QA.
 El ejemplo de backend se completa en un archivo local ignorado.
 
 ```hcl
-bucket              = "uio-demo-ID_DE_LA_SEGUNDA_CUENTA-tfstate"
+bucket              = "uio-main-ID_DE_LA_SEGUNDA_CUENTA-tfstate"
 kms_key_id          = "ARN_DE_LA_CLAVE_DE_ESTADO_DE_LA_SEGUNDA_CUENTA"
 allowed_account_ids = ["ID_DE_LA_SEGUNDA_CUENTA"]
 ```
 
-Establecer el perfil explícito `uio-demo`, región `us-east-1` y comprobar
-`aws sts get-caller-identity --profile uio-demo --region us-east-1`. Comparar
+Establecer el perfil explícito `uio-main`, región `us-east-1` y comprobar
+`aws sts get-caller-identity --profile uio-main --region us-east-1`. Comparar
 el identificador íntegro con el fijado por el responsable del segundo lab.
 El proveedor y el backend deben usar esa misma cuenta, y ambos roots rechazan
 el sufijo 4171. Restringir el rol de Terraform al bucket, clave de estado,
-`demo/main/terraform.tfstate` y el archivo de bloqueo `.tflock`. Verificar
+`main/terraform.tfstate` y el archivo de bloqueo `.tflock`. Verificar
 la cuenta propietaria del bucket y de KMS antes de iniciar el backend. Guardar
 el plan textual y binario reales en almacenamiento privado con su SHA-256,
 SHA de código, región, hora y cuenta aprobada. El plan simulado usa
@@ -115,18 +115,35 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
 | Sesión abierta con `release` | Conjunto completo de digests ECR y versiones de bundles. Fija AMI y configuración; un cambio en el arranque reemplaza el host afectado. |
 | `enable_web_preview=true` | CloudFront sirve objetos estáticos con HTTPS y OAC mediante SigV4. El bucket S3 bloquea acceso público y la política permite la distribución exacta. |
 
+En la cuenta terminada en 4309, el 11 de diciembre de 2026, el perfil
+`uio-main` asumió `voclabs`. La simulación de IAM para los cuatro roles
+`uio-main-<servicio>` devolvió `implicitDeny` para crear el rol, asignarle
+políticas y pasarlo a EC2. Para `LabRole`, el simulador permitió
+`iam:PassRole` a EC2 y el ensayo de lanzamiento de cuatro instancias con
+`LabInstanceProfile` devolvió `DryRunOperation`. AWS informó una cuota de
+256 vCPU Standard bajo demanda en `us-east-1`. Las cuatro instancias requieren
+8 vCPU. El panel de Learner Lab mostró USD 0 de USD 50 consumidos en esa consulta.
+
+El responsable aprobó `LabInstanceProfile` con `LabRole` para los cuatro hosts
+de la cuenta 4309 durante sesiones con datos e identidades sintéticos. Para
+usar esa aprobación, fijar `allow_shared_academy_profile = true` y asignar
+`LabInstanceProfile` a cada uno de los cuatro servicios en `instance_profiles`.
+Terraform valida la cuenta y el ARN del perfil y del rol. Cada host comparte
+los permisos de `LabRole`. Los datos reales requieren perfiles y roles
+dedicados por servicio. La promoción de código y la ejecución de Terraform
+requieren sus respectivas aprobaciones.
+
 ## Preparar y comprobar una sesión autorizada
 
 1. Confirmar en la segunda cuenta roles/scopes, KMS y creación de grants,
    disponibilidad de SSM y del agente, cifra de cuota, VPC, EIP/NAT, Route 53,
    ECR, S3 y Postgres 17.7. Comparar la AMI oficial ECS-optimized AL2023 x86_64
    con la recomendación regional publicada en SSM y fijar el ID revisado.
-   Verificar los cuatro perfiles distintos. Si el lab solo ofrece
-   `LabInstanceProfile` y `LabRole`, la excepción exige revisión explícita,
-   credenciales temporales y datos enteramente sintéticos. Ese perfil compartido
-   deja pendiente la separación institucional de privilegios. Los contenedores
-   tienen UID 10001, IMDSv2 con un salto y bloqueo de IMDS, y solo el host recibe
-   credenciales AWS.
+   Verificar los perfiles elegidos y usar credenciales temporales. Para la
+   sesión sintética aprobada en 4309, usar el perfil compartido indicado arriba.
+   La separación institucional de privilegios requiere roles dedicados. Los
+   contenedores tienen UID 10001 e IMDS bloqueado. Los hosts exigen IMDSv2 con
+   un salto y conservan las credenciales AWS fuera de los contenedores.
 2. Con los hosts base disponibles, abrir una sesión SSM autorizada al dueño de
    cada RDS. Para usar `psql` local, reenviar un puerto al RDS desde ese host
    con `AWS-StartPortForwardingSessionToRemoteHost` y usar
@@ -139,14 +156,14 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    verificar `postgis_full_version()` y revisar que se apliquen V1 y siguientes.
    El runner configura baseline 0 para que Flyway ejecute V1 aunque PostGIS haya
    creado objetos. Probar el rechazo de un intento cruzado de DB por SG y rol.
-3. Preparar una CA privada nueva para demo y cuatro certificados con SAN DNS
-   `<servicio>.demo.uio.internal` e identidad URI `spiffe://uio/ms-0N`, según
+3. Preparar una CA privada nueva para main y cuatro certificados con SAN DNS
+   `<servicio>.main.uio.internal` e identidad URI `spiffe://uio/ms-0N`, según
    el contrato de los binarios. MS-01, MS-03 y MS-04 necesitan EKU de cliente y
    servidor. MS-02 necesita EKU de servidor. Fijar CA, hostname, vigencia y
    propósito, y rechazar CA QA, cadenas inválidas y certificados de otro dueño.
    Crear el bundle de cada servicio por separado con `tlsCert`, `tlsKey`,
    `caCert`, `rdsCa` y `dbPassword`. MS-01 incluye `issuer`, `jwksUri` y
-   `publishableKey` del Supabase independiente de demostración. El runner lee
+   `publishableKey` del Supabase independiente de main. El runner lee
    la versión aprobada de Secrets Manager, mantiene los archivos montados de
    solo lectura en memoria y genera JDBC con verificación completa del host.
    Registrar versiones, nunca valores. Los usuarios deben ser de prueba,
@@ -154,10 +171,10 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    MS-01. Usar perfiles y datos nuevos, sin copiar identidades de QA.
 4. MS-01 ofrece HTTPS por el puerto local 8080. Abrir un túnel
    `AWS-StartPortForwardingSession` al host MS-01 y hacer la prueba TLS con
-   `curl --cacert <ca-demo> --resolve accounts-access.demo.uio.internal:<puerto>:127.0.0.1`
+   `curl --cacert <ca-main> --resolve accounts-access.main.uio.internal:<puerto>:127.0.0.1`
    y el nombre DNS del certificado. Los otros dueños exponen solo gRPC/mTLS
    en 9091 a sus consumidores autorizados, y salud HTTP por loopback. El modo
-   `test-demo` de MS-02 usa el perfil sintético existente y deja los eventos en
+   `test-main` de MS-02 usa el perfil sintético existente y deja los eventos en
    el outbox. MS-03 usa los lugares sintéticos del software. Comprobar inicio de
    sesión, alta/repetición de un estudio, descubrimiento acotado, evidencia
    manual o CSV, publicación y repetición sin un segundo efecto PostGIS,
@@ -195,7 +212,8 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    main y la igualdad de árboles con ese SHA. Si divergen, devolver el delta a
    QA para repetir el proceso de aceptación y generar el nuevo paquete.
    El SHA de integración en main y el SHA origen de los artefactos cumplen
-   funciones distintas.
+   funciones distintas. El PR puede revisarse con el plan y la evidencia de QA
+   antes de aprovisionar el entorno de main. El despliegue se autoriza por separado.
 4. GitHub registra `workflow_dispatch` desde la rama predeterminada `main`:
    ni el workflow de revisión de esta propuesta ni el manual de cuatro servicios
    de QA pueden usarse hasta que sus archivos estén allí. Esto crea una
@@ -204,26 +222,51 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    QA manual fuera de Actions usando los operadores existentes y revisados de
    #45/#46 y las mismas comprobaciones del SHA/artefactos, o un PR separado de
    registro por la ruta normal con autorización específica. El PR de esta
-   entrega mantiene main intacta. Después del registro, `Demo release artifact
-   review` corre solo en main y valida procedencia de los cuatro archivos
-   mientras estén en Actions. El workflow es de lectura y su informe distingue
-   el hash del archivo de un digest de registro.
+   entrega se integra primero en dev. Una vez registrado en main, `Main release`
+   admite una revisión manual de solo lectura que recibe el SHA y el run de QA.
    [Registro de workflows manuales](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 5. Para un futuro despliegue, aprobar por separado la variante temporal, el
    SHA de main y de QA, hashes/digests, cuenta, ventana de gasto, plan de
    infraestructura, procedimiento de cierre y responsable. Usar un
-   environment `demo` protegido que admita solo main, con revisor y sin
+   environment `main` protegido que admita solo main, con revisor y sin
    autoaprobación, si se implementa un job de despliegue ulterior. Con IAM
    disponible, usar un rol OIDC limitado a este repositorio/environment y
    verificar de nuevo el SHA de main y STS después de la aprobación. Con
    Academy sin OIDC verificable, ejecutar el procedimiento solo por un operador
-   desde el perfil temporal `uio-demo` y registrar la aprobación fuera del job.
+   desde el perfil temporal `uio-main` y registrar la aprobación fuera del job.
    Publicar los archivos verificados sin reconstruir en los ECR de la segunda
    cuenta con tags inmutables y registrar el digest del manifiesto resultante
-   para cada servicio. ECR QA no es destino ni rol de confianza de demo.
+   para cada servicio. ECR QA no es destino ni rol de confianza de main.
    Cualquier creación de recursos, credenciales, imágenes, secretos o entrada
    DNS se autoriza para su plan y cuenta concretos.
    [Environments de GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+## GitHub Release de main
+
+El push a `main` tras integrar un PR `qa → main` del mismo repositorio inicia
+la publicación. Actions comprueba que el merge commit tiene como segundo
+padre el SHA de QA y que ambos tienen el mismo árbol. Para publicar, selecciona
+el run exitoso más reciente de Service CI disparado por un push de ese SHA a
+`qa`. Exige el resultado global, el E2E sintético de los cuatro servicios,
+Web CI y las cuatro imágenes. La aceptación en AWS QA sigue siendo evidencia
+de aprobación del PR de promoción.
+
+La GitHub Release usa el tag `main-<SHA completo del merge>` y publica las cuatro
+imágenes `.tar.gz`, `web-dist.zip`, `SHA256SUMS` y `provenance.json`. El
+manifiesto identifica el PR, los dos commits, el run y los IDs y hashes de los
+artefactos de origen. Actions verifica los hashes de GitHub y de cada archivo
+Docker. El paquete se publica con los mismos binarios producidos en QA y queda
+visible según la visibilidad del repositorio.
+
+El job de publicación crea primero un borrador y verifica los archivos subidos
+antes de publicarlo. Si falla, revisar el run y reintentar sus jobs fallidos
+mientras siga vigente el paquete intermedio. Los reintentos aceptan archivos
+existentes con el mismo hash. Un tag o un archivo incompatible detiene la
+publicación. Los artefactos de imagen del run de QA vencen a los tres días. Si
+faltan o caducan antes de empaquetar, se necesita un run exitoso del mismo SHA
+con su propio registro de aceptación. La revisión manual produce un informe
+de solo lectura. El despliegue en AWS conserva su aprobación separada.
+[Publicaciones en GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 
 ## Cierre y recuperación
 
@@ -258,8 +301,8 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
 
 | Comprobación | Pendiente |
 | --- | --- |
-| Segunda cuenta | Identidad y crédito real, IAM/KMS/SSM, AZ/cuotas, AMI efectiva, plan real de lectura, DNS privado y RDS ordenable. El perfil y el acceso de esta sesión no estaban disponibles. |
-| Cuatro dueños | Aprobación y aceptación conjunta AWS QA; en demo verificar digests, confianza mTLS, Supabase de prueba, aislamiento SQL, Flyway/PostGIS, carga en los tamaños elegidos y restauración. |
+| Cuenta 4309 | STS, crédito mostrado, cuota Standard de EC2, AMI y clases RDS verificados. Renovar la sesión, comprobar la capacidad y el saldo antes de operar, y regenerar el plan revisado con el backend S3 definitivo. Validar los permisos efectivos para los recursos y las operaciones de la sesión. |
+| Cuatro dueños | Aprobación y aceptación conjunta AWS QA; en main verificar digests, confianza mTLS, Supabase de prueba, aislamiento SQL, Flyway/PostGIS, carga en los tamaños elegidos y restauración. |
 | Plataforma institucional | Validar EKS con nodos EC2/ASG, afinidad y réplica por servicio, rol de pod, ECS, acceso de bastión, API Gateway/VPC Link/ALB privado, Lambda y edge Cloudflare con controles de origen. La variante EC2/SSM no cubre la ruta institucional, alta disponibilidad Multi-AZ ni escalado. |
 | Web y DNS | Probar CloudFront/S3 OAC en el lab si se habilita. Pendientes dominio/ACM institucional, frontend autenticado a través de la ruta aprobada, móvil y escritorio. |
 | Mensajería y datos | Kafka, RabbitMQ, n8n con destino controlado, Valkey y MQTT institucional, monitoreo institucional, respaldo automatizado on-prem y objetivos RPO ≤ 24 h / RTO ≤ 4 h quedan pendientes. Los ensayos CI de brokers y n8n conservan su alcance local. |

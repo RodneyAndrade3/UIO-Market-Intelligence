@@ -21,7 +21,7 @@ variable "instance_profiles" {
 }
 
 variable "allow_shared_academy_profile" {
-  description = "Explicitly accept LabInstanceProfile/LabRole for synthetic data only."
+  description = "Select the LabInstanceProfile/LabRole approval for synthetic data in the account ending in 4309."
   type        = bool
   default     = false
 }
@@ -54,7 +54,7 @@ variable "release" {
 }
 
 variable "enable_web_preview" {
-  description = "Enable a static CloudFront preview using the private demo bucket."
+  description = "Enable a static CloudFront preview using the private main bucket."
   type        = bool
   default     = false
 }
