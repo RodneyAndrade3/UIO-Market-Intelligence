@@ -180,6 +180,12 @@ run "pinned_manual_ssm_documents" {
   }
 }
 
+run "reject_unreviewed_ami_version" {
+  command = plan
+  variables { host_ami_parameter_version = 170 }
+  expect_failures = [aws_instance.application]
+}
+
 run "blocked_when_flag_is_disabled" {
   command = plan
   variables { enable_qa_expansion = false }
