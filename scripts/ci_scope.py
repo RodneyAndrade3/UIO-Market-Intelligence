@@ -15,12 +15,15 @@ JAVA = [dict(service='accounts-access', label='MS-01 Accounts and Access'),
 DOCKER = [dict(component=service, context='services/' + service)
           for service in (item['service'] for item in JAVA)]
 DOCKER.append(dict(component='web', context='clients/web'))
-# These paths affect CI or the separately approved expansion. Changes elsewhere
-# still follow the existing MS-01/MS-02 deployment policy on a QA push.
-QA_EXPANSION_ONLY_FILES = frozenset({
+DEMO_INFRASTRUCTURE_ROOTS = ('infra/terraform/demo/', 'infra/terraform/modules/demo-private-bucket/')
+# CI, isolated expansion and demo paths do not change the existing QA runtime.
+QA_NON_DEPLOYMENT_FILES = frozenset({
+    '.github/workflows/README.md',
+    '.github/workflows/demo-release-review.yml',
     '.github/workflows/qa-expansion-infrastructure.yml',
     '.github/workflows/qa-four-service-release.yml',
     '.github/workflows/service-ci.yml',
+    'docs/demo-learner-lab.md',
     'docs/qa-four-service-release.md',
     'infra/terraform/qa/deploy_qa_expansion.py',
     'infra/terraform/qa/qa_four_acceptance.py',
@@ -31,7 +34,7 @@ QA_EXPANSION_ONLY_FILES = frozenset({
     'scripts/ci_scope.py',
     'scripts/ci_scope_test.py',
 })
-QA_EXPANSION_ROOT = 'infra/terraform/qa/expansion-ec2/'
+QA_NON_DEPLOYMENT_ROOTS = ('infra/terraform/qa/expansion-ec2/', *DEMO_INFRASTRUCTURE_ROOTS)
 
 
 def select(paths, full=False):
@@ -74,7 +77,7 @@ def select(paths, full=False):
             full = True
         elif path.startswith('infra/terraform/qa/brokers/') or path == 'infra/terraform/qa/test_brokers.py':
             flags.update(brokers=True, infrastructure=True)
-        elif path.startswith(('infra/terraform/demo/', 'infra/terraform/modules/demo-private-bucket/')):
+        elif path.startswith(DEMO_INFRASTRUCTURE_ROOTS):
             flags.update(infrastructure=True, **{'expansion-integration': True})
             services.update(item['service'] for item in JAVA)
         elif path.startswith('infra/'):
@@ -151,7 +154,7 @@ def plan(event_name, event, ref, cwd=None):
     except (KeyError, TypeError, ValueError, UnicodeError, subprocess.CalledProcessError):
         # Still run the complete CI suite if the comparison cannot be trusted.
         return {**select([], full=True), 'qa-baseline-deploy': 'false'}
-    baseline_changed = any(path not in QA_EXPANSION_ONLY_FILES and not path.startswith(QA_EXPANSION_ROOT)
+    baseline_changed = any(path not in QA_NON_DEPLOYMENT_FILES and not path.startswith(QA_NON_DEPLOYMENT_ROOTS)
                            for path in paths)
     return {**select(paths, full=full), 'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
 
