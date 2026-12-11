@@ -1,6 +1,8 @@
-name: Main release artifact review
+name: Main release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       qa_sha:
@@ -12,62 +14,242 @@ on:
         required: true
         type: string
 
-permissions:
-  actions: read
-  contents: read
+permissions: {}
+
+concurrency:
+  group: main-release-${ github.sha }}
+  cancel-in-progress: false
 
 jobs:
-  review:
+  verify:
+    name: Verify promoted QA artifacts
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      package_id: ${ steps.stage.outputs.artifact-id }}
     steps:
-      - name: Check out the promoted commit
+      - name: Check out the main event commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${ github.sha }}
           fetch-depth: 2
           persist-credentials: false
-      - name: Verify tested sources and image archives without executing them
+      - name: Verify promotion and collect the exact QA artifacts
+        id: verify
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          QA_SHA: ${{ inputs.qa_sha }}
-          QA_RUN_ID: ${{ inputs.qa_run_id }}
+          GH_TOKEN: ${ github.token }}
+          BEFORE: ${ github.event.before }}
+          INPUT_QA_SHA: ${ inputs.qa_sha }}
+          INPUT_QA_RUN: ${ inputs.qa_run_id }}
         run: |
-          [[ "$QA_SHA" =~ ^[a-f0-9]{40}$ && "$QA_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
-          read -r main_parent qa_parent extra < <(git show -s --format=%P HEAD)
-          [[ -n "$main_parent" && "$qa_parent" == "$QA_SHA" && -z "$extra" ]]
-          [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "${QA_SHA}^{tree}")" ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          read -r main_parent qa_sha extra < <(git show -s --format=%P HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push && ( -z "$qa_sha" || -n "$extra" ) ]]; then
+            echo 'Main push has no two-parent promotion to publish.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$qa_sha" =~ ^[a-f0-9]{40}$ && -n "$main_parent" && -z "$extra" ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            [[ "$main_parent" == "$BEFORE" ]]
+          else
+            [[ "$INPUT_QA_SHA" == "$qa_sha" && "$INPUT_QA_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          fi
 
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN_ID"
-          gh api "$run" | jq -e --arg sha "$QA_SHA" --arg repo "$GITHUB_REPOSITORY" '
+          promotions=$(gh api --paginate --slurp "$repo/commits/$GITHUB_SHA/pulls?per_page=100" |
+            jq -c --arg repository "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              [ .[][] | select(.merged_at != null and .merge_commit_sha == $sha
+                  and .base.ref == "main" and .head.ref == "qa"
+                  and .base.repo.full_name == $repository and .head.repo.full_name == $repository) ]
+              | unique_by(.number)')
+          if [[ "$GITHUB_EVENT_NAME" == push && "$(jq length <<< "$promotions")" == 0 ]]; then
+            subject=$(git show -s --format=%s HEAD)
+            if [[ "$subject" == "Merge pull request #"*" from $GITHUB_REPOSITORY_OWNER/qa" ]]; then
+              echo 'The merged QA promotion is missing from the GitHub API. Rerun once it is visible.' >&2
+              exit 1
+            fi
+            echo 'Main push has no merged same-repository qa promotion.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          promotion=$(jq -er --arg source "$qa_sha" '
+            select(length == 1) | .[0] | select(.head.sha == $source
+              and (.title | test("^chore\\(SCRUM-[1-9][0-9]*\\): promote qa to main$"))) | .number
+          ' <<< "$promotions")
+          [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "${qa_sha}^{tree}")" ]]
+          [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+
+          qa_run=$INPUT_QA_RUN
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            qa_run=$(gh api --paginate --slurp \
+              "$repo/actions/workflows/service-ci.yml/runs?branch=qa&head_sha=$qa_sha&event=push&status=success&per_page=100" |
+              jq -er '[.[].workflow_runs[]] | max_by(.id) | .id')
+          fi
+          run="$repo/actions/runs/$qa_run"
+          gh api "$run" | jq -e --arg sha "$qa_sha" --arg repository "$GITHUB_REPOSITORY" '
             .head_sha == $sha and .head_branch == "qa" and .event == "push" and .conclusion == "success"
-            and .head_repository.full_name == $repo and .path == ".github/workflows/service-ci.yml"
+            and .head_repository.full_name == $repository and .path == ".github/workflows/service-ci.yml"
           ' >/dev/null
           gh api --paginate --slurp "$run/jobs?per_page=100" > "$RUNNER_TEMP/main-source-jobs.json"
-          for check in "CI result" "Four-owner integration with PostGIS and bounded synthetic load" "Web CI"; do
+          for check in "CI result" "Four-owner integration with PostGIS and bounded synthetic load" "Web CI" \
+            "Docker build / accounts-access" "Docker build / studies" \
+            "Docker build / geography-competition" "Docker build / sources-evidence"; do
             jq -e --arg check "$check" '
               [.[] | .jobs[] | select(.name == $check and .conclusion == "success")] | length == 1
             ' "$RUNNER_TEMP/main-source-jobs.json" >/dev/null
           done
 
-          report="$RUNNER_TEMP/main-verified-images.md"
-          {
-            printf 'QA source %s • Service CI run %s\n\n' "$QA_SHA" "$QA_RUN_ID"
-            printf '| Owner | Image archive SHA-256 |\n| --- | --- |\n'
-          } > "$report"
-          for owner in accounts-access studies geography-competition sources-evidence; do
-            artifact="$RUNNER_TEMP/main-artifacts/$owner"
-            gh run download "$QA_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "docker-$owner" --dir "$artifact"
-            [[ "$(cat "$artifact/source-sha.txt")" == "$QA_SHA" ]]
-            read -r expected filename extra < "$artifact/SHA256SUMS"
-            [[ "$expected" =~ ^[a-f0-9]{64}$ && "$filename" == image.tar.gz && -z "$extra" ]]
-            read -r actual _ < <(sha256sum "$artifact/image.tar.gz")
-            [[ "$actual" == "$expected" ]]
-            printf '| %s | %s |\n' "$owner" "$actual" >> "$report"
+          package="$RUNNER_TEMP/main-release"
+          mkdir "$package"
+          gh api --paginate --slurp "$run/artifacts?per_page=100" > "$RUNNER_TEMP/main-artifacts.json"
+          for owner in accounts-access studies geography-competition sources-evidence web; do
+            name="docker-$owner"
+            if [[ "$owner" == web ]]; then
+              name=web-dist
+            fi
+            entry=$(jq -ce --arg name "$name" --arg sha "$qa_sha" --argjson run "$qa_run" '
+              [ .[].artifacts[] | select(.name == $name and .expired == false
+                  and .workflow_run.id == $run and .workflow_run.head_sha == $sha
+                  and ((.digest // "") | test("^sha256:[a-f0-9]{64}$"))) ]
+              | select(length == 1) | .[0] | {id, name, digest}
+            ' "$RUNNER_TEMP/main-artifacts.json")
+            id=$(jq -er .id <<< "$entry")
+            digest=$(jq -er .digest <<< "$entry")
+            archive="$RUNNER_TEMP/$name.zip"
+            gh api "$repo/actions/artifacts/$id/zip" > "$archive"
+            printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
+            if [[ "$owner" == web ]]; then
+              asset=web-dist.zip
+              mv "$archive" "$package/$asset"
+            else
+              [[ "$(unzip -p "$archive" source-sha.txt)" == "$qa_sha" ]]
+              read -r expected filename extra < <(unzip -p "$archive" SHA256SUMS)
+              [[ "$expected" =~ ^[a-f0-9]{64}$ && "$filename" == image.tar.gz && -z "$extra" ]]
+              asset="$owner.tar.gz"
+              unzip -p "$archive" image.tar.gz > "$package/$asset"
+              printf '%s  %s\n' "$expected" "$package/$asset" | sha256sum --check --status
+              rm "$archive"
+            fi
+            jq -c --arg asset "$asset" '. + {asset: $asset}' <<< "$entry" >> "$RUNNER_TEMP/main-source-assets.jsonl"
           done
 
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          printf '\nArchive checks verify provenance for review. AWS QA acceptance, registry digests and lab deployment require separate evidence.\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -n --arg repository "$GITHUB_REPOSITORY" --arg main "$GITHUB_SHA" --arg qa "$qa_sha" \
+            --argjson run "$qa_run" --argjson pr "$promotion" \
+            --slurpfile artifacts "$RUNNER_TEMP/main-source-assets.jsonl" \
+            '{repository: $repository, main_commit: $main, qa_commit: $qa, qa_run: $run,
+              promotion_pr: $pr, artifacts: $artifacts}' > "$package/provenance.json"
+          (cd "$package" && sha256sum -- *.tar.gz web-dist.zip provenance.json > SHA256SUMS)
+          {
+            printf 'Promotion #%s from QA commit %s • [Service CI](%s/%s/actions/runs/%s)\n\n' \
+              "$promotion" "$qa_sha" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$qa_run"
+            printf 'Verified assembly checksums\n\n~~~text\n'
+            cat "$package/SHA256SUMS"
+            printf '~~~\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo 'verified=true' >> "$GITHUB_OUTPUT"
+      - name: Stage the verified package for publication
+        if: github.event_name == 'push' && steps.verify.outputs.verified == 'true'
+        id: stage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: main-release-${ github.sha }}-${ github.run_attempt }}
+          path: ${ runner.temp }}/main-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish the GitHub Release
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.package_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download only the verified package from this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${ needs.verify.outputs.package_id }}
+          merge-multiple: true
+          path: ${ runner.temp }}/main-release/
+      - name: Upload the verified assets and publish
+        shell: bash
+        working-directory: ${ runner.temp }}/main-release/
+        env:
+          GH_TOKEN: ${ github.token }}
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="main-$GITHUB_SHA"
+          assets=(accounts-access.tar.gz studies.tar.gz geography-competition.tar.gz sources-evidence.tar.gz
+            web-dist.zip provenance.json SHA256SUMS)
+          sha256sum --check --strict SHA256SUMS
+          jq -e --arg sha "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" '
+            .main_commit == $sha and .repository == $repository
+          ' provenance.json >/dev/null
+          qa_sha=$(jq -er .qa_commit provenance.json)
+          pr=$(jq -er .promotion_pr provenance.json)
+          qa_run=$(jq -er .qa_run provenance.json)
+          [[ "$qa_sha" =~ ^[a-f0-9]{40}$ && "$pr" =~ ^[1-9][0-9]*$ && "$qa_run" =~ ^[1-9][0-9]*$ ]]
+
+          check_main() {
+            [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          }
+          check_tag() {
+            gh api "$repo/git/matching-refs/tags/$tag" | jq -e --arg tag "refs/tags/$tag" --arg sha "$GITHUB_SHA" '
+              [.[] | select(.ref == $tag)] | length == 0 or
+                (length == 1 and .[0].object.type == "commit" and .[0].object.sha == $sha)
+            ' >/dev/null
+          }
+          check_main
+          check_tag
+          current=$(gh api --paginate --slurp "$repo/releases?per_page=100" |
+            jq -ce --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | select(length <= 1) | .[0] // {}')
+          notes=$(printf 'Promotion #%s\n\nQA source %s\n\n[Service CI](%s/%s/actions/runs/%s)\n\nVerify files with SHA256SUMS. provenance.json records the source artifact IDs.' \
+            "$pr" "$qa_sha" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$qa_run")
+          if [[ "$current" == '{}' ]]; then
+            current=$(gh api --method POST "$repo/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+              -f name="Main $GITHUB_SHA" -f body="$notes" -F draft=true)
+          fi
+          jq -e --arg sha "$GITHUB_SHA" --arg tag "$tag" --arg notes "$notes" '
+            .tag_name == $tag and .target_commitish == $sha and .body == $notes
+          ' <<< "$current" >/dev/null
+          release_id=$(jq -er .id <<< "$current")
+          draft=$(jq -r .draft <<< "$current")
+
+          check_assets() {
+            local existing file digest size matched
+            existing=$(gh api --paginate --slurp "$repo/releases/$release_id/assets?per_page=100" | jq -c 'add')
+            for file in "${assets[@]}"; do
+              digest=$(sha256sum "$file" | cut -d ' ' -f1)
+              size=$(stat -c '%s' "$file")
+              matched=$(jq -ce --arg name "$file" '[.[] | select(.name == $name)] |
+                select(length <= 1) | .[0] // {}' <<< "$existing")
+              if [[ "$matched" == '{}' && "$1" == upload && "$draft" == true ]]; then
+                gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$file"
+              else
+                jq -e --arg digest "sha256:$digest" --argjson size "$size" '
+                  .digest == $digest and .size == $size and .state == "uploaded"
+                ' <<< "$matched" >/dev/null
+              fi
+            done
+            if [[ "$1" == verify ]]; then
+              [[ "$(jq length <<< "$existing")" == "${#assets[@]}" ]]
+            fi
+          }
+
+          check_assets upload
+          check_assets verify
+          check_main
+          check_tag
+          if [[ "$draft" == true ]]; then
+            gh api --method PATCH "$repo/releases/$release_id" -F draft=false --jq .html_url
+          fi
+          [[ "$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          printf '[GitHub Release %s](%s/%s/releases/tag/%s)\n' \
+            "$tag" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag" >> "$GITHUB_STEP_SUMMARY"

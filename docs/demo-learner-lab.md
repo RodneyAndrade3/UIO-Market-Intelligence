@@ -222,10 +222,8 @@ requieren sus respectivas aprobaciones.
    QA manual fuera de Actions usando los operadores existentes y revisados de
    #45/#46 y las mismas comprobaciones del SHA/artefactos, o un PR separado de
    registro por la ruta normal con autorización específica. El PR de esta
-   entrega se integra primero en dev. Después del registro, `Main release artifact
-   review` corre solo en main y valida procedencia de los cuatro archivos
-   mientras estén en Actions. El workflow es de lectura y su informe distingue
-   el hash del archivo de un digest de registro.
+   entrega se integra primero en dev. Una vez registrado en main, `Main release`
+   admite una revisión manual de solo lectura que recibe el SHA y el run de QA.
    [Registro de workflows manuales](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 5. Para un futuro despliegue, aprobar por separado la variante temporal, el
    SHA de main y de QA, hashes/digests, cuenta, ventana de gasto, plan de
@@ -242,6 +240,33 @@ requieren sus respectivas aprobaciones.
    Cualquier creación de recursos, credenciales, imágenes, secretos o entrada
    DNS se autoriza para su plan y cuenta concretos.
    [Environments de GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+## GitHub Release de main
+
+El push a `main` tras integrar un PR `qa → main` del mismo repositorio inicia
+la publicación. Actions comprueba que el merge commit tiene como segundo
+padre el SHA de QA y que ambos tienen el mismo árbol. Para publicar, selecciona
+el run exitoso más reciente de Service CI disparado por un push de ese SHA a
+`qa`. Exige el resultado global, el E2E sintético de los cuatro servicios,
+Web CI y las cuatro imágenes. La aceptación en AWS QA sigue siendo evidencia
+de aprobación del PR de promoción.
+
+La GitHub Release usa el tag `main-<SHA completo del merge>` y publica las cuatro
+imágenes `.tar.gz`, `web-dist.zip`, `SHA256SUMS` y `provenance.json`. El
+manifiesto identifica el PR, los dos commits, el run y los IDs y hashes de los
+artefactos de origen. Actions verifica los hashes de GitHub y de cada archivo
+Docker. El paquete se publica con los mismos binarios producidos en QA y queda
+visible según la visibilidad del repositorio.
+
+El job de publicación crea primero un borrador y verifica los archivos subidos
+antes de publicarlo. Si falla, revisar el run y reintentar sus jobs fallidos
+mientras siga vigente el paquete intermedio. Los reintentos aceptan archivos
+existentes con el mismo hash. Un tag o un archivo incompatible detiene la
+publicación. Los artefactos de imagen del run de QA vencen a los tres días. Si
+faltan o caducan antes de empaquetar, se necesita un run exitoso del mismo SHA
+con su propio registro de aceptación. La revisión manual produce un informe
+de solo lectura. El despliegue en AWS conserva su aprobación separada.
+[Publicaciones en GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
 
 ## Cierre y recuperación
 
