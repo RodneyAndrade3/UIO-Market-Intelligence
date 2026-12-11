@@ -57,6 +57,9 @@ def select(paths, full=False):
             full = True
         elif path.startswith('infra/terraform/qa/brokers/') or path == 'infra/terraform/qa/test_brokers.py':
             flags.update(brokers=True, infrastructure=True)
+        elif path.startswith(('infra/terraform/demo/', 'infra/terraform/modules/demo-private-bucket/')):
+            flags.update(infrastructure=True, **{'expansion-integration': True})
+            services.update(item['service'] for item in JAVA)
         elif path.startswith('infra/'):
             flags['infrastructure'] = True
         elif path in ('scripts/test_notifications.py', 'scripts/notification_fault_proxy.py'):

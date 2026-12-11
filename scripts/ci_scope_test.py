@@ -73,6 +73,17 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(result['java'], 'false')
                 self.assertEqual(result['docker'], 'false')
 
+    def test_demo_infrastructure_rehearses_the_four_owner_contract(self):
+        for path in ('infra/terraform/demo/session/network.tf',
+                     'infra/terraform/modules/demo-private-bucket/main.tf'):
+            with self.subTest(path=path):
+                result = select([path])
+                self.assertEqual(result['infrastructure'], 'true')
+                self.assertEqual(result['expansion-integration'], 'true')
+                self.assertEqual(result['gradle-services'],
+                                 'accounts-access geography-competition sources-evidence studies')
+                self.assertEqual(result['docker'], 'false')
+
     def test_automation_validates_callback_without_unrelated_builds_or_load(self):
         result = select(['workflows/n8n/runtime/runtime.py'])
         self.assertEqual(result['notification'], 'true')
