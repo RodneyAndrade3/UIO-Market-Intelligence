@@ -38,6 +38,7 @@ jobs:
       brokers: ${{ steps.scope.outputs.brokers }}
       docker: ${{ steps.scope.outputs.docker }}
       docker-matrix: ${{ steps.scope.outputs.docker-matrix }}
+      qa-baseline-deploy: ${{ steps.scope.outputs.qa-baseline-deploy }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -584,8 +585,8 @@ jobs:
 
   deploy-qa:
     name: Deploy tested microservices to existing QA
-    if: github.event_name == 'push' && github.ref == 'refs/heads/qa'
-    needs: [ci-result]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/qa' && needs.changes.outputs.qa-baseline-deploy == 'true'
+    needs: [changes, ci-result]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: qa

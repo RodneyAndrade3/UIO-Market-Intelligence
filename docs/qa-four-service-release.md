@@ -4,6 +4,10 @@ Service CI builds all four Java owners on a QA push. Its local integration job
 starts the same JARs used for the immutable Docker images. It runs synthetic
 authenticated calls over gRPC/mTLS, verifies PostgreSQL/PostGIS persistence and
 publishes both bounded local load reports in `qa-owner-integration-results`.
+An expansion-only promotion keeps these checks and the tested images while
+skipping the automatic deployment and its live acceptance job for MS-01 and
+MS-02. A promotion that also changes an input outside the reviewed expansion
+and CI paths continues through the ordinary deployment.
 
 ## Prepare QA with separate approval
 
@@ -13,7 +17,10 @@ publishes both bounded local load reports in `qa-owner-integration-results`.
    Save the `qa_expansion` output with each approved `bundle_version` added to
    its owner entry as `qa/ec2/expansion/approved-runtime.json` in the protected
    QA recovery bucket. Encrypt it with the approved QA data key. This manifest
-   contains references and versions only.
+   contains references and versions only. When retaining the existing MS-01/MS-02
+   images, include `baseline_source_commit` with the full QA commit of their
+   last accepted release. The release verifies that commit belongs to the
+   current QA history.
 2. Separately review the existing EC2 runtime configuration with
    `enable_qa_four_service_gateway=true`. The reviewed change targets the
    existing MS-01 SSM document and association. Keep the deployed digests,
@@ -23,12 +30,13 @@ publishes both bounded local load reports in `qa-owner-integration-results`.
    Apply the reviewed gateway change separately, verify MS-01 readiness and
    reconcile the existing accepted baseline manifest. The usual QA push job
    preserves the accepted settings in subsequent digest updates.
-3. Verify Service CI passed on the exact current `qa` commit and that the
-   current accepted baseline is its archived `qa/ec2/releases/<sha>.json`.
-   An earlier baseline archive lacks the approved gateway setting. After
-   reconciling it, run the ordinary baseline Service CI deployment for the
-   current commit if needed while its tested artifacts remain available.
-   The build stores the image artifacts for three days.
+3. Verify Service CI passed on the exact current `qa` commit. Its MS-03 and
+   MS-04 image artifacts remain available for three days. The expansion checks
+   the accepted two-owner manifest against its separately pinned
+   `qa/ec2/releases/<baseline_source_commit>.json` archive. The gateway
+   opt-in is the only allowed difference. The expansion verifies the deployed
+   MS-01 and MS-02 digests and readiness before publishing either new image.
+   Keep the historical archive intact when reconciling the accepted manifest.
 4. Confirm the protected `qa` environment has valid Academy credentials, the
    existing `UIO_QA_ACCEPTANCE_FIXTURE`, and an approved
    `UIO_QA_FOUR_SERVICE_FIXTURE` for a distinct synthetic owner. The second
@@ -50,8 +58,9 @@ Once dispatch is available and the exact QA release is authorized, set
 checks the approved SHA, live QA head and successful Service CI before
 loading AWS credentials. It publishes the two verified immutable digests and
 targets the existing private instances using the version and hash of each
-reviewed SSM command document. The earlier two-owner CI deployment supplies
-the MS-01 and MS-02 digests. Remove the approval secret after the run.
+reviewed SSM command document. The accepted two-owner release supplies the
+live MS-01 and MS-02 digests. The release report records its commit alongside
+the exact expansion commit. Remove the approval secret after the run.
 
 The expansion accepted manifest records runtime readiness after all four
 owners match their expected digests and report healthy. The same run then

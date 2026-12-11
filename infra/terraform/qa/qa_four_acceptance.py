@@ -14,7 +14,8 @@ import zlib
 from qa_acceptance import (AcceptanceError, checked_fixture, host_test, hosts, read_object, require, sign_in)
 from qa_four_api_acceptance import EVIDENCE, GEOGRAPHY, GATEWAY, LOAD_ENDPOINTS, LOAD_MAX_P95, LOAD_RATE, LOAD_SECONDS, LOAD_WORKERS
 
-OWNERS = (GATEWAY, "studies", GEOGRAPHY, EVIDENCE)
+BASE_OWNERS = (GATEWAY, "studies")
+OWNERS = (*BASE_OWNERS, GEOGRAPHY, EVIDENCE)
 MANIFEST = "qa/ec2/expansion/accepted-runtime.json"
 BASELINE = "qa/ec2/releases/accepted-runtime.json"
 STAGES = ("release", "synthetic_fixture", "backend_preflight", "authenticated_e2e", "storage", "bounded_load")
@@ -54,7 +55,11 @@ def release(source):
     accepted = read_object(bucket, MANIFEST, account)
     require(all(doc["environment"] == "qa" and doc["expected_account_id"] == account for doc in (baseline, accepted))
             and accepted["source_commit"] == source and baseline["enable_application_release"] is True
-            and set(accepted["app_digests"]) == set(OWNERS), "accepted_four_service_release_mismatch")
+            and baseline.get("enable_qa_four_service_gateway") is True
+            and set(baseline["app_digests"]) == set(BASE_OWNERS)
+            and set(accepted["app_digests"]) == set(OWNERS)
+            and all(baseline["app_digests"][owner] == accepted["app_digests"][owner] for owner in BASE_OWNERS),
+            "accepted_four_service_release_mismatch")
     return account, accepted["app_digests"], baseline["qa_auth"]["issuer"]
 
 

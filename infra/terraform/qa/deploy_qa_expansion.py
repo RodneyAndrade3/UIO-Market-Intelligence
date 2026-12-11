@@ -61,6 +61,30 @@ def validate_manifest(manifest, account, domain):
     return owners
 
 
+def reviewed_baseline_source(approved, current_sha):
+    baseline_sha = approved.get("baseline_source_commit", current_sha)
+    require(isinstance(baseline_sha, str) and re.fullmatch(r"[0-9a-f]{40}", baseline_sha),
+            "The approved inventory must specify a full baseline release commit.")
+    if baseline_sha != current_sha:
+        check = subprocess.run(["git", "merge-base", "--is-ancestor", baseline_sha, current_sha],
+                               capture_output=True, check=False, timeout=10)
+        require(check.returncode == 0, "The approved baseline release is outside the current QA history.")
+    return baseline_sha
+
+
+def verify_baseline(baseline, archived, account):
+    # Initial gateway setup reconciles this one field in the live manifest.
+    # Owner images, bundle versions, network and every other setting must match.
+    require(baseline == {**archived, "enable_qa_four_service_gateway": True}
+            and baseline["environment"] == "qa" and baseline["expected_account_id"] == account
+            and baseline["qa_stage"] == "partial" and baseline["iam_mode"] == "academy"
+            and baseline.get("enable_application_release") is True
+            and baseline.get("enable_qa_four_service_gateway") is True
+            and set(baseline["app_digests"]) == set(BASE_OWNERS)
+            and all(re.fullmatch(DIGEST, digest) for digest in baseline["app_digests"].values()),
+            "The accepted QA baseline must match the approved release with only the gateway enabled.")
+
+
 def find_host(owner, account):
     response = read_aws("ec2", "describe-instances", "--filters", f"Name=tag:Service,Values={owner}",
                         "Name=tag:Project,Values=UIO-Market-Intelligence", "Name=tag:Environment,Values=qa",
@@ -198,16 +222,12 @@ def run(env, artifacts, private, report):
     require(identity["Account"] == account and identity["Arn"].startswith(f"arn:aws:sts::{account}:assumed-role/voclabs/"),
             "Academy credentials belong to a different account or role.")
     baseline, baseline_etag = get_object(bucket, release_key, account, private)
-    archived, _ = get_object(bucket, f"qa/ec2/releases/{sha}.json", account, private)
-    require(baseline == archived and baseline["environment"] == "qa" and baseline["expected_account_id"] == account
-            and baseline["qa_stage"] == "partial" and baseline["iam_mode"] == "academy"
-            and baseline.get("enable_application_release") is True
-            and baseline.get("enable_qa_four_service_gateway") is True
-            and set(baseline["app_digests"]) == set(BASE_OWNERS)
-            and all(re.fullmatch(DIGEST, digest) for digest in baseline["app_digests"].values()),
-            "The current QA commit needs an accepted baseline release with the reviewed MS-01 gateway enabled.")
-    domain = baseline["private_domain"]
     approved, approved_etag = get_object(bucket, APPROVED_KEY, account, private)
+    baseline_sha = reviewed_baseline_source(approved, sha)
+    archived, _ = get_object(bucket, f"qa/ec2/releases/{baseline_sha}.json", account, private)
+    verify_baseline(baseline, archived, account)
+    report["baseline_source_commit"] = baseline_sha
+    domain = baseline["private_domain"]
     owners = validate_manifest(approved, account, domain)
     require(approved["data_key_arn"] == baseline["data_key_arn"], "The expansion manifest uses a different QA release key.")
     for owner, spec in owners.items():
@@ -263,7 +283,8 @@ def run(env, artifacts, private, report):
     report["stage"] = "acceptance_record"
     path = private / "accepted.json"
     path.write_text(json.dumps({"environment": "qa", "expected_account_id": account, "source_commit": sha,
-                               "app_digests": digests, "owners": owners}), encoding="utf-8")
+                               "baseline_source_commit": baseline_sha, "app_digests": digests,
+                               "owners": owners}), encoding="utf-8")
     current_sha()
     _, latest_baseline = get_object(bucket, release_key, account, private)
     _, latest_approval = get_object(bucket, APPROVED_KEY, account, private)

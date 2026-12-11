@@ -15,6 +15,23 @@ JAVA = [dict(service='accounts-access', label='MS-01 Accounts and Access'),
 DOCKER = [dict(component=service, context='services/' + service)
           for service in (item['service'] for item in JAVA)]
 DOCKER.append(dict(component='web', context='clients/web'))
+# These paths affect CI or the separately approved expansion. Changes elsewhere
+# still follow the existing MS-01/MS-02 deployment policy on a QA push.
+QA_EXPANSION_ONLY_FILES = frozenset({
+    '.github/workflows/qa-expansion-infrastructure.yml',
+    '.github/workflows/qa-four-service-release.yml',
+    '.github/workflows/service-ci.yml',
+    'docs/qa-four-service-release.md',
+    'infra/terraform/qa/deploy_qa_expansion.py',
+    'infra/terraform/qa/qa_four_acceptance.py',
+    'infra/terraform/qa/qa_four_api_acceptance.py',
+    'infra/terraform/qa/qa_release_gate.py',
+    'infra/terraform/qa/test_qa_four_acceptance.py',
+    'infra/terraform/qa/test_qa_release_expansion.py',
+    'scripts/ci_scope.py',
+    'scripts/ci_scope_test.py',
+})
+QA_EXPANSION_ROOT = 'infra/terraform/qa/expansion-ec2/'
 
 
 def select(paths, full=False):
@@ -125,11 +142,15 @@ def changed_paths(event_name, event, cwd=None):
 def plan(event_name, event, ref, cwd=None):
     base = event.get('pull_request', {}).get('base', {}).get('ref')
     full = base in ('qa', 'main') or ref in ('refs/heads/qa', 'refs/heads/main')
+    qa_push = event_name == 'push' and ref == 'refs/heads/qa'
     try:
         paths = changed_paths(event_name, event, cwd)
     except (KeyError, TypeError, ValueError, UnicodeError, subprocess.CalledProcessError):
-        return select([], full=True)
-    return select(paths, full=full)
+        # Still run the complete CI suite if the comparison cannot be trusted.
+        return {**select([], full=True), 'qa-baseline-deploy': 'false'}
+    baseline_changed = any(path not in QA_EXPANSION_ONLY_FILES and not path.startswith(QA_EXPANSION_ROOT)
+                           for path in paths)
+    return {**select(paths, full=full), 'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
 
 
 def main():
@@ -145,6 +166,8 @@ def main():
             summary.write('| Job | Selected |\n| --- | --- |\n')
             for job in JOBS:
                 summary.write(f'| {job} | {result[job]} |\n')
+            if os.environ['GITHUB_EVENT_NAME'] == 'push' and os.environ['GITHUB_REF'] == 'refs/heads/qa':
+                summary.write(f"| MS-01/MS-02 deployment selected | {result['qa-baseline-deploy']} |\n")
 
 
 if __name__ == '__main__':
