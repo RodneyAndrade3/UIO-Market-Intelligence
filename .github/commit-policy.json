@@ -5,5 +5,14 @@
   "taskKeyPattern": "SCRUM-[1-9][0-9]*",
   "maxHeaderLength": 100,
   "taskBase": "dev",
-  "promotions": {"qa": "dev", "main": "qa"}
+  "promotions": {"qa": "dev", "main": "qa"},
+  "historicalPromotion": {
+    "repository": "RodneyAndrade3/UIO-Market-Intelligence",
+    "sha": "6e5e5d2ccb5dcbe449a32ef1fa2a66954430d5e1",
+    "pullNumber": 35,
+    "source": "dev",
+    "target": "qa",
+    "title": "chore(SCRUM-25): promote dev to qa",
+    "message": "chore(SCRUM-25): promote dev to qa (#35)\n\nPromote the verified SCRUM-25 messaging release and its prerequisites to QA."
+  }
 }

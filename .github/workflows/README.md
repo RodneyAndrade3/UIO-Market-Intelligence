@@ -253,6 +253,9 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   validated historical PR title and merge SHA match an actually merged PR. It must
   have a valid GitHub signature and the GitHub `web-flow` committer. An arbitrary
   `Merge ...` subject or a Conventional subject on a merge is insufficient.
+  PR #35 used a custom merge message before this rule was applied to its history.
+  The policy pins its repository, SHA, PR, refs, title, and full message. The same
+  signature and parent checks still apply.
 - Reverts use `revert(SCRUM-N): subject`. Rewrite the automatic `Revert "..."`
   subject (for example, use `git revert --no-commit` followed by a Conventional
   commit). The generated body may be retained. There is no blanket revert exemption.
