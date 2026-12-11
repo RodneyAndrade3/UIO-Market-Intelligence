@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+for tool in docker aws python3 openssl iptables curl; do command -v "$tool" >/dev/null; done
+if systemctl cat ecs.service >/dev/null 2>&1; then
+  systemctl disable --now ecs.service
+fi
+systemctl enable --now docker.service amazon-ssm-agent.service
+%{ if activate ~}
+umask 077
+install -d -m 0700 /opt/uio-demo
+printf '%s' '${support}' | base64 -d >/opt/uio-demo/host_service.py
+printf '%s' '${runner}' | base64 -d >/opt/uio-demo/run_owner.py
+printf '%s' '${config}' | base64 -d >/opt/uio-demo/config.json
+cat >/etc/systemd/system/uio-demo.service <<'UNIT'
+[Unit]
+Description=UIO demonstration owner
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+RuntimeDirectory=uio-demo
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/python3 /opt/uio-demo/run_owner.py
+ExecStop=-/usr/bin/docker stop --time 30 uio-demo
+Restart=on-failure
+RestartSec=20
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now uio-demo.service
+%{ endif ~}

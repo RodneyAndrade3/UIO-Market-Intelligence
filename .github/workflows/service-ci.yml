@@ -440,15 +440,21 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Validate temporary QA configuration with mocked AWS
+      - name: Validate QA and demo infrastructure with mocked AWS
         run: |
           UIO_RECOVERY_POSTGRES_TEST=1 UIO_QA_N8N_IMAGE_TEST=1 UIO_QA_FIRST_SEED_TEST=1 python3 -m unittest discover -s infra/terraform/qa -p 'test_*.py'
           curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+          export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-plugins"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
           "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
-          for layer in bootstrap retained retained-ec2 runtime runtime-ec2 messaging-ec2; do
-            root="infra/terraform/qa/$layer"
+          python3 -m unittest discover -s infra/terraform/demo/session/tests -v
+          roots=(
+            infra/terraform/qa/{bootstrap,retained,retained-ec2,runtime,runtime-ec2,messaging-ec2}
+            infra/terraform/demo/{bootstrap,session}
+          )
+          for root in "${roots[@]}"; do
             "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
             "$RUNNER_TEMP/terraform" -chdir="$root" test
