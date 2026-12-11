@@ -8,8 +8,8 @@ run "isolated_backend" {
   command = plan
 
   assert {
-    condition     = output.backend_config.bucket == "uio-demo-123456789012-tfstate" && output.backend_config.allowed_account_ids[0] == "123456789012"
-    error_message = "The backend must use the independent demo bucket and account guard."
+    condition     = output.backend_config.bucket == "uio-main-123456789012-tfstate" && output.backend_config.allowed_account_ids[0] == "123456789012"
+    error_message = "The backend must use the independent main bucket and account guard."
   }
 }
 

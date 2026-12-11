@@ -1,5 +1,5 @@
 locals {
-  domain = "demo.uio.internal"
+  domain = "main.uio.internal"
   owners = {
     accounts-access       = { db = "accounts_db", user = "accounts_app", class = "db.t3.micro", id = "ms-01" }
     studies               = { db = "studies_db", user = "studies_app", class = "db.t3.micro", id = "ms-02" }
@@ -25,7 +25,7 @@ resource "aws_vpc" "demo" {
   cidr_block           = "10.83.0.0/20"
   enable_dns_support   = true
   enable_dns_hostnames = true
-  tags                 = { Name = "uio-demo" }
+  tags                 = { Name = "uio-main" }
   lifecycle { prevent_destroy = true }
 }
 
@@ -33,7 +33,7 @@ resource "aws_subnet" "app" {
   vpc_id            = aws_vpc.demo.id
   availability_zone = data.aws_availability_zones.available.names[0]
   cidr_block        = "10.83.1.0/24"
-  tags              = { Name = "uio-demo-application" }
+  tags              = { Name = "uio-main-application" }
 }
 
 resource "aws_subnet" "db" {
@@ -41,7 +41,7 @@ resource "aws_subnet" "db" {
   vpc_id            = aws_vpc.demo.id
   availability_zone = data.aws_availability_zones.available.names[each.value - 2]
   cidr_block        = "10.83.${each.value}.0/24"
-  tags              = { Name = "uio-demo-data-${each.key}" }
+  tags              = { Name = "uio-main-data-${each.key}" }
 }
 
 resource "aws_route_table" "app" { vpc_id = aws_vpc.demo.id }
@@ -61,7 +61,7 @@ resource "aws_subnet" "egress" {
   vpc_id            = aws_vpc.demo.id
   availability_zone = aws_subnet.app.availability_zone
   cidr_block        = "10.83.0.0/24"
-  tags              = { Name = "uio-demo-egress" }
+  tags              = { Name = "uio-main-egress" }
 }
 
 resource "aws_route_table" "egress" {
@@ -124,7 +124,7 @@ resource "aws_route53_record" "owner" {
 
 resource "aws_security_group" "owner" {
   for_each    = local.owners
-  name        = "uio-demo-${each.key}"
+  name        = "uio-main-${each.key}"
   description = "Private owner ${each.value.id}"
   vpc_id      = aws_vpc.demo.id
   tags        = { Service = each.key }
@@ -132,7 +132,7 @@ resource "aws_security_group" "owner" {
 
 resource "aws_security_group" "db" {
   for_each    = local.owners
-  name        = "uio-demo-db-${each.key}"
+  name        = "uio-main-db-${each.key}"
   description = "Only the associated owner connects over PostgreSQL TLS"
   vpc_id      = aws_vpc.demo.id
   tags        = { Service = each.key }

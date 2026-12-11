@@ -34,6 +34,16 @@ run "closed_session_keeps_four_protected_stores" {
   }
 
   assert {
+    condition = local.domain == "main.uio.internal" && alltrue([
+      for owner in keys(local.owners) :
+      aws_db_instance.owner[owner].identifier == "uio-main-${owner}" &&
+      aws_ecr_repository.owner[owner].name == "uio/main/${owner}" &&
+      aws_secretsmanager_secret.owner[owner].name == "uio/main/${owner}-application"
+    ])
+    error_message = "Use main DNS, database, registry and secret names for every service."
+  }
+
+  assert {
     condition     = length(aws_cloudfront_distribution.preview) == 0
     error_message = "The public static preview must be opt-in."
   }

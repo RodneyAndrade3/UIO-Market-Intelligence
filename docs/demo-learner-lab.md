@@ -1,6 +1,6 @@
-# Demostración temporal desde main en el segundo Learner Lab
+# Entorno de main en el segundo Learner Lab
 
-La demostración propone cuatro instancias EC2 privadas con cuatro RDS PostgreSQL en
+El entorno de main contempla cuatro instancias EC2 privadas con cuatro RDS PostgreSQL en
 `us-east-1`. Usa datos sintéticos y un perfil de mensajería aislado con entrega
 desactivada. La interfaz API se verifica mediante Session Manager. El plan de
 CloudFront con origen S3 privado es optativo. Todo se revisa como variante de
@@ -91,17 +91,17 @@ distinta para datos. No comparten rutas, recursos, perfiles ni valores de QA.
 El ejemplo de backend se completa en un archivo local ignorado.
 
 ```hcl
-bucket              = "uio-demo-ID_DE_LA_SEGUNDA_CUENTA-tfstate"
+bucket              = "uio-main-ID_DE_LA_SEGUNDA_CUENTA-tfstate"
 kms_key_id          = "ARN_DE_LA_CLAVE_DE_ESTADO_DE_LA_SEGUNDA_CUENTA"
 allowed_account_ids = ["ID_DE_LA_SEGUNDA_CUENTA"]
 ```
 
-Establecer el perfil explícito `uio-demo`, región `us-east-1` y comprobar
-`aws sts get-caller-identity --profile uio-demo --region us-east-1`. Comparar
+Establecer el perfil explícito `uio-main`, región `us-east-1` y comprobar
+`aws sts get-caller-identity --profile uio-main --region us-east-1`. Comparar
 el identificador íntegro con el fijado por el responsable del segundo lab.
 El proveedor y el backend deben usar esa misma cuenta, y ambos roots rechazan
 el sufijo 4171. Restringir el rol de Terraform al bucket, clave de estado,
-`demo/main/terraform.tfstate` y el archivo de bloqueo `.tflock`. Verificar
+`main/terraform.tfstate` y el archivo de bloqueo `.tflock`. Verificar
 la cuenta propietaria del bucket y de KMS antes de iniciar el backend. Guardar
 el plan textual y binario reales en almacenamiento privado con su SHA-256,
 SHA de código, región, hora y cuenta aprobada. El plan simulado usa
@@ -114,6 +114,16 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
 | `session_open=true` sin `release` | Añade cuatro hosts, un NAT y registros Route 53. Docker y SSM quedan disponibles para inicializar las bases. |
 | Sesión abierta con `release` | Conjunto completo de digests ECR y versiones de bundles. Fija AMI y configuración; un cambio en el arranque reemplaza el host afectado. |
 | `enable_web_preview=true` | CloudFront sirve objetos estáticos con HTTPS y OAC mediante SigV4. El bucket S3 bloquea acceso público y la política permite la distribución exacta. |
+
+En la cuenta terminada en 4309, el 11 de diciembre de 2026, el perfil
+`uio-main` asumió `voclabs`. La simulación de IAM para los cuatro roles
+`uio-main-<servicio>` devolvió `implicitDeny` para crear el rol, asignarle
+políticas y pasarlo a EC2. Para `LabRole`, el simulador permitió
+`iam:PassRole` a EC2 y el ensayo de lanzamiento de cuatro instancias con
+`LabInstanceProfile` devolvió `DryRunOperation`. El uso compartido requiere
+aceptación explícita para datos sintéticos. Para aislar los permisos AWS de
+cada host, el administrador debe aprovisionar los cuatro roles y perfiles y
+autorizar su asignación a EC2.
 
 ## Preparar y comprobar una sesión autorizada
 
@@ -139,14 +149,14 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    verificar `postgis_full_version()` y revisar que se apliquen V1 y siguientes.
    El runner configura baseline 0 para que Flyway ejecute V1 aunque PostGIS haya
    creado objetos. Probar el rechazo de un intento cruzado de DB por SG y rol.
-3. Preparar una CA privada nueva para demo y cuatro certificados con SAN DNS
-   `<servicio>.demo.uio.internal` e identidad URI `spiffe://uio/ms-0N`, según
+3. Preparar una CA privada nueva para main y cuatro certificados con SAN DNS
+   `<servicio>.main.uio.internal` e identidad URI `spiffe://uio/ms-0N`, según
    el contrato de los binarios. MS-01, MS-03 y MS-04 necesitan EKU de cliente y
    servidor. MS-02 necesita EKU de servidor. Fijar CA, hostname, vigencia y
    propósito, y rechazar CA QA, cadenas inválidas y certificados de otro dueño.
    Crear el bundle de cada servicio por separado con `tlsCert`, `tlsKey`,
    `caCert`, `rdsCa` y `dbPassword`. MS-01 incluye `issuer`, `jwksUri` y
-   `publishableKey` del Supabase independiente de demostración. El runner lee
+   `publishableKey` del Supabase independiente de main. El runner lee
    la versión aprobada de Secrets Manager, mantiene los archivos montados de
    solo lectura en memoria y genera JDBC con verificación completa del host.
    Registrar versiones, nunca valores. Los usuarios deben ser de prueba,
@@ -154,7 +164,7 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
    MS-01. Usar perfiles y datos nuevos, sin copiar identidades de QA.
 4. MS-01 ofrece HTTPS por el puerto local 8080. Abrir un túnel
    `AWS-StartPortForwardingSession` al host MS-01 y hacer la prueba TLS con
-   `curl --cacert <ca-demo> --resolve accounts-access.demo.uio.internal:<puerto>:127.0.0.1`
+   `curl --cacert <ca-main> --resolve accounts-access.main.uio.internal:<puerto>:127.0.0.1`
    y el nombre DNS del certificado. Los otros dueños exponen solo gRPC/mTLS
    en 9091 a sus consumidores autorizados, y salud HTTP por loopback. El modo
    `test-demo` de MS-02 usa el perfil sintético existente y deja los eventos en
@@ -212,15 +222,15 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
 5. Para un futuro despliegue, aprobar por separado la variante temporal, el
    SHA de main y de QA, hashes/digests, cuenta, ventana de gasto, plan de
    infraestructura, procedimiento de cierre y responsable. Usar un
-   environment `demo` protegido que admita solo main, con revisor y sin
+   environment `main` protegido que admita solo main, con revisor y sin
    autoaprobación, si se implementa un job de despliegue ulterior. Con IAM
    disponible, usar un rol OIDC limitado a este repositorio/environment y
    verificar de nuevo el SHA de main y STS después de la aprobación. Con
    Academy sin OIDC verificable, ejecutar el procedimiento solo por un operador
-   desde el perfil temporal `uio-demo` y registrar la aprobación fuera del job.
+   desde el perfil temporal `uio-main` y registrar la aprobación fuera del job.
    Publicar los archivos verificados sin reconstruir en los ECR de la segunda
    cuenta con tags inmutables y registrar el digest del manifiesto resultante
-   para cada servicio. ECR QA no es destino ni rol de confianza de demo.
+   para cada servicio. ECR QA no es destino ni rol de confianza de main.
    Cualquier creación de recursos, credenciales, imágenes, secretos o entrada
    DNS se autoriza para su plan y cuenta concretos.
    [Environments de GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
@@ -259,7 +269,7 @@ SHA de código, región, hora y cuenta aprobada. El plan simulado usa
 | Comprobación | Pendiente |
 | --- | --- |
 | Segunda cuenta | Identidad y crédito real, IAM/KMS/SSM, AZ/cuotas, AMI efectiva, plan real de lectura, DNS privado y RDS ordenable. El perfil y el acceso de esta sesión no estaban disponibles. |
-| Cuatro dueños | Aprobación y aceptación conjunta AWS QA; en demo verificar digests, confianza mTLS, Supabase de prueba, aislamiento SQL, Flyway/PostGIS, carga en los tamaños elegidos y restauración. |
+| Cuatro dueños | Aprobación y aceptación conjunta AWS QA; en main verificar digests, confianza mTLS, Supabase de prueba, aislamiento SQL, Flyway/PostGIS, carga en los tamaños elegidos y restauración. |
 | Plataforma institucional | Validar EKS con nodos EC2/ASG, afinidad y réplica por servicio, rol de pod, ECS, acceso de bastión, API Gateway/VPC Link/ALB privado, Lambda y edge Cloudflare con controles de origen. La variante EC2/SSM no cubre la ruta institucional, alta disponibilidad Multi-AZ ni escalado. |
 | Web y DNS | Probar CloudFront/S3 OAC en el lab si se habilita. Pendientes dominio/ACM institucional, frontend autenticado a través de la ruta aprobada, móvil y escritorio. |
 | Mensajería y datos | Kafka, RabbitMQ, n8n con destino controlado, Valkey y MQTT institucional, monitoreo institucional, respaldo automatizado on-prem y objetivos RPO ≤ 24 h / RTO ≤ 4 h quedan pendientes. Los ensayos CI de brokers y n8n conservan su alcance local. |

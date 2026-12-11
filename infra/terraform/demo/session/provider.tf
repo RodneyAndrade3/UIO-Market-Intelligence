@@ -8,7 +8,7 @@ terraform {
   }
 
   backend "s3" {
-    key          = "demo/main/terraform.tfstate"
+    key          = "main/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true
     use_lockfile = true
@@ -23,7 +23,7 @@ provider "aws" {
   default_tags {
     tags = {
       Project     = "UIO-Market-Intelligence"
-      Environment = "demo"
+      Environment = "main"
       Component   = "main-session"
       ManagedBy   = "Terraform"
     }

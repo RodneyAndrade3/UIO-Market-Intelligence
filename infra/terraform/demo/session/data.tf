@@ -1,18 +1,18 @@
 resource "aws_kms_key" "data" {
-  description             = "UIO demo EBS, RDS, ECR, private secrets and backups"
+  description             = "UIO main EBS, RDS, ECR, private secrets and backups"
   enable_key_rotation     = true
   deletion_window_in_days = 30
   lifecycle { prevent_destroy = true }
 }
 
 resource "aws_kms_alias" "data" {
-  name          = "alias/uio-demo-data"
+  name          = "alias/uio-main-data"
   target_key_id = aws_kms_key.data.key_id
 }
 
 module "backups" {
   source      = "../../modules/demo-private-bucket"
-  bucket_name = "uio-demo-${var.expected_account_id}-recovery"
+  bucket_name = "uio-main-${var.expected_account_id}-recovery"
   kms_key_arn = aws_kms_key.data.arn
 }
 
@@ -31,12 +31,12 @@ resource "aws_s3_bucket_policy" "backups" {
 }
 
 resource "aws_db_subnet_group" "demo" {
-  name       = "uio-demo-private"
+  name       = "uio-main-private"
   subnet_ids = [for subnet in values(aws_subnet.db) : subnet.id]
 }
 
 resource "aws_db_parameter_group" "demo" {
-  name   = "uio-demo-postgres17"
+  name   = "uio-main-postgres17"
   family = "postgres17"
   parameter {
     name  = "rds.force_ssl"
@@ -46,7 +46,7 @@ resource "aws_db_parameter_group" "demo" {
 
 resource "aws_db_instance" "owner" {
   for_each                      = local.owners
-  identifier                    = "uio-demo-${each.key}"
+  identifier                    = "uio-main-${each.key}"
   engine                        = "postgres"
   engine_version                = var.postgres_version
   engine_lifecycle_support      = "open-source-rds-extended-support-disabled"
@@ -70,14 +70,14 @@ resource "aws_db_instance" "owner" {
   copy_tags_to_snapshot         = true
   deletion_protection           = true
   skip_final_snapshot           = false
-  final_snapshot_identifier     = "uio-demo-${each.key}-final"
+  final_snapshot_identifier     = "uio-main-${each.key}-final"
   tags                          = { Service = each.key }
   lifecycle { prevent_destroy = true }
 }
 
 resource "aws_ecr_repository" "owner" {
   for_each             = local.owners
-  name                 = "uio/demo/${each.key}"
+  name                 = "uio/main/${each.key}"
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false
   encryption_configuration {
@@ -91,7 +91,7 @@ resource "aws_ecr_repository" "owner" {
 
 resource "aws_secretsmanager_secret" "owner" {
   for_each                = local.owners
-  name                    = "uio/demo/${each.key}-application"
+  name                    = "uio/main/${each.key}-application"
   kms_key_id              = aws_kms_key.data.arn
   recovery_window_in_days = 30
   tags                    = { Service = each.key }

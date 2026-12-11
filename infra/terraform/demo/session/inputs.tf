@@ -54,7 +54,7 @@ variable "release" {
 }
 
 variable "enable_web_preview" {
-  description = "Enable a static CloudFront preview using the private demo bucket."
+  description = "Enable a static CloudFront preview using the private main bucket."
   type        = bool
   default     = false
 }

@@ -1,4 +1,4 @@
-"""Launch the reviewed demo digest and versioned private bundle on one owner host."""
+"""Launch the reviewed main digest and versioned private bundle on one owner host."""
 
 import json
 from pathlib import Path
@@ -62,7 +62,7 @@ def docker_args(config, folder):
     if owner == "sources-evidence":
         environment["GEOGRAPHY_GRPC_HOST"] = f"geography-competition.{domain}"
 
-    args = ["docker", "run", "--rm", "--name", "uio-demo", "--pull=never", "--read-only",
+    args = ["docker", "run", "--rm", "--name", "uio-main", "--pull=never", "--read-only",
             "--user", "10001:10001", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--memory=1536m", "--cpus=1.5", "--pids-limit=256",
             "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,uid=10001,gid=10001",
@@ -78,7 +78,7 @@ def docker_args(config, folder):
 
 
 def main():
-    config = json.loads(Path("/opt/uio-demo/config.json").read_text())
+    config = json.loads(Path("/opt/uio-main/config.json").read_text())
     release = config["release"]
     require(re.fullmatch(r"sha256:[a-f0-9]{64}", release["image_digest"]))
     rule = ["DOCKER-USER", "-d", "169.254.169.254/32", "-j", "REJECT"]
@@ -88,7 +88,7 @@ def main():
                               "--version-id", release["bundle_version"], "--output", "json"))
     require(response["ARN"] == config["secret_arn"] and response["VersionId"] == release["bundle_version"])
     bundle = application(config, json.loads(response["SecretString"]))
-    with tempfile.TemporaryDirectory(prefix="tls-", dir="/run/uio-demo") as directory:
+    with tempfile.TemporaryDirectory(prefix="tls-", dir="/run/uio-main") as directory:
         folder = Path(directory)
         materialize(bundle, folder)
         verify_certificates(folder, config)
@@ -99,7 +99,7 @@ def main():
                         "-ext", "subjectAltName"]).decode()
         require(re.findall(r"(?:^|[\s,])URI:([^\s,]+)", cert) == [config["identity"]])
         args = docker_args(config, folder)
-        with tempfile.TemporaryDirectory(prefix="registry-", dir="/run/uio-demo") as registry:
+        with tempfile.TemporaryDirectory(prefix="registry-", dir="/run/uio-main") as registry:
             token = aws(config, "ecr", "get-login-password")
             command(["docker", "--config", registry, "login", "--username", "AWS", "--password-stdin",
                      config["repository"].split("/")[0]], input=token)
@@ -111,4 +111,4 @@ if __name__ == "__main__":
     try:
         main()
     except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError):
-        raise SystemExit("Demo owner startup failed. Check the reviewed release references and protected logs.") from None
+        raise SystemExit("Main service startup failed. Check the reviewed release references and protected logs.") from None

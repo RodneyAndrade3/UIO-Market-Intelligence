@@ -51,7 +51,7 @@ resource "terraform_data" "contract" {
           ]) && length(distinct([for profile in data.aws_iam_instance_profile.owner : profile.role_arn])) == 4
         )
       )
-      error_message = "Use four distinct roles in the demo account or explicitly opt in to the unmodified Academy profile."
+      error_message = "Use four distinct roles in the main account or explicitly opt in to the unmodified Academy profile."
     }
   }
 }
@@ -102,7 +102,7 @@ resource "aws_instance" "owner" {
     delete_on_termination = true
   }
 
-  tags = { Name = "uio-demo-${each.key}", Service = each.key }
+  tags = { Name = "uio-main-${each.key}", Service = each.key }
   depends_on = [
     terraform_data.contract, aws_route.app_egress, aws_route_table_association.app,
     aws_vpc_security_group_egress_rule.https, aws_vpc_security_group_egress_rule.db,
