@@ -1,4 +1,5 @@
 """Only dependency rate limits get bounded retries; test/build failures stay red."""
+from ast import literal_eval
 from contextlib import redirect_stdout
 import io
 import os
@@ -98,6 +99,26 @@ class RetryTests(unittest.TestCase):
                 self.assertEqual('--offline' in result.read_text(), expected)
                 self.assertEqual('ci_dependencies.gradle' in result.read_text(), expected)
 
+    def test_online_ci_mirror_preserves_tasks_without_enabling_offline(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            result = root/'arguments'
+            for name, expected in [('gradlew', True), ('gradlew.bat', True), ('other.py', False)]:
+                with self.subTest(name=name):
+                    script = root/name
+                    script.write_text('from pathlib import Path; import sys; '
+                                      f'Path({str(result)!r}).write_text(repr(sys.argv[1:]))')
+                    run([sys.executable, str(script), 'postgresTest'],
+                        env={**os.environ, 'UIO_CI_GRADLE_MIRROR': '1', 'UIO_CI_GRADLE_OFFLINE': ''})
+                    arguments = literal_eval(result.read_text())
+                    self.assertEqual(arguments[0], 'postgresTest')
+                    self.assertNotIn('--offline', arguments)
+                    if expected:
+                        self.assertEqual(arguments[1], '--init-script')
+                        self.assertEqual(Path(arguments[2]).name, 'ci_dependencies.gradle')
+                    else:
+                        self.assertEqual(arguments, ['postgresTest'])
+
     def test_local_gradle_commands_keep_online_behavior(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
             root = Path(tmp)
@@ -105,7 +126,7 @@ class RetryTests(unittest.TestCase):
             result = root/'arguments'
             script.write_text('from pathlib import Path; import sys; '
                               f'Path({str(result)!r}).write_text(repr(sys.argv[1:]))')
-            run([sys.executable, str(script), 'check'], env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': ''})
+            run([sys.executable, str(script), 'check'], env={**os.environ, 'UIO_CI_GRADLE_OFFLINE': '', 'UIO_CI_GRADLE_MIRROR': ''})
             self.assertNotIn('--offline', result.read_text())
             self.assertNotIn('--init-script', result.read_text())
 

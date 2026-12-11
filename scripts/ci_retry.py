@@ -31,11 +31,13 @@ def run(command, *, env=None, cwd=None, check=True, sleep=time.sleep):
     command = list(command)
     environment = os.environ if env is None else env
     wrapper = any(Path(str(arg)).name in ('gradlew', 'gradlew.bat') for arg in command[:2])
-    if environment.get('UIO_CI_GRADLE_OFFLINE') == '1' and wrapper:
-        if '--offline' not in command:
-            command.append('--offline')
+    offline = environment.get('UIO_CI_GRADLE_OFFLINE') == '1'
+    mirror = environment.get('UIO_CI_GRADLE_MIRROR') == '1'
+    if wrapper and offline and '--offline' not in command:
+        command.append('--offline')
+    if wrapper and (offline or mirror):
         # Cache metadata is repository-specific: use the same mirror definition
-        # that populated the snapshot, including plugin dependency resolution.
+        # for snapshot producers, offline consumers, and dedicated CI builds.
         command.extend(['--init-script', str(Path(__file__).with_name('ci_dependencies.gradle').resolve())])
     for attempt in range(3):
         tail = ''
