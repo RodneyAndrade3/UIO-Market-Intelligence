@@ -24,7 +24,7 @@ class ImageTests(unittest.TestCase):
                     ci_image.build('studies', forbidden)
 
     def test_each_owner_image_contains_the_exact_tested_bytes(self):
-        for owner in ('accounts-access', 'studies'):
+        for owner in ('accounts-access', 'studies', 'geography-competition', 'sources-evidence'):
             with self.subTest(owner=owner), tempfile.TemporaryDirectory() as tmp, patch.object(ci_image, 'ROOT', Path(tmp)), redirect_stdout(io.StringIO()):
                 root = Path(tmp)
                 jar = root/f'services/{owner}/.local/ci-artifact/{owner}.jar'

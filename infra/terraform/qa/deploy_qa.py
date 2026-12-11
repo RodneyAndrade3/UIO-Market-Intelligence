@@ -27,16 +27,23 @@ def verify_context(env):
 def owner_release_contract(content):
     steps=json.loads(content)['mainSteps']
     commands=steps[0]['inputs']['runCommand']
-    if len(steps)!=1 or len(commands) not in (1,3):
+    if len(steps)!=1 or len(commands) not in (1,3,4):
         raise ValueError('Unexpected owner SSM release script.')
-    if len(commands)==3 and ' > /opt/uio-qa/partial_host_service.py' not in commands[1]:
+    if len(commands)>=3 and ' > /opt/uio-qa/partial_host_service.py' not in commands[1]:
         raise ValueError('Unexpected owner SSM release launcher.')
     match=re.search(r"printf '%s' '([A-Za-z0-9+/=]+)' \| base64 --decode > /opt/uio-qa/config\.json",commands[-1])
     if not match:
         raise ValueError('The owner SSM release is missing its pinned configuration.')
     config=json.loads(base64.b64decode(match[1],validate=True))
     config.pop('image')
-    return config,len(commands)==3
+    gateway=config.get('expansion_gateway')
+    if gateway is not None:
+        if (config['owner']!='accounts-access' or type(gateway.get('callback_enabled')) is not bool
+                or len(commands)!=(4 if gateway['callback_enabled'] else 3)):
+            raise ValueError('Unexpected MS-01 expansion gateway launcher.')
+    if len(commands)==4 and (gateway is None or ' > /opt/uio-qa/accounts_callback.py' not in commands[2]):
+        raise ValueError('Unexpected MS-01 expansion gateway callback launcher.')
+    return config,len(commands)>=3
 
 
 def inspect_deployment_plan(document):
@@ -57,8 +64,8 @@ def inspect_deployment_plan(document):
         raise ValueError('Automatic QA deployment cannot create an initial environment or disable its accepted service release.')
 
 
-def verify_artifact(folder, owner, sha):
-    if owner not in OWNERS:raise ValueError('Unexpected deployable component.')
+def verify_artifact(folder, owner, sha, *, allowed_owners=OWNERS):
+    if owner not in allowed_owners:raise ValueError('Unexpected deployable component.')
     if (folder/'source-sha.txt').read_text().strip()!=sha:raise ValueError('Image artifact comes from a different commit.')
     checksum=(folder/'SHA256SUMS').read_text().split()
     if len(checksum)!=2 or checksum[1]!='image.tar.gz' or hashlib.sha256((folder/'image.tar.gz').read_bytes()).hexdigest()!=checksum[0]:
@@ -91,13 +98,14 @@ def verify_registry_artifact(response, digest, expected_id, resolve_manifest=Non
         raise ValueError('The registry tag does not contain the exact image tested by this CI run; refusing to deploy a different artifact.')
 
 
-def host_probe(owner, image, *, studies_delivery=False, accounts_callback=False):
+def host_probe(owner, image, *, studies_delivery=False, accounts_callback=False, gateway_environment=()):
     # Only checked image references enter this remote read-only probe; no secret values.
     return '''import json,subprocess
 from pathlib import Path
 d=json.loads(subprocess.check_output(['docker','inspect','uio-qa']))[0]
 assert d['State']['Running'] and d['State'].get('Health',{}).get('Status')=='healthy'
 assert d['Config']['Image']==EXPECTED_IMAGE and d['Config']['User']=='10001:10001' and d['HostConfig']['ReadonlyRootfs']
+assert set(EXPECTED_GATEWAY_ENV) <= set(d['Config']['Env'])
 if OWNER=='studies':
  expected={'UIO_QA_STAGE=full','UIO_DELIVERY_ENABLED=true','MESSAGING_PROFILE=mtls'} if STUDIES_DELIVERY else {'UIO_QA_STAGE=partial','UIO_DELIVERY_ENABLED=false','MESSAGING_PROFILE=qa-partial'}
  assert expected <= set(d['Config']['Env'])
@@ -117,7 +125,7 @@ if OWNER=='accounts-access' and ACCOUNTS_CALLBACK:
  body,status=subprocess.check_output(probe,text=True).rsplit('\\n',1)
  assert status=='401' and json.loads(body).get('code')=='INVALID_CALLBACK'
 print(json.dumps({'healthy':True,'owner':OWNER}))
-'''.replace('EXPECTED_IMAGE',repr(image)).replace('OWNER',repr(owner)).replace(
+'''.replace('EXPECTED_IMAGE',repr(image)).replace('EXPECTED_GATEWAY_ENV',repr(tuple(gateway_environment))).replace('OWNER',repr(owner)).replace(
         'STUDIES_DELIVERY',repr(studies_delivery)).replace('ACCOUNTS_CALLBACK',repr(accounts_callback))
 
 

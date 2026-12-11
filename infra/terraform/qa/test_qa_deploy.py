@@ -58,6 +58,32 @@ class QaDeploymentBoundaryChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'preserve the active launcher and owner bundle'):
                 deploy_qa.inspect_deployment_plan(plan)
 
+    def test_automatic_digest_update_preserves_separately_enabled_expansion_gateway(self):
+        def accounts_content(image, gateway):
+            content=json.loads(self.owner_content(image))
+            commands=content['mainSteps'][0]['inputs']['runCommand']
+            if gateway and gateway['callback_enabled']:
+                commands.insert(2, "umask 077; printf '%s' 'fixture' | base64 --decode > /opt/uio-qa/accounts_callback.py")
+            config={'owner':'accounts-access','image':image,'secret_version':'approved'}
+            if gateway:
+                config['expansion_gateway']=gateway
+            encoded=base64.b64encode(json.dumps(config).encode()).decode()
+            commands[-1]=f"printf '%s' '{encoded}' | base64 --decode > /opt/uio-qa/config.json"
+            return json.dumps(content)
+        gateway={'geography_hostname':'geography-competition.uio-qa.internal',
+                 'evidence_hostname':'sources-evidence.uio-qa.internal','callback_enabled':True}
+        item={'address':'aws_ssm_document.application["accounts-access"]','change':{
+            'actions':['update'], 'before':{'content':accounts_content('existing-image',gateway)},
+            'after':{'content':accounts_content('new-image',gateway)}}}
+        plan=self.document()
+        plan['resource_changes']=[item]
+        deploy_qa.inspect_deployment_plan(plan)
+        for changed in (None, dict(gateway, callback_enabled=False),
+                        dict(gateway, evidence_hostname='another.internal')):
+            item['change']['after']['content']=accounts_content('new-image',changed)
+            with self.assertRaisesRegex(ValueError,'preserve the active launcher and owner bundle'):
+                deploy_qa.inspect_deployment_plan(plan)
+
     def test_host_probe_checks_activated_connections(self):
         for owner in deploy_qa.OWNERS:
             probe=deploy_qa.host_probe(owner,'tested-image',studies_delivery=True,accounts_callback=True)

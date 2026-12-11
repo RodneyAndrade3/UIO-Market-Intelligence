@@ -47,12 +47,12 @@ def read_object(bucket, key, account):
         return json.loads(path.read_text(encoding="utf-8"))
 
 
-def hosts(account, releases):
+def hosts(account, releases, owners=OWNERS):
     identity = aws("sts", "get-caller-identity")
     require(identity["Account"] == account and identity["Arn"].startswith(f"arn:aws:sts::{account}:assumed-role/voclabs/"),
             "qa_account_binding")
     info = {}
-    for owner in OWNERS:
+    for owner in owners:
         result = aws("ec2", "describe-instances", "--filters", f"Name=tag:Service,Values={owner}",
                      "Name=tag:Project,Values=UIO-Market-Intelligence", "Name=tag:Environment,Values=qa",
                      "Name=instance-state-name,Values=running")
@@ -136,7 +136,7 @@ def ssm(instance, commands, label, execution_timeout):
     raise AcceptanceError("ssm_" + label + "_timeout")
 
 
-def host_test(instance, phase, document):
+def host_test(instance, phase, document, *, host_source=None, execution_timeout=None):
     # The temporary key has a single recipient. SSM parameters contain only the script and ciphertext.
     base = "/run/uio-qa-verification-" + uuid4().hex
     remove = f"rm -f -- {base}/key.pem {base}/cert.pem {base}/probe.py; rmdir -- {base}"
@@ -154,13 +154,13 @@ def host_test(instance, phase, document):
             cert.write_text(pem + "\n", encoding="ascii")
             ciphertext = base64.b64encode(command([os.environ.get("UIO_QA_OPENSSL", "openssl"), "cms", "-encrypt",
                 "-aes256", "-binary", "-outform", "DER", str(cert)], json.dumps(document).encode())).decode()
-        source = base64.b64encode(HOST_SOURCE.read_bytes()).decode()
+        source = base64.b64encode(HOST_SOURCE.read_bytes() if host_source is None else host_source).decode()
         chunks = " ".join("'" + source[idx:idx+1200] + "'" for idx in range(0, len(source), 1200))
         out = ssm(instance, ["set -eu", "umask 077", f"trap '{remove}' EXIT",
                             f"printf '%s' {chunks} | base64 --decode > {base}/probe.py",
                             f"printf '%s' '{ciphertext}' | base64 --decode | openssl cms -decrypt -inform DER -binary "
                             f"-recip {base}/cert.pem -inkey {base}/key.pem | python3 {base}/probe.py"], phase,
-                  160 if phase == "api" else 60)
+                  execution_timeout if execution_timeout is not None else (160 if phase == "api" else 60))
         completed = True
         return json.loads(out)
     finally:
