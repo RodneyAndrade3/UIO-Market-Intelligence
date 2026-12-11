@@ -38,7 +38,7 @@ jobs:
           [[ "$QA_SHA" =~ ^[a-f0-9]{40}$ && "$QA_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]]
           read -r main_parent qa_parent extra < <(git show -s --format=%P HEAD)
           [[ -n "$main_parent" && "$qa_parent" == "$QA_SHA" && -z "$extra" ]]
-          [[ "$(git rev-parse HEAD^{tree})" == "$(git rev-parse "$QA_SHA^{tree}")" ]]
+          [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "${QA_SHA}^{tree}")" ]]
 
           run="repos/$GITHUB_REPOSITORY/actions/runs/$QA_RUN_ID"
           gh api "$run" | jq -e --arg sha "$QA_SHA" --arg repo "$GITHUB_REPOSITORY" '
@@ -54,7 +54,7 @@ jobs:
 
           report="$RUNNER_TEMP/demo-verified-images.md"
           {
-            printf 'QA source `%s` • Service CI run `%s`\n\n' "$QA_SHA" "$QA_RUN_ID"
+            printf 'QA source %s • Service CI run %s\n\n' "$QA_SHA" "$QA_RUN_ID"
             printf '| Owner | Image archive SHA-256 |\n| --- | --- |\n'
           } > "$report"
           for owner in accounts-access studies geography-competition sources-evidence; do
@@ -65,7 +65,7 @@ jobs:
             [[ "$expected" =~ ^[a-f0-9]{64}$ && "$filename" == image.tar.gz && -z "$extra" ]]
             read -r actual _ < <(sha256sum "$artifact/image.tar.gz")
             [[ "$actual" == "$expected" ]]
-            printf '| %s | `%s` |\n' "$owner" "$actual" >> "$report"
+            printf '| %s | %s |\n' "$owner" "$actual" >> "$report"
           done
 
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]

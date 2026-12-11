@@ -449,7 +449,11 @@ jobs:
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
           "$RUNNER_TEMP/terraform" fmt -check -recursive infra/terraform
           python3 -m unittest discover -s infra/terraform/demo/session/tests -v
-          for root in infra/terraform/qa/{bootstrap,retained,retained-ec2,runtime,runtime-ec2,messaging-ec2}                       infra/terraform/demo/{bootstrap,session}; do
+          roots=(
+            infra/terraform/qa/{bootstrap,retained,retained-ec2,runtime,runtime-ec2,messaging-ec2}
+            infra/terraform/demo/{bootstrap,session}
+          )
+          for root in "${roots[@]}"; do
             "$RUNNER_TEMP/terraform" -chdir="$root" init -backend=false -input=false -lockfile=readonly
             "$RUNNER_TEMP/terraform" -chdir="$root" validate
             "$RUNNER_TEMP/terraform" -chdir="$root" test
