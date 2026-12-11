@@ -1,0 +1,23 @@
+[Unit]
+Description=UIO geography or evidence QA owner
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+RuntimeDirectory=uio-qa
+RuntimeDirectoryMode=0700
+Environment=AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_CONFIG_FILE=/dev/null
+UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE
+ExecStartPre=-/usr/bin/docker rm --force uio-qa
+ExecStart=/usr/bin/python3 /opt/uio-qa/owner_runtime.py
+ExecStop=-/usr/bin/docker stop --time 30 uio-qa
+ExecStopPost=-/usr/bin/docker rm --force uio-qa
+Restart=always
+RestartSec=10
+TimeoutStopSec=45
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
