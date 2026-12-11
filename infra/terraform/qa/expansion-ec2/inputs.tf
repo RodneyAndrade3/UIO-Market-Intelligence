@@ -69,7 +69,7 @@ variable "host_ami" {
 variable "host_ami_parameter_version" {
   type        = number
   nullable    = false
-  description = "Immutable public SSM recommendation version that identifies the reviewed AMI."
+  description = "Observed version of the public SSM recommendation that must still identify the reviewed AMI at plan time."
   validation {
     condition     = var.host_ami_parameter_version > 0 && floor(var.host_ami_parameter_version) == var.host_ami_parameter_version
     error_message = "Supply the reviewed positive integer SSM parameter version."

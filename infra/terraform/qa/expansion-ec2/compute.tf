@@ -11,7 +11,8 @@ data "aws_ami" "host" {
 }
 
 data "aws_ssm_parameter" "reviewed_ami" {
-  name            = "/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended:${var.host_ami_parameter_version}"
+  # The public parameter is read by name. The instance precondition pins its returned version and image.
+  name            = "/aws/service/ecs/optimized-ami/amazon-linux-2023/recommended"
   with_decryption = false
 }
 
