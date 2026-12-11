@@ -28,7 +28,7 @@ class TestOwner(unittest.TestCase):
         files = application(self.config, self.bundle)
         self.assertIn("sslmode=verify-full", files["application"])
         args = docker_args(self.config, "/run/uio-main/example")
-        self.assertIn("UIO_ENVIRONMENT=test-demo", args)
+        self.assertIn("UIO_ENVIRONMENT=test-main", args)
         self.assertIn("UIO_DELIVERY_ENABLED=false", args)
         self.assertIn("9091:9091", args)
         self.assertIn("127.0.0.1:8080:8080", args)

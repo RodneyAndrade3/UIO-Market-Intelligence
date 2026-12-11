@@ -30,12 +30,12 @@ resource "aws_s3_bucket_policy" "backups" {
   })
 }
 
-resource "aws_db_subnet_group" "demo" {
+resource "aws_db_subnet_group" "main" {
   name       = "uio-main-private"
   subnet_ids = [for subnet in values(aws_subnet.db) : subnet.id]
 }
 
-resource "aws_db_parameter_group" "demo" {
+resource "aws_db_parameter_group" "main" {
   name   = "uio-main-postgres17"
   family = "postgres17"
   parameter {
@@ -59,8 +59,8 @@ resource "aws_db_instance" "owner" {
   publicly_accessible           = false
   multi_az                      = false
   availability_zone             = aws_subnet.app.availability_zone
-  db_subnet_group_name          = aws_db_subnet_group.demo.name
-  parameter_group_name          = aws_db_parameter_group.demo.name
+  db_subnet_group_name          = aws_db_subnet_group.main.name
+  parameter_group_name          = aws_db_parameter_group.main.name
   vpc_security_group_ids        = [aws_security_group.db[each.key].id]
   db_name                       = each.value.db
   username                      = "uio_admin"

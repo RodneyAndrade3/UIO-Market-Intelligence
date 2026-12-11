@@ -21,7 +21,7 @@ variable "instance_profiles" {
 }
 
 variable "allow_shared_academy_profile" {
-  description = "Explicitly accept LabInstanceProfile/LabRole for synthetic data only."
+  description = "Select the LabInstanceProfile/LabRole approval for synthetic data in the account ending in 4309."
   type        = bool
   default     = false
 }

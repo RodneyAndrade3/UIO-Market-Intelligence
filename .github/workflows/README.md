@@ -591,9 +591,9 @@ of source and runner artifacts. An absent fixture is reported as skipped in the
 job summary. If configured, the job publishes sanitized JSON and JUnit and links
 them in the summary. The current public HTTP frontend is outside this test.
 
-## Temporary Learner Lab demo
+## Main environment in Learner Lab
 
-The [demo runbook](../../docs/demo-learner-lab.md) covers the isolated second
+The [main runbook](../../docs/demo-learner-lab.md) covers the isolated second
 account, the measured workloads and the approved promotion path. Infrastructure
 validation runs Terraform formatting, schema validation and mocked plans with
 the backend disabled. The four-owner PostGIS job in Service CI supplies the

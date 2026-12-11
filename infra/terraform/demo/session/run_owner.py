@@ -56,7 +56,7 @@ def docker_args(config, folder):
     if owner in {"accounts-access", "geography-competition", "sources-evidence"}:
         environment["STUDIES_GRPC_HOST"] = f"studies.{domain}"
     if owner == "studies":
-        environment.update(UIO_ENVIRONMENT="test-demo", MESSAGING_PROFILE="local-isolated", UIO_DELIVERY_ENABLED="false")
+        environment.update(UIO_ENVIRONMENT="test-main", MESSAGING_PROFILE="local-isolated", UIO_DELIVERY_ENABLED="false")
     if owner == "geography-competition":
         environment["GEOGRAPHY_SOURCE_SCENARIO"] = "COMPLETE"
     if owner == "sources-evidence":

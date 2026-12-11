@@ -37,6 +37,10 @@ resource "terraform_data" "contract" {
       error_message = "Release all four owners from one approved artifact set, or omit all releases."
     }
     precondition {
+      condition     = !var.allow_shared_academy_profile || endswith(var.expected_account_id, "4309")
+      error_message = "The shared Academy profile is approved only for synthetic data in the account ending in 4309."
+    }
+    precondition {
       condition = !var.session_open || (
         var.allow_shared_academy_profile ? alltrue([
           for profile in data.aws_iam_instance_profile.owner :

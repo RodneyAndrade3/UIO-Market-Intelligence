@@ -120,10 +120,18 @@ En la cuenta terminada en 4309, el 11 de diciembre de 2026, el perfil
 `uio-main-<servicio>` devolvió `implicitDeny` para crear el rol, asignarle
 políticas y pasarlo a EC2. Para `LabRole`, el simulador permitió
 `iam:PassRole` a EC2 y el ensayo de lanzamiento de cuatro instancias con
-`LabInstanceProfile` devolvió `DryRunOperation`. El uso compartido requiere
-aceptación explícita para datos sintéticos. Para aislar los permisos AWS de
-cada host, el administrador debe aprovisionar los cuatro roles y perfiles y
-autorizar su asignación a EC2.
+`LabInstanceProfile` devolvió `DryRunOperation`. AWS informó una cuota de
+256 vCPU Standard bajo demanda en `us-east-1`. Las cuatro instancias requieren
+8 vCPU. El panel de Learner Lab mostró USD 0 de USD 50 consumidos en esa consulta.
+
+El responsable aprobó `LabInstanceProfile` con `LabRole` para los cuatro hosts
+de la cuenta 4309 durante sesiones con datos e identidades sintéticos. Para
+usar esa aprobación, fijar `allow_shared_academy_profile = true` y asignar
+`LabInstanceProfile` a cada uno de los cuatro servicios en `instance_profiles`.
+Terraform valida la cuenta y el ARN del perfil y del rol. Cada host comparte
+los permisos de `LabRole`. Los datos reales requieren perfiles y roles
+dedicados por servicio. La promoción de código y la ejecución de Terraform
+requieren sus respectivas aprobaciones.
 
 ## Preparar y comprobar una sesión autorizada
 
@@ -131,12 +139,11 @@ autorizar su asignación a EC2.
    disponibilidad de SSM y del agente, cifra de cuota, VPC, EIP/NAT, Route 53,
    ECR, S3 y Postgres 17.7. Comparar la AMI oficial ECS-optimized AL2023 x86_64
    con la recomendación regional publicada en SSM y fijar el ID revisado.
-   Verificar los cuatro perfiles distintos. Si el lab solo ofrece
-   `LabInstanceProfile` y `LabRole`, la excepción exige revisión explícita,
-   credenciales temporales y datos enteramente sintéticos. Ese perfil compartido
-   deja pendiente la separación institucional de privilegios. Los contenedores
-   tienen UID 10001, IMDSv2 con un salto y bloqueo de IMDS, y solo el host recibe
-   credenciales AWS.
+   Verificar los perfiles elegidos y usar credenciales temporales. Para la
+   sesión sintética aprobada en 4309, usar el perfil compartido indicado arriba.
+   La separación institucional de privilegios requiere roles dedicados. Los
+   contenedores tienen UID 10001 e IMDS bloqueado. Los hosts exigen IMDSv2 con
+   un salto y conservan las credenciales AWS fuera de los contenedores.
 2. Con los hosts base disponibles, abrir una sesión SSM autorizada al dueño de
    cada RDS. Para usar `psql` local, reenviar un puerto al RDS desde ese host
    con `AWS-StartPortForwardingSessionToRemoteHost` y usar
@@ -167,7 +174,7 @@ autorizar su asignación a EC2.
    `curl --cacert <ca-main> --resolve accounts-access.main.uio.internal:<puerto>:127.0.0.1`
    y el nombre DNS del certificado. Los otros dueños exponen solo gRPC/mTLS
    en 9091 a sus consumidores autorizados, y salud HTTP por loopback. El modo
-   `test-demo` de MS-02 usa el perfil sintético existente y deja los eventos en
+   `test-main` de MS-02 usa el perfil sintético existente y deja los eventos en
    el outbox. MS-03 usa los lugares sintéticos del software. Comprobar inicio de
    sesión, alta/repetición de un estudio, descubrimiento acotado, evidencia
    manual o CSV, publicación y repetición sin un segundo efecto PostGIS,
@@ -205,7 +212,8 @@ autorizar su asignación a EC2.
    main y la igualdad de árboles con ese SHA. Si divergen, devolver el delta a
    QA para repetir el proceso de aceptación y generar el nuevo paquete.
    El SHA de integración en main y el SHA origen de los artefactos cumplen
-   funciones distintas.
+   funciones distintas. El PR puede revisarse con el plan y la evidencia de QA
+   antes de aprovisionar el entorno de main. El despliegue se autoriza por separado.
 4. GitHub registra `workflow_dispatch` desde la rama predeterminada `main`:
    ni el workflow de revisión de esta propuesta ni el manual de cuatro servicios
    de QA pueden usarse hasta que sus archivos estén allí. Esto crea una
@@ -214,7 +222,7 @@ autorizar su asignación a EC2.
    QA manual fuera de Actions usando los operadores existentes y revisados de
    #45/#46 y las mismas comprobaciones del SHA/artefactos, o un PR separado de
    registro por la ruta normal con autorización específica. El PR de esta
-   entrega mantiene main intacta. Después del registro, `Demo release artifact
+   entrega se integra primero en dev. Después del registro, `Main release artifact
    review` corre solo en main y valida procedencia de los cuatro archivos
    mientras estén en Actions. El workflow es de lectura y su informe distingue
    el hash del archivo de un digest de registro.
@@ -268,7 +276,7 @@ autorizar su asignación a EC2.
 
 | Comprobación | Pendiente |
 | --- | --- |
-| Segunda cuenta | Identidad y crédito real, IAM/KMS/SSM, AZ/cuotas, AMI efectiva, plan real de lectura, DNS privado y RDS ordenable. El perfil y el acceso de esta sesión no estaban disponibles. |
+| Cuenta 4309 | STS, crédito mostrado, cuota Standard de EC2, AMI y clases RDS verificados. Renovar la sesión, comprobar la capacidad y el saldo antes de operar, y regenerar el plan revisado con el backend S3 definitivo. Validar los permisos efectivos para los recursos y las operaciones de la sesión. |
 | Cuatro dueños | Aprobación y aceptación conjunta AWS QA; en main verificar digests, confianza mTLS, Supabase de prueba, aislamiento SQL, Flyway/PostGIS, carga en los tamaños elegidos y restauración. |
 | Plataforma institucional | Validar EKS con nodos EC2/ASG, afinidad y réplica por servicio, rol de pod, ECS, acceso de bastión, API Gateway/VPC Link/ALB privado, Lambda y edge Cloudflare con controles de origen. La variante EC2/SSM no cubre la ruta institucional, alta disponibilidad Multi-AZ ni escalado. |
 | Web y DNS | Probar CloudFront/S3 OAC en el lab si se habilita. Pendientes dominio/ACM institucional, frontend autenticado a través de la ruta aprobada, móvil y escritorio. |
