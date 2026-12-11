@@ -9,6 +9,8 @@ on:
       - 'compose*.yaml'
       - 'contracts/protobuf/**'
       - 'scripts/check_geography_contracts.py'
+      - 'scripts/ci_dependencies.gradle'
+      - 'scripts/ci_retry.py'
       - 'scripts/test_geography.py'
       - 'scripts/load_workload.py'
       - 'scripts/test_compose_tls.py'
@@ -23,6 +25,9 @@ on:
 permissions:
   contents: read
 
+env:
+  UIO_CI_GRADLE_MIRROR: '1'
+
 jobs:
   geography:
     runs-on: ubuntu-24.04
@@ -36,7 +41,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-          cache-dependency-path: services/*/gradle.lockfile
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/*/gradle.lockfile
       - name: Verify contracts and local Compose
         run: |
           python3 scripts/check_geography_contracts.py

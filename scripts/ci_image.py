@@ -7,6 +7,8 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXTS = {'accounts-access': 'services/accounts-access', 'studies': 'services/studies',
+            'geography-competition': 'services/geography-competition',
+            'sources-evidence': 'services/sources-evidence',
             'web': 'clients/web'}
 
 

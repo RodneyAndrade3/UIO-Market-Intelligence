@@ -6,13 +6,17 @@ from datetime import datetime, timezone
 from functools import partial
 import json
 from pathlib import Path
+import re
+import subprocess
+import sys
 from threading import Barrier
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID, uuid4
+from xml.etree import ElementTree as ET
 
 from load_workload import run_load
-from test_geography import ROOT, main as run_fixture
+from test_geography import ROOT, STUDY, main as run_fixture
 
 
 REQUESTS_PER_SECOND = 4
@@ -130,7 +134,9 @@ def concurrent_replies(action):
         return list(executor.map(send, range(WORKERS)))
 
 
-def evidence_load(_folder, port, tokens, studies, sql, evidence_db, geography_db, *, output, seconds):
+def evidence_load(_folder, port, tokens, studies, sql, evidence_db, geography_db, *, output, seconds, verify_qa_e2e=False):
+    if verify_qa_e2e:
+        qa_harness_contract(port, tokens, sql, evidence_db, geography_db, output)
     owners = [OwnerEvidence(port, token, study) for token, study in zip(tokens, studies, strict=True)]
     operation_count = seconds * REQUESTS_PER_SECOND
 
@@ -218,14 +224,94 @@ def evidence_load(_folder, port, tokens, studies, sql, evidence_db, geography_db
              })
 
 
+
+def qa_harness_contract(port, tokens, sql, evidence_db, geography_db, output):
+    """Run the deployed QA API scenario against only the disposable local fixture."""
+    sys.path.insert(0, str(ROOT / "infra" / "terraform" / "qa"))
+    from qa_four_acceptance import COUNT_FIELDS, EVIDENCE, GEOGRAPHY
+    from qa_four_api_acceptance import ACCOUNT_PATH, evidence_counts, exercise, fixture_ids, geography_counts
+
+    def request(method, path, session=None, key=None, payload=None, *, headers=None):
+        headers = dict(headers or {})
+        if session:
+            headers["Authorization"] = "Bearer " + session
+        if key:
+            headers["Idempotency-Key"] = key
+        if isinstance(payload, bytes):
+            headers["Content-Type"] = "text/csv"
+        elif payload is not None:
+            headers["Content-Type"] = "application/json"
+            payload = json.dumps(payload).encode("utf-8")
+        call = Request(f"http://127.0.0.1:{port}{path}", method=method, data=payload, headers=headers)
+        try:
+            with LOCAL_HTTP.open(call, timeout=8) as response:
+                content = response.read(32769)
+                if len(content) > 32768:
+                    raise ValueError("local_response_too_large")
+                return response.status, json.loads(content), response.headers.get("Idempotency-Replayed")
+        except HTTPError as error:
+            error.close()
+            return error.code, {}, None
+
+    def read_database(_, __, database, query):
+        container = {"geography_db": geography_db, "evidence_db": evidence_db}[database]
+        row, = (line for line in sql(container, database, query).splitlines() if line.startswith("{"))
+        return json.loads(row)
+
+    report = {"suite": "qa.four-owner-application-contract", "environment": "disposable CI fixture",
+              "status": "failed", "same_commit_replayed": False}
+    name = "qa.four-owner-application-contract"
+    suite = ET.Element("testsuite", name=name, tests="1")
+    case = ET.SubElement(suite, "testcase", classname=name, name="authenticated_repeat_and_storage")
+    try:
+        owner_token, outsider_token = tokens
+        status, owner, _ = request("GET", ACCOUNT_PATH, owner_token)
+        outsider_status, outsider, _ = request("GET", ACCOUNT_PATH, outsider_token)
+        if status != 200 or outsider_status != 200:
+            raise ValueError("local_fixture_accounts_required")
+        status, draft, _ = request("POST", "/api/v1/studies", owner_token, str(uuid4()), STUDY)
+        if status != 201 or draft.get("synthetic") is not True:
+            raise ValueError("local_synthetic_draft_required")
+        study = str(UUID(draft["id"]))
+        account = str(UUID(owner["accountId"]))
+        commit = "a" * 40
+        data = {"commit": commit, "account_id": account, "study_id": study, "token": owner_token,
+                "outsider_id": str(UUID(outsider["accountId"])), "outsider_token": outsider_token}
+        result = exercise(request, data)
+        if exercise(request, data) != result:
+            raise ValueError("local_fixture_replay_changed")
+        report["same_commit_replayed"] = True
+        ids = fixture_ids(study, commit)
+        counts = {
+            GEOGRAPHY: geography_counts(None, None, study, account, ids, result, reader=read_database),
+            EVIDENCE: evidence_counts(None, None, study, ids, result, reader=read_database),
+        }
+        if counts != {owner: dict.fromkeys(fields, 1) for owner, fields in COUNT_FIELDS.items()}:
+            raise ValueError("local_fixture_durable_effect_count")
+        report.update(status="passed", storage_counts=counts)
+    except (AssertionError, KeyError, OSError, RuntimeError, subprocess.SubprocessError, TypeError, ValueError) as error:
+        code = str(error) if type(error) is ValueError and re.fullmatch(r"[a-z_]{3,40}", str(error)) else type(error).__name__
+        ET.SubElement(case, "failure", message=code)
+        report["error"] = code
+    suite.set("failures", str(int(report["status"] == "failed")))
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "qa-harness-contract.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    ET.ElementTree(suite).write(output / "qa-harness-contract-junit.xml", encoding="utf-8", xml_declaration=True)
+    if report["status"] != "passed":
+        raise AssertionError(f"Four-owner QA application contract failed: {report['error']}")
+    print("Four-owner QA application contract passed twice against disposable PostgreSQL and PostGIS.")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seconds', choices=(10, 30, 60), default=30, type=int)
     parser.add_argument('--output', default=ROOT / '.local' / 'ci' / 'ms04-load', type=Path)
     parser.add_argument('--offline', action='store_true')
     parser.add_argument('--skip-build', action='store_true')
+    parser.add_argument('--verify-qa-e2e', action='store_true', help='Also run the QA application contract in the local fixture')
     args = parser.parse_args()
-    workload = partial(evidence_load, output=args.output.resolve(), seconds=args.seconds)
+    workload = partial(evidence_load, output=args.output.resolve(), seconds=args.seconds, verify_qa_e2e=args.verify_qa_e2e)
     run_fixture(not args.skip_build, args.offline, evidence_workload=workload)
 
 

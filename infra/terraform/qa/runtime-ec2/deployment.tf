@@ -8,9 +8,19 @@ variable "enable_qa_notification_callback" {
   }
 }
 
+variable "enable_qa_four_service_gateway" {
+  description = "Separately enable private gRPC clients for the provisioned QA Geography and Evidence owners."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_qa_four_service_gateway || var.enable_application_release
+    error_message = "The expansion gateway requires an MS-01 application release."
+  }
+}
+
 locals {
   owner_runners = {
-    accounts-access = var.enable_qa_notification_callback ? "accounts_callback.py" : "host_service.py"
+    accounts-access = var.enable_qa_four_service_gateway ? "accounts_expansion.py" : (var.enable_qa_notification_callback ? "accounts_callback.py" : "host_service.py")
     studies         = var.enable_studies_broker_delivery ? "studies_messaging.py" : "host_service.py"
   }
 }
@@ -32,6 +42,8 @@ resource "aws_ssm_document" "application" {
         runCommand = concat(local.owner_runners[each.key] != "host_service.py" ? [
           "install -d -m 0700 /opt/uio-qa",
           "umask 077; printf '%s' '${filebase64("${path.module}/host_service.py")}' | base64 --decode > /opt/uio-qa/partial_host_service.py",
+          ] : [], each.key == "accounts-access" && var.enable_qa_four_service_gateway && var.enable_qa_notification_callback ? [
+          "umask 077; printf '%s' '${filebase64("${path.module}/accounts_callback.py")}' | base64 --decode > /opt/uio-qa/accounts_callback.py",
           ] : [], [templatefile("${path.module}/bootstrap.sh.tftpl", {
             config = base64encode(jsonencode(local.boot_config[each.key]))
             runner = filebase64(format("%s/%s", path.module, local.owner_runners[each.key]))

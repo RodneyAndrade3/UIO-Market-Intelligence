@@ -13,6 +13,8 @@ on:
       - 'contracts/protobuf/uio/geography/**'
       - '.github/workflows/sources-evidence-ci.yml'
       - 'compose*.yaml'
+      - 'scripts/ci_dependencies.gradle'
+      - 'scripts/ci_image.py'
       - 'scripts/ci_retry.py'
       - 'scripts/fixtures/foundation_provider.cjs'
       - 'scripts/load_workload.py'
@@ -22,6 +24,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  UIO_CI_GRADLE_MIRROR: '1'
 
 jobs:
   evidence:
@@ -54,7 +59,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-          cache-dependency-path: services/sources-evidence/gradle.lockfile
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/sources-evidence/gradle.lockfile
       - name: Verify protobuf snapshots and test with PostgreSQL
         env:
           EVIDENCE_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/evidence_db
@@ -68,9 +75,14 @@ jobs:
               cmp "contracts/protobuf/uio/$contract" "services/sources-evidence/src/main/proto/${contract##*/}"
             fi
           done
-          python3 scripts/ci_retry.py -- bash services/sources-evidence/gradlew -p services/sources-evidence --no-daemon --console=plain build postgresTest
-      - name: Build independent image
-        run: docker build -t uio/sources-evidence:ci services/sources-evidence
+          python3 scripts/ci_retry.py -- bash services/sources-evidence/gradlew -p services/sources-evidence \
+            --no-daemon --console=plain --max-workers=1 build postgresTest
+      - name: Build and verify the image from the tested JAR
+        run: |
+          context=services/sources-evidence
+          mkdir -p "$context/.local/ci-artifact"
+          cp "$context/build/libs/sources-evidence.jar" "$context/.local/ci-artifact/"
+          python3 scripts/ci_image.py sources-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         id: evidence-tests
@@ -98,7 +110,9 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-          cache-dependency-path: services/*/gradle.lockfile
+          cache-dependency-path: |
+            scripts/ci_dependencies.gradle
+            services/*/gradle.lockfile
       - name: Run bounded load with real services and disposable databases
         run: |
           python3 scripts/test_evidence_load.py --seconds 30 --output .local/ci/ms04-load

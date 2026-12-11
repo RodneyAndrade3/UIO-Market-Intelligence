@@ -116,14 +116,20 @@ variable "enable_application_release" {
 }
 locals {
   images = var.app_digests == null ? {} : { for service, digest in var.app_digests : service => "${var.expected_account_id}.dkr.ecr.us-east-1.amazonaws.com/uio/qa/${service}@${digest}" }
-  boot_config = !var.enable_application_release ? {} : { for service in keys(local.services) : service => {
+  boot_config = { for service in keys(local.services) : service => merge({
     owner      = service, region = "us-east-1", image = local.images[service]
     secret_arn = var.application_secrets[service].arn, secret_version = var.application_secrets[service].version_id
     hostname   = "${service}.${var.private_domain}", studies_hostname = "studies.${var.private_domain}"
     db_host    = aws_db_instance.owned[service].address
     log_group  = "/uio/qa/${service}"
     auth       = service == "accounts-access" ? var.qa_auth : null
-  } }
+    }, service == "accounts-access" && var.enable_qa_four_service_gateway ? {
+    expansion_gateway = {
+      geography_hostname = "geography-competition.${var.private_domain}"
+      evidence_hostname  = "sources-evidence.${var.private_domain}"
+      callback_enabled   = var.enable_qa_notification_callback
+    }
+  } : {}) if var.enable_application_release }
 }
 resource "aws_instance" "application" {
   for_each                    = local.services

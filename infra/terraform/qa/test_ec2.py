@@ -18,6 +18,10 @@ ROOT = Path(__file__).parent
 spec = importlib.util.spec_from_file_location('host_service', ROOT / 'runtime-ec2/host_service.py')
 host = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host)
+expansion_spec = importlib.util.spec_from_file_location('accounts_expansion', ROOT / 'runtime-ec2/accounts_expansion.py')
+expansion = importlib.util.module_from_spec(expansion_spec)
+with patch.dict(sys.modules, partial_host_service=host):
+    expansion_spec.loader.exec_module(expansion)
 
 
 def config(owner='studies'):
@@ -53,6 +57,26 @@ def bundle(owner='studies'):
 
 
 class OwnerBundleChecks(unittest.TestCase):
+    def test_gateway_only_adds_private_clients_to_the_shared_owner_launcher(self):
+        cfg = config('accounts-access')
+        cfg['expansion_gateway'] = dict(geography_hostname='geography-competition.uio-qa.internal',
+                                        evidence_hostname='sources-evidence.uio-qa.internal', callback_enabled=True)
+        folder = Path('/run/uio-qa/synthetic')
+        with patch.object(host.os, 'uname', return_value=SimpleNamespace(nodename='fixture'), create=True):
+            original = host.docker_command(cfg, folder)
+            extended = expansion.connect_gateways(host.docker_command)(cfg, folder)
+        self.assertEqual(extended[:len(original) - 1], original[:-1])
+        self.assertEqual(extended[-1], original[-1])
+        self.assertIn('UIO_GEOGRAPHY_ENABLED=true', extended)
+        self.assertIn('UIO_GEOGRAPHY_HOST=geography-competition.uio-qa.internal', extended)
+        self.assertIn('UIO_EVIDENCE_HOST=sources-evidence.uio-qa.internal', extended)
+        self.assertIn('UIO_EVIDENCE_PORT=9091', extended)
+        self.assertNotIn('UIO_GEOGRAPHY_ENABLED=true', original)
+        for changed in (dict(cfg, owner='studies'), dict(cfg, expansion_gateway={
+                **cfg['expansion_gateway'], 'geography_hostname': 'unapproved.example'})):
+            with self.assertRaises(ValueError):
+                expansion.gateway_environment(changed)
+
     def test_both_owner_contracts_accept_the_explicit_runtime_db_placeholder(self):
         for owner in ('accounts-access', 'studies'):
             host.validate_bundle(bundle(owner), config(owner))

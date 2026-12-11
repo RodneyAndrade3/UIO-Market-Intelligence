@@ -30,6 +30,7 @@ jobs:
       notification: ${{ steps.scope.outputs.notification }}
       event-delivery: ${{ steps.scope.outputs.event-delivery }}
       study-integration: ${{ steps.scope.outputs.study-integration }}
+      expansion-integration: ${{ steps.scope.outputs.expansion-integration }}
       java: ${{ steps.scope.outputs.java }}
       java-matrix: ${{ steps.scope.outputs.java-matrix }}
       web: ${{ steps.scope.outputs.web }}
@@ -330,6 +331,62 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+
+  expansion-integration:
+    name: Four-owner integration with PostGIS and bounded synthetic load
+    needs: [changes, java]
+    if: needs.changes.outputs.expansion-integration == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UIO_CI_GRADLE_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Download the dependency snapshot from this workflow
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: gradle-dependencies
+          path: .local/ci/dependencies/
+      - name: Download the same JARs the Docker build will package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: jar-*
+          path: .local/ci/jars
+      - name: Restore dependencies and checked service artifacts
+        run: |
+          mkdir -p "$HOME/.gradle"
+          tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
+          for service in accounts-access studies geography-competition sources-evidence; do
+            mkdir -p "services/$service/build/libs"
+            cp ".local/ci/jars/jar-$service/$service.jar" "services/$service/build/libs/"
+          done
+      - name: Verify authenticated Geography, PostGIS publication and load
+        run: python3 scripts/test_geography.py --skip-build --offline --load-output-dir .local/ci/ms03-load
+      - name: Verify authenticated Evidence publication and load through the four owners
+        run: python3 scripts/test_evidence_load.py --skip-build --offline --verify-qa-e2e --seconds 30 --output .local/ci/ms04-load
+      - name: Publish synthetic load and publication test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-owner-integration-results
+          path: |
+            .local/ci/ms03-load/load.json
+            .local/ci/ms03-load/load-junit.xml
+            .local/ci/ms04-load/load.json
+            .local/ci/ms04-load/load-junit.xml
+            .local/ci/ms04-load/qa-harness-contract.json
+            .local/ci/ms04-load/qa-harness-contract-junit.xml
+            services/geography-competition/build/test-results/publicationTest/TEST-*.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
   web:
     name: Web CI
     needs: changes
@@ -504,7 +561,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, java, web, tooling, infrastructure, brokers, docker]
+    needs: [changes, dependencies, foundation, notification, event-delivery, study-integration, expansion-integration, java, web, tooling, infrastructure, brokers, docker]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

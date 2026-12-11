@@ -47,6 +47,14 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['event-delivery'], 'true')
         self.assertEqual(result['foundation'], 'true')
 
+    def test_expansion_owner_is_built_for_a_focused_service_change(self):
+        for owner in ('geography-competition', 'sources-evidence'):
+            with self.subTest(owner=owner):
+                result = select([f'services/{owner}/build.gradle'])
+                self.assertEqual(result['gradle-services'], owner)
+                self.assertEqual([item['service'] for item in json.loads(result['java-matrix'])['include']], [owner])
+                self.assertEqual([item['component'] for item in json.loads(result['docker-matrix'])['include']], [owner])
+
     def test_web_and_automation_changes_require_cross_component_acceptance(self):
         result = select(['clients/web/src/App.jsx', 'workflows/n8n/runtime/runtime.py'])
         self.assertEqual(result['foundation'], 'true')
@@ -110,9 +118,9 @@ class ScopeTests(unittest.TestCase):
                         result = plan(event, payload, ref)
                         self.assertTrue(all(result[job] == 'true' for job in JOBS))
                         self.assertEqual({item['service'] for item in json.loads(result['java-matrix'])['include']},
-                                         {'accounts-access', 'studies'})
+                                         {'accounts-access', 'studies', 'geography-competition', 'sources-evidence'})
                         self.assertEqual({item['component'] for item in json.loads(result['docker-matrix'])['include']},
-                                         {'accounts-access', 'studies', 'web'})
+                                         {'accounts-access', 'studies', 'geography-competition', 'sources-evidence', 'web'})
 
     def test_missing_zero_or_invalid_history_falls_back_to_full(self):
         for payload in [{}, {'before': '0'*40, 'after': 'a'*40}, {'before': '--bad', 'after': 'a'*40},
