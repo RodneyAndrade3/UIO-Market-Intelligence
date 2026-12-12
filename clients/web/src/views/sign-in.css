@@ -52,6 +52,23 @@
   mask-composite: intersect;
 }
 
+@media (min-width: 52.01rem) {
+  .sign-in::before, .sign-in::after {
+    position: absolute;
+    z-index: -1;
+    width: clamp(9rem, 21vw, 20rem);
+    aspect-ratio: 234 / 82;
+    /* Reuse a cloud from the same illustration so the linework matches. */
+    background: url('../assets/panecillo.png') 3.21% 20.62% / 618.8% auto no-repeat;
+    mask-image: radial-gradient(ellipse at center, #000 48%, transparent 75%);
+    mix-blend-mode: lighten;
+    pointer-events: none;
+    content: '';
+  }
+  .sign-in::before { inset: 6% auto auto 33%; }
+  .sign-in::after { inset: 1.2% 0 auto auto; width: clamp(7rem, 13vw, 13rem); }
+}
+
 .sign-in__content { grid-column: 2; grid-row: 1 / span 2; width: 100%; }
 .sign-in h1 {
   margin: 0 0 0.35rem;
