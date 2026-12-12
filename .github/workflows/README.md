@@ -243,7 +243,7 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   Existing commits already reachable from the target branch are outside the range.
 - Squash task PRs using the validated title. The final merge dialog is still subject
   to review; a future, manually edited squash message cannot be checked by a PR event.
-- Promotions are only same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
+- Direct promotions are only same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
   title form is `chore(SCRUM-N): promote dev to qa` or
   `chore(SCRUM-N): promote qa to main`. The key identifies the coordinating Jira task;
   promoted commits retain their own task keys. Use a GitHub merge commit, without
@@ -607,3 +607,25 @@ provenance in a GitHub Release tagged with the main merge SHA. The verification
 job uses read-only permissions. The publish job has repository contents write
 access and runs only for a verified push to `main`. Manual dispatch runs the
 read-only verification.
+
+
+### Reviewing main in batches
+
+The first batch installs the trusted commit-policy workflow on main from a
+QA revision that already contains this verifier. Start by promoting the policy
+through the normal dev and QA review process. Wait for Service CI on the new QA
+tip before using it as the batch source.
+
+Use a same-repository branch named `chore/SCRUM-N-release-01-subject`, with one
+chore commit based on the current main tip. Include one line with
+`QA source:` followed by the full verified QA commit SHA in the PR body. The
+policy checks the current refs, the successful Service CI push on that QA SHA,
+and equality of every changed path's Git object and mode. A batch may change
+up to 180 paths. Open one batch at a time and refresh its checks after main
+advances. Keep the existing main ruleset in force across the series.
+
+Main batch CI checks each service already present in the proposed tree and runs
+the web suite once the client is present. The complete Service CI runs on the
+last batch, which installs the full workflow. Both direct QA promotions and
+verified batches can complete a release. The merged main tree must equal the
+tested QA tree before the release workflow publishes artifacts.
