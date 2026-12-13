@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {spawnSync} = require('node:child_process');
 const {policy, parseHeader, pullContext, newCommits, validatePull, run} = require('./commit-policy.cjs');
+const {releaseSource} = require('./main-release-source.cjs');
 
 const repository = 'RodneyAndrade3/UIO-Market-Intelligence';
 const sha = number => number.toString(16).padStart(40, '0');
@@ -277,4 +278,91 @@ test('a validator process exits nonzero for an invalid history and zero after co
   assert.match(result.stderr, /Use type/);
   result = spawnSync(process.execPath, ['-e', script], {input: JSON.stringify({repository, pull: pr, commits: [commit(1), commit(2)]}), encoding: 'utf8'});
   assert.equal(result.status, 0, result.stderr);
+});
+
+const qaSnapshot = sha(50);
+
+function mainBatch() {
+  return pull({title: 'chore(SCRUM-20): promote the first verified batch',
+    body: 'QA source: ' + qaSnapshot,
+    head: {...pull().head, ref: 'chore/SCRUM-20-release-01-contracts'},
+    base: {...pull().base, ref: 'main'}});
+}
+
+function batchFixture({pr = mainBatch(), count = 1, mismatch = false, mode = '100644',
+  truncated = false, run = {}, qa = qaSnapshot, main = base, parent = base} = {}) {
+  const baseCommit = {tree: {sha: sha(10)}};
+  const headCommit = {tree: {sha: sha(11)}};
+  const qaCommit = {tree: {sha: sha(12)}};
+  const leaves = Array.from({length: count}, (_, i) => ({
+    path: 'files/item-' + i, type: 'blob', mode, sha: sha(1000 + i),
+  }));
+  const qaLeaves = leaves.map((leaf, i) =>
+    ({...leaf, ...(i === 0 ? {mode: '100644', ...(mismatch ? {sha: sha(99)} : {})} : {})}));
+  const currentRun = {
+    event: 'push', status: 'completed', conclusion: 'success', head_branch: 'qa',
+    head_sha: qaSnapshot, head_repository: {full_name: repository}, path: '.github/workflows/service-ci.yml', ...run,
+  };
+  return {pr, api: async path => {
+    if (path.startsWith('/compare/')) {
+      return {total_commits: 1, commits: [{...commit(1, 'chore(SCRUM-20): stage files from QA'), parents: [{sha: parent}]}]};
+    }
+    if (path === '/git/ref/heads/main') return {object: {sha: main}};
+    if (path === '/git/ref/heads/qa') return {object: {sha: qa}};
+    if (path.startsWith('/actions/workflows/service-ci.yml/runs?')) return {workflow_runs: [currentRun]};
+    if (path === '/git/commits/' + base) return baseCommit;
+    if (path === '/git/commits/' + pr.head.sha) return headCommit;
+    if (path === '/git/commits/' + qaSnapshot) return qaCommit;
+    if (path === '/git/trees/' + sha(10) + '?recursive=1') return {tree: [], truncated: false};
+    if (path === '/git/trees/' + sha(11) + '?recursive=1') return {tree: leaves, truncated};
+    if (path === '/git/trees/' + sha(12) + '?recursive=1') return {tree: qaLeaves, truncated: false};
+    throw new Error('Unexpected API path ' + path);
+  }};
+}
+
+test('a main batch accepts exactly 180 QA paths and rejects 181', async () => {
+  const pass = batchFixture({count: 180});
+  assert.match(await validatePull(pass.api, pass.pr, repository), /180 changed paths match/);
+  const fail = batchFixture({count: 181});
+  await assert.rejects(validatePull(fail.api, fail.pr, repository), /between 1 and 180/);
+});
+
+test('a main batch requires one pinned QA SHA and the original repository', () => {
+  const pr = mainBatch();
+  assert.throws(() => pullContext({...pr, body: ''}, repository), /exactly one QA source/);
+  assert.throws(() => pullContext({...pr, body: pr.body + '\n' + pr.body}, repository), /exactly one QA source/);
+  assert.throws(() => pullContext({...pr, head: {...pr.head, repo: {full_name: 'example/fork'}}}, repository), /same-repository/);
+  assert.throws(() => pullContext({...pr, title: 'chore(SCRUM-21): change the Jira key'}, repository), /branch Jira key/);
+});
+
+for (const [options, error] of [
+  [{count: 0}, /between 1 and 180/],
+  [{mismatch: true}, /differs from the verified QA tree/],
+  [{mode: '100755'}, /differs from the verified QA tree/],
+  [{truncated: true}, /complete commit tree/],
+  [{qa: sha(88)}, /current qa tip/],
+  [{main: sha(88)}, /Main advanced/],
+  [{parent: sha(88)}, /linear batch commit/],
+  [{run: {event: 'pull_request'}}, /successful Service CI push/],
+  [{run: {path: '.github/workflows/other.yml'}}, /successful Service CI push/],
+  [{run: {head_sha: sha(88)}}, /successful Service CI push/],
+]) {
+  test('a main batch rejects ' + JSON.stringify(options), async () => {
+    const {api, pr} = batchFixture(options);
+    await assert.rejects(validatePull(api, pr, repository), error);
+  });
+}
+
+test('the release selects the QA SHA for a direct promotion or a verified batch', () => {
+  const merge = sha(99);
+  const merged = pr => ({...pr, number: 7, merged_at: '2026-12-12', merge_commit_sha: merge});
+  const direct = merged(promotion('main'));
+  assert.deepEqual(releaseSource([[direct]], repository, merge, direct.head.sha),
+    {number: 7, qaSha: direct.head.sha, batch: false});
+  const batch = merged(mainBatch());
+  assert.deepEqual(releaseSource([[batch]], repository, merge, batch.head.sha),
+    {number: 7, qaSha: qaSnapshot, batch: true});
+  assert.equal(releaseSource([[batch]], repository, sha(98), batch.head.sha), null);
+  assert.throws(() => releaseSource([[batch]], repository, merge, sha(98)), /and its head/);
+  assert.throws(() => releaseSource([[{...batch, body: ''}]], repository, merge, batch.head.sha), /QA source/);
 });

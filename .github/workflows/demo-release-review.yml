@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       qa_sha:
-        description: Full tested QA commit SHA (second parent of current main)
+        description: Full tested QA commit SHA recorded for the merge
         required: true
         type: string
       qa_run_id:
@@ -39,6 +39,10 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 2
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
       - name: Verify promotion and collect the exact QA artifacts
         id: verify
         shell: bash
@@ -49,38 +53,44 @@ jobs:
           INPUT_QA_RUN: ${{ inputs.qa_run_id }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
-          read -r main_parent qa_sha extra < <(git show -s --format=%P HEAD)
-          if [[ "$GITHUB_EVENT_NAME" == push && ( -z "$qa_sha" || -n "$extra" ) ]]; then
+          read -r main_parent second_parent extra < <(git show -s --format=%P HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push && ( -z "$second_parent" || -n "$extra" ) ]]; then
             echo 'Main push has no two-parent promotion to publish.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          [[ "$qa_sha" =~ ^[a-f0-9]{40}$ && -n "$main_parent" && -z "$extra" ]]
+          [[ "$second_parent" =~ ^[a-f0-9]{40}$ && -n "$main_parent" && -z "$extra" ]]
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             [[ "$main_parent" == "$BEFORE" ]]
-          else
-            [[ "$INPUT_QA_SHA" == "$qa_sha" && "$INPUT_QA_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
           fi
 
-          promotions=$(gh api --paginate --slurp "$repo/commits/$GITHUB_SHA/pulls?per_page=100" |
-            jq -c --arg repository "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
-              [ .[][] | select(.merged_at != null and .merge_commit_sha == $sha
-                  and .base.ref == "main" and .head.ref == "qa"
-                  and .base.repo.full_name == $repository and .head.repo.full_name == $repository) ]
-              | unique_by(.number)')
-          if [[ "$GITHUB_EVENT_NAME" == push && "$(jq length <<< "$promotions")" == 0 ]]; then
+          promotions=$(gh api --paginate --slurp "$repo/commits/$GITHUB_SHA/pulls?per_page=100")
+          source=$(node .github/scripts/main-release-source.cjs "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$second_parent" <<< "$promotions")
+          if [[ "$source" == null && "$GITHUB_EVENT_NAME" == push ]]; then
             subject=$(git show -s --format=%s HEAD)
-            if [[ "$subject" == "Merge pull request #"*" from $GITHUB_REPOSITORY_OWNER/qa" ]]; then
-              echo 'The merged QA promotion is missing from the GitHub API. Rerun once it is visible.' >&2
+            if [[ "$subject" == "Merge pull request #"*" from $GITHUB_REPOSITORY_OWNER/qa" ||
+                  "$subject" == "Merge pull request #"*" from $GITHUB_REPOSITORY_OWNER/chore/SCRUM-"*"-release-"* ]]; then
+              echo 'The merged promotion is missing from the GitHub API. Rerun once it is visible.' >&2
               exit 1
             fi
-            echo 'Main push has no merged same-repository qa promotion.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Main push has no merged same-repository promotion.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          promotion=$(jq -er --arg source "$qa_sha" '
-            select(length == 1) | .[0] | select(.head.sha == $source
-              and (.title | test("^chore\\(SCRUM-[1-9][0-9]*\\): promote qa to main$"))) | .number
-          ' <<< "$promotions")
-          [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "${qa_sha}^{tree}")" ]]
+          promotion=$(jq -er .number <<< "$source")
+          qa_sha=$(jq -er .qaSha <<< "$source")
+          [[ "$qa_sha" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$INPUT_QA_SHA" == "$qa_sha" && "$INPUT_QA_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          fi
+          qa_tree=$(gh api "$repo/git/commits/$qa_sha" --jq .tree.sha)
+          [[ "$qa_tree" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$(git rev-parse 'HEAD^{tree}')" != "$qa_tree" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push && "$(jq -r .batch <<< "$source")" == true ]]; then
+              echo 'This batch is part of a staged promotion. Publication requires the complete tested QA tree.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo 'The promoted main tree differs from the tested QA tree.' >&2
+            exit 1
+          fi
           [[ "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
 
           qa_run=$INPUT_QA_RUN
