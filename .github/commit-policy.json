@@ -6,6 +6,7 @@
   "maxHeaderLength": 100,
   "taskBase": "dev",
   "promotions": {"qa": "dev", "main": "qa"},
+  "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",
     "sha": "6e5e5d2ccb5dcbe449a32ef1fa2a66954430d5e1",
