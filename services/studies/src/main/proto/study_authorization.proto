@@ -1,0 +1,51 @@
+syntax = "proto3";
+package uio.studies.v1;
+option java_package = "ec.uio.contracts.studies.v1";
+option java_multiple_files = true;
+
+import "studies.proto";
+
+// Actor is asserted by MS-01 and forwarded only over authorized workload channels.
+message StudyAccess {
+  Actor actor = 1;
+  string study_id = 2;
+  // Required for writes. An absent revision on reads resolves the current revision.
+  StudyRevision expected = 3;
+}
+
+message StudyRevision {
+  int64 study_version = 1;
+  int64 control_epoch = 2;
+  string scope_reference = 3;
+  int32 scope_version = 4;
+}
+
+enum StudyOperation {
+  STUDY_OPERATION_UNSPECIFIED = 0;
+  GEOGRAPHIC_READ = 1;
+  GEOGRAPHIC_WRITE = 2;
+  EVIDENCE_READ = 3;
+  EVIDENCE_WRITE = 4;
+}
+
+message ResolveStudyScopeRequest {
+  StudyAccess access = 1;
+  StudyOperation operation = 2;
+}
+
+message AuthorizedStudyScope {
+  string study_id = 1;
+  string owner_account_id = 2;
+  string state = 3;
+  StudyRevision revision = 4;
+  double center_latitude = 5;
+  double center_longitude = 6;
+  int32 max_radius_m = 7;
+  string activity_code = 8;
+  string coverage = 9;
+  bool synthetic = 10;
+}
+
+service StudyAuthorization {
+  rpc ResolveStudyScope(ResolveStudyScopeRequest) returns (AuthorizedStudyScope);
+}
