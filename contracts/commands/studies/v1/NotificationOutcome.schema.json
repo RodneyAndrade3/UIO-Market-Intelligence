@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uio:studies:NotificationOutcome:v1",
+  "title": "Internal study notification outcome v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "environment", "commandId", "eventId", "correlationId", "executionId", "notificationId", "status", "completedAt"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "environment": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+    "commandId": {"type": "string", "format": "uuid"},
+    "eventId": {"type": "string", "format": "uuid"},
+    "correlationId": {"type": "string", "format": "uuid"},
+    "executionId": {"type": "string", "pattern": "^[0-9]{1,32}$"},
+    "notificationId": {"type": "string", "format": "uuid"},
+    "status": {"enum": ["NOTIFIED", "FAILED"]},
+    "completedAt": {"type": "string", "format": "date-time"}
+  }
+}

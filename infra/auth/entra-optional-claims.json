@@ -1,0 +1,12 @@
+{
+  "optionalClaims": {
+    "idToken": [
+      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] },
+      { "name": "email", "source": null, "essential": false, "additionalProperties": [] }
+    ],
+    "accessToken": [
+      { "name": "xms_edov", "source": null, "essential": false, "additionalProperties": [] }
+    ],
+    "saml2Token": []
+  }
+}

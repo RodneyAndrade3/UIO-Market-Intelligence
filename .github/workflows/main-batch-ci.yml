@@ -1,0 +1,54 @@
+name: Main batch CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-batch-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  batch:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'chore/')
+    name: Main batch tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check the contracts and available services
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          import json
+          from pathlib import Path
+          for path in Path('contracts').rglob('*.json'):
+              json.loads(path.read_text(encoding='utf-8'))
+          PYTHON
+          for service in accounts-access studies geography-competition sources-evidence; do
+            if [[ ! -d "services/$service" ]]; then continue; fi
+            (cd "services/$service" && ./gradlew --no-daemon check)
+          done
+      - name: Check the web client when present
+        shell: bash
+        run: |
+          if [[ ! -f clients/web/package.json ]]; then exit 0; fi
+          cd clients/web
+          npm ci
+          npm run lint
+          npm test
+          npm run build

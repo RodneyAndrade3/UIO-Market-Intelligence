@@ -1,0 +1,60 @@
+syntax = "proto3";
+package uio.geography.v1;
+option java_package = "ec.uio.contracts.geography.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Only the authenticated MS-01 workload may call this service.
+service Geography {
+  rpc GetScope(uio.studies.v1.StudyAccess) returns (uio.studies.v1.AuthorizedStudyScope);
+  rpc Discover(DiscoverRequest) returns (GeographyRepresentation);
+  rpc GetDiscovery(GeographyResourceRequest) returns (GeographyRepresentation);
+  rpc GetEstablishment(GeographyResourceRequest) returns (GeographyRepresentation);
+  rpc Review(ReviewRequest) returns (GeographyRepresentation);
+  rpc AddManual(AddManualRequest) returns (GeographyRepresentation);
+}
+
+message Coordinates {
+  optional double latitude = 1;
+  optional double longitude = 2;
+}
+
+message DiscoverRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string idempotency_key = 2;
+  Coordinates center = 3;
+  int32 radius_m = 4;
+  string activity_code = 5;
+}
+
+message GeographyResourceRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string resource_id = 2;
+}
+
+message ReviewRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string establishment_id = 2;
+  string idempotency_key = 3;
+  int64 expected_version = 4;
+  string decision = 5;
+  string reason = 6;
+  string corrected_name = 7;
+  Coordinates corrected_position = 8;
+}
+
+message AddManualRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string idempotency_key = 2;
+  string name = 3;
+  string activity_code = 4;
+  Coordinates position = 5;
+  string source_reference = 6;
+}
+
+// Versioned REST projection produced by the owner. The facade passes it through.
+message GeographyRepresentation {
+  string json = 1;
+  bool replayed = 2;
+}
