@@ -52,3 +52,78 @@ jobs:
           npm run lint
           npm test
           npm run build
+
+  qa-evidence:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'chore/')
+    name: QA evidence / ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: Unit tests
+            jobs: '["Java CI / MS-01 Accounts and Access", "Java CI / MS-02 Studies", "Java CI / MS-03 Geography and Competition", "Java CI / MS-04 Sources and Evidence"]'
+          - suite: Functional tests
+            jobs: '["Study REST gRPC PostgreSQL integration", "Study Kafka RabbitMQ delivery integration", "Real n8n notification and signed callback integration"]'
+          - suite: End-to-end tests
+            jobs: '["Foundation browser integration and sustained local load", "Four-owner integration with PostGIS and bounded synthetic load"]'
+          - suite: Load tests
+            jobs: '["Foundation browser integration and sustained local load", "Four-owner integration with PostGIS and bounded synthetic load"]'
+    steps:
+      - name: Verify and link successful tests from the exact QA source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QA_TEST_JOBS: ${{ matrix.jobs }}
+          QA_SUITE: ${{ matrix.suite }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          def github_api(path):
+              return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
+
+          event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+          sources = [line for line in (event['pull_request']['body'] or '').splitlines()
+                     if line.startswith('QA source:')]
+          source = re.fullmatch(r'QA source: ([0-9a-f]{40})', sources[0]) if len(sources) == 1 else None
+          if source is None:
+              raise SystemExit('The PR needs exactly one QA source line with its full commit SHA.')
+
+          qa_sha = source.group(1)
+          repository = os.environ['GITHUB_REPOSITORY']
+          actions = f'/repos/{repository}/actions'
+          runs = github_api(f'{actions}/workflows/service-ci.yml/runs?'
+                            f'branch=qa&event=push&head_sha={qa_sha}&status=success')['workflow_runs']
+          run = next((run for run in runs if run['head_sha'] == qa_sha
+                      and run['head_branch'] == 'qa' and run['event'] == 'push'
+                      and run['status'] == 'completed' and run['conclusion'] == 'success'
+                      and run['head_repository']['full_name'] == repository), None)
+          if run is None:
+              raise SystemExit(f'No successful QA Service CI push was found for {qa_sha}.')
+
+          jobs = github_api(f'{actions}/runs/{run["id"]}/jobs?per_page=100&filter=latest')
+          if jobs['total_count'] != len(jobs['jobs']):
+              raise SystemExit('GitHub did not return the complete QA job list.')
+          successful = {job['name']: job for job in jobs['jobs']
+                        if job['status'] == 'completed' and job['conclusion'] == 'success'}
+          required = json.loads(os.environ['QA_TEST_JOBS'])
+          missing = [name for name in required if name not in successful]
+          if missing:
+              raise SystemExit('Required tests did not pass in the QA run: ' + ', '.join(missing))
+
+          run_url = f'https://github.com/{repository}/actions/runs/{run["id"]}'
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
+              summary.write(f'### {os.environ["QA_SUITE"]} on the verified QA snapshot\n\n')
+              summary.write(f'These tests ran in [QA Service CI]({run_url}) for `{qa_sha}`. The evidence comes from isolated CI.\n\n')
+              for name in required:
+                  url = f'{run_url}/job/{successful[name]["id"]}'
+                  print(f'Passed in QA: {name} — {url}')
+                  summary.write(f'- Passed: [{name}]({url})\n')
+          PY
