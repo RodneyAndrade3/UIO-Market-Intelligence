@@ -7,11 +7,14 @@ import { resolveNativeAccountEndpoint } from './models/accountEndpoint.js';
 import { createInvitationModel, readInvitation } from './models/invitationModel.js';
 import { InvitationView } from './views/InvitationView.jsx';
 import { createOAuthModel, initializeOAuth, readOAuthCallback } from './models/oauthModel.js';
+import { createRegistration, emailCallback, readEmailReturn } from './models/emailRegistration.js';
 import './styles.css';
 
 const native = import.meta.env.MODE === 'native';
 // Native shells will handle redirects through their external browser adapters.
-let callback = native ? null : readOAuthCallback();
+const emailNotice = native ? '' : readEmailReturn();
+const redirect = emailCallback(import.meta.env, native);
+let callback = native || emailNotice ? null : readOAuthCallback();
 let invitation = native || callback ? null : readInvitation();
 let client;
 let accountEndpoint;
@@ -21,7 +24,10 @@ try {
 } catch { client = null; }
 const initialization = client ? initializeOAuth(client.auth, callback) : null;
 callback = null;
-const model = client ? createAuthModel(client.auth, fetch, globalThis, { initialization, accountEndpoint }) : null;
+const register = client && createRegistration(client.auth, redirect);
+const model = client ? createAuthModel(client.auth, fetch, globalThis, {
+  initialization, accountEndpoint, emailEnrollment: Boolean(register), emailNotice,
+}) : null;
 const oauth = client && !native ? createOAuthModel(client.auth, {
   url: import.meta.env.VITE_SUPABASE_URL, key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 }) : null;
@@ -29,5 +35,5 @@ const invitationModel = client && invitation ? createInvitationModel(client.auth
 invitation = null;
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>{invitationModel ? <InvitationView model={invitationModel} />
-    : model ? <AccessView model={model} oauth={oauth} /> : <ConfigurationView />}</React.StrictMode>,
+    : model ? <AccessView model={model} oauth={oauth} registrationEnabled={Boolean(register)} register={register} /> : <ConfigurationView />}</React.StrictMode>,
 );

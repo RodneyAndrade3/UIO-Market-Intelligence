@@ -16,6 +16,8 @@ it('renders a labelled sign-in form, a protected view after approval, and sign-o
   const request = vi.fn(() => new Promise(resolve => { finish = resolve; }));
   render(<AccessView model={createAuthModel(auth, request)} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Iniciar sesión' }).disabled).toBe(false));
+  expect(screen.queryByRole('button', { name: 'Crear cuenta' })).toBeNull();
+  expect(screen.getByText('Solicita una invitación si aún no tienes acceso.')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'invited@example.test' } });
   fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'ui-test-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Mostrar contraseña' }));
@@ -97,3 +99,69 @@ it('never restores the protected view from a pending provider login after SIGNED
   expect(screen.queryByRole('heading', { name: 'Mis estudios' })).toBeNull();
   expect(request).not.toHaveBeenCalled();
 });
+
+async function openRegistration(register) {
+  const auth = {
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    getSession: async () => ({ data: { session: null } }),
+    signInWithPassword: vi.fn(),
+  };
+  render(<AccessView model={createAuthModel(auth)} registrationEnabled register={register} />);
+  const button = screen.getByRole('button', { name: 'Crear cuenta' });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  expect(screen.getByRole('heading', { name: 'Crea tu cuenta' })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'owner@example.test' } });
+  fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'password-test-only' } });
+  return auth;
+}
+
+it('checks confirmation locally and clears both passwords when returning to login', async () => {
+  const register = vi.fn();
+  await openRegistration(register);
+  const confirmation = screen.getByLabelText('Repite la contraseña');
+  expect(confirmation.autocomplete).toBe('new-password');
+  fireEvent.change(confirmation, { target: { value: 'mismatch' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+  expect(screen.getByRole('alert').textContent).toContain('Las contraseñas no coinciden.');
+  expect(document.activeElement).toBe(confirmation);
+  expect(register).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+  expect(screen.getByLabelText('Contraseña').value).toBe('');
+  expect(screen.getByLabelText('Contraseña').autocomplete).toBe('current-password');
+  fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+  expect(screen.getByLabelText('Repite la contraseña').value).toBe('');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('shows neutral confirmation instructions and never signs in on registration alone', async () => {
+  let finish;
+  const register = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  const auth = await openRegistration(register);
+  fireEvent.change(screen.getByLabelText('Repite la contraseña'), { target: { value: 'password-test-only' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+  expect(screen.getByRole('button', { name: 'Creando cuenta…' }).disabled).toBe(true);
+  expect(screen.getByLabelText('Contraseña').value).toBe('');
+  expect(screen.getByLabelText('Repite la contraseña').value).toBe('');
+  expect(register).toHaveBeenCalledWith('owner@example.test', 'password-test-only');
+  finish(true);
+  await screen.findByRole('heading', { name: 'Revisa tu correo' });
+  expect(screen.getByRole('status').textContent).toContain('Si recibes un enlace de confirmación');
+  expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  expect(screen.queryByRole('heading', { name: 'Mis estudios' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Volver al inicio de sesión' }));
+  expect(screen.getByLabelText('Correo electrónico').value).toBe('owner@example.test');
+  expect(screen.getByLabelText('Contraseña').value).toBe('');
+});
+
+it.each([async () => false, async () => { throw new Error('private-provider-detail'); }])(
+  'allows a retry without exposing provider errors or opening a private session', async register => {
+    await openRegistration(register);
+    fireEvent.change(screen.getByLabelText('Repite la contraseña'), { target: { value: 'password-test-only' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('No se pudo completar la solicitud. Inténtalo de nuevo.');
+    expect(screen.getByRole('button', { name: 'Crear cuenta' }).disabled).toBe(false);
+    expect(screen.queryByText('private-provider-detail')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Mis estudios' })).toBeNull();
+  }
+);
