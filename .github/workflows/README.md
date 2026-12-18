@@ -29,8 +29,18 @@ selector, unconditional tooling/security/policy checks and the final `CI result`
 | Terraform/infra | Infrastructure validation; broker files also run the real broker cold-recovery drill |
 | Shared contracts, CI configuration, unknown paths | Full validation |
 
-Integration tests still build the services they actually exercise. MS-01/MS-02
-changes retain real REST/gRPC and signed-callback coverage; frontend-only changes
+On dev, SCRUM-63 narrows these defaults for exact paths in `scripts/ci_scope.py`.
+A change limited to a listed unit test runs the owning Java suite. The MS-01
+notification callback keeps n8n. Its evidence controller keeps four-service load.
+Its geography controller keeps geography and four-service load because evidence
+reads geography scope. All three controller cases build and test the MS-01 image.
+The Geography and Evidence workflows apply their trigger filters first, then run
+the selector on the whole diff. Unknown paths in that diff retain both workflows'
+normal checks. Changes to shared security retain integration coverage. QA and
+main keep all triggered suites. The selector summary reports eligibility for
+each workflow, and the Actions jobs show which suites actually ran.
+
+Integration tests still build the services they exercise. Frontend-only changes
 use its own lint/build/tests/image gates without starting the backend or brokers.
 The complete browser/load foundation gate runs for all qa/main validations,
 shared contracts/CI changes, changes to its own harness/dependencies, and combined

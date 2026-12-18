@@ -36,6 +36,8 @@ QA_NON_DEPLOYMENT_FILES = frozenset({
     '.github/workflows/qa-expansion-infrastructure.yml',
     '.github/workflows/qa-four-service-release.yml',
     '.github/workflows/service-ci.yml',
+    '.github/workflows/geography-ci.yml',
+    '.github/workflows/sources-evidence-ci.yml',
     'docs/demo-learner-lab.md',
     'docs/qa-four-service-release.md',
     'infra/terraform/qa/deploy_qa_expansion.py',
@@ -50,7 +52,39 @@ QA_NON_DEPLOYMENT_FILES = frozenset({
 QA_NON_DEPLOYMENT_ROOTS = ('infra/terraform/qa/expansion-ec2/', *DEMO_INFRASTRUCTURE_ROOTS)
 
 
+# Only these exact files can narrow service-level integration checks on dev.
+# New files, shared security, database tests and provider changes retain the broad gates.
+ACCOUNT_CONTROLLER = 'services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/in/'
+FOCUSED_CONTROLLERS = {
+    ACCOUNT_CONTROLLER + 'NotificationCallbackController.java': {'notification'},
+    ACCOUNT_CONTROLLER + 'EvidenceController.java': {'evidence-load'},
+    # The evidence fixture also requests the geography scope.
+    ACCOUNT_CONTROLLER + 'GeographyController.java': {'geography-check', 'evidence-load'},
+}
+UNIT_ONLY = {
+    'services/accounts-access/src/test/java/ec/uio/accountsaccess/' + name + '.java': 'accounts-access'
+    for name in ('AuthenticationTest', 'NotificationSignatureTest', 'StudyAccessPolicyTest')
+}
+UNIT_ONLY['services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java'] = 'studies'
+EXTRA_GATES = ('geography-check', 'evidence-check', 'evidence-load')
+
+
+def expansion_checks(paths, full):
+    """Further narrow the two path-filtered workflows only for known isolated changes."""
+    needed = set()
+    if full or not paths:
+        return dict.fromkeys(EXTRA_GATES, 'true')
+    for path in paths:
+        if path in UNIT_ONLY:
+            continue
+        if path not in FOCUSED_CONTROLLERS:
+            return dict.fromkeys(EXTRA_GATES, 'true')
+        needed.update(FOCUSED_CONTROLLERS[path])
+    return {gate: str(gate in needed).lower() for gate in EXTRA_GATES}
+
+
 def select(paths, full=False):
+    paths = list(paths)
     flags = {job: False for job in JOBS}
     services, images = set(), set()
 
@@ -66,6 +100,13 @@ def select(paths, full=False):
             full = True
         elif path.startswith('docs/') or path.endswith('.md') or path in ('LICENSE', '.gitignore'):
             continue
+        elif path in UNIT_ONLY:
+            services.add(UNIT_ONLY[path])
+        elif path in FOCUSED_CONTROLLERS:
+            services.add('accounts-access')
+            images.add('accounts-access')
+            if 'notification' in FOCUSED_CONTROLLERS[path]:
+                flags['notification'] = True
         elif path.startswith('services/accounts-access/'):
             backend('accounts-access')
         elif path.startswith('services/studies/'):
@@ -138,6 +179,7 @@ def select(paths, full=False):
         dependency_services.add('studies')
     flags['dependencies'] = bool(dependency_services)
     return {**{key: str(value).lower() for key, value in flags.items()},
+            **expansion_checks(paths, full),
             'full': str(full).lower(),
             'gradle-services': ' '.join(sorted(dependency_services)),
             'java-matrix': json.dumps({'include': [item for item in JAVA if item['service'] in services]}),
@@ -186,7 +228,7 @@ def main():
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
             summary.write('### CI selection\n\n' + ('Full validation\n\n' if result['full'] == 'true' else 'Affected components\n\n'))
             summary.write('| Job | Selected |\n| --- | --- |\n')
-            for job in JOBS:
+            for job in os.environ.get("CI_SUMMARY_GATES", "").split() or JOBS:
                 summary.write(f'| {job} | {result[job]} |\n')
             if os.environ['GITHUB_EVENT_NAME'] == 'push' and os.environ['GITHUB_REF'] == 'refs/heads/qa':
                 summary.write(f"| MS-01/MS-02 deployment selected | {result['qa-baseline-deploy']} |\n")
