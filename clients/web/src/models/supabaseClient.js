@@ -12,8 +12,8 @@ export function createConfiguredClient(env = import.meta.env) {
   }
   let redirectStorage;
   try { redirectStorage = globalThis.sessionStorage; } catch { redirectStorage = null; }
-  const { storageKey, storage } = createOAuthStorage(`uio-${parsed.hostname.replace(/[^a-z0-9-]/gi, '-')}`, redirectStorage);
-  return createClient(url, key, {
+  const { storageKey, storage, attempt } = createOAuthStorage(`uio-${parsed.hostname.replace(/[^a-z0-9-]/gi, '-')}`, redirectStorage);
+  const client = createClient(url, key, {
     auth: {
       // Supabase uses the supplied adapter only with persistSession=true.
       // The adapter keeps sessions in memory and persists only PKCE verifiers.
@@ -21,4 +21,5 @@ export function createConfiguredClient(env = import.meta.env) {
       autoRefreshToken: true, detectSessionInUrl: false,
     },
   });
+  return { auth: client.auth, attempt };
 }
