@@ -122,13 +122,15 @@ login returns a signed session and the account lookup responds 401. Access
 requires a successful account lookup, including after an enrollment replay.
 Provider OAuth and invitation callbacks keep their existing separate routes.
 
-### Optional Google enrollment on web (SCRUM-60)
+### Optional social enrollment on web (SCRUM-60 and SCRUM-61)
 
 Enable `VITE_GOOGLE_ENROLLMENT=true` only after MS-01 supports Google enrollment
 and the Supabase Google provider and exact web callback have been approved.
-The flag defaults to off and does not enable native OAuth. The provider marker
+Enable `VITE_MICROSOFT_ENROLLMENT=true` separately after reviewing the Entra
+registration, supported account types, verified email and Supabase Azure setup.
+Both flags default to off and do not enable native OAuth. The provider marker
 expires with the PKCE verifier in this tab. A successful exchange for that
 attempt and the same Supabase subject allows a single enrollment request if
 the account lookup returns 401. MS-01 decides identity and permissions. The
-client checks the account again after 204. Microsoft, unmatched callbacks,
+client checks the account again after 204. Unmatched callbacks,
 restored sessions and refresh events retain the existing approval check.
