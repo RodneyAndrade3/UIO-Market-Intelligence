@@ -31,8 +31,7 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
     // This response is authenticated by Supabase using the already locally verified
     // bearer. Neither email, browser metadata nor app_metadata.provider identifies
     // the identity used in a session (one Supabase user may have linked providers).
-    @Override
-    public Set<ProviderIdentity> current(ExternalIdentity identity, String bearer) {
+    private ProviderUser fetch(ExternalIdentity identity, String bearer) {
         try {
             var user = client.get().uri(settings.userUri())
                     .header("apikey", settings.publishableKey()).header("Authorization", "Bearer " + bearer)
@@ -41,6 +40,30 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
                     }).body(ProviderUser.class);
             if (user == null || !identity.subject().equals(user.id()) || user.identities() == null
                     || user.identities().isEmpty()) throw new ResolveAccount.AccountUnavailable();
+            return user;
+        } catch (RuntimeException ignored) {
+            throw new ResolveAccount.AccountUnavailable();
+        }
+    }
+
+    public ProviderIdentity confirmedEmail(ExternalIdentity identity, String bearer) {
+        var user = fetch(identity, bearer);
+        if (user.confirmedAt() == null || user.email() == null || user.email().isBlank()
+                || !Boolean.FALSE.equals(user.anonymous()) || user.identities().size() != 1) {
+            throw new ResolveAccount.AccountUnavailable();
+        }
+        var source = user.identities().getFirst();
+        if (source == null || !"email".equals(source.provider()) || source.id() == null
+                || !identity.subject().equals(source.userId())) {
+            throw new ResolveAccount.AccountUnavailable();
+        }
+        return new ProviderIdentity("email", source.id());
+    }
+
+    @Override
+    public Set<ProviderIdentity> current(ExternalIdentity identity, String bearer) {
+        var user = fetch(identity, bearer);
+        try {
             var identities = new HashSet<ProviderIdentity>();
             for (var entry : user.identities()) {
                 identities.add(new ProviderIdentity(entry.provider(), entry.id()));
@@ -55,6 +78,9 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
 
     // Auth's JSON `id` is the provider subject, not auth.identities.id.
     // Only `identity_id` is the UUID approved through the administrative channel.
-    private record ProviderUserIdentity(String provider, @JsonProperty("identity_id") UUID id) {}
-    private record ProviderUser(UUID id, List<ProviderUserIdentity> identities) {}
+    private record ProviderUserIdentity(String provider, @JsonProperty("identity_id") UUID id,
+                                        @JsonProperty("user_id") UUID userId) {}
+    private record ProviderUser(UUID id, List<ProviderUserIdentity> identities, String email,
+                                @JsonProperty("email_confirmed_at") java.time.Instant confirmedAt,
+                                @JsonProperty("is_anonymous") Boolean anonymous) {}
 }
