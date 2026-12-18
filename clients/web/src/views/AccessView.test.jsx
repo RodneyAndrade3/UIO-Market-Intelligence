@@ -57,6 +57,33 @@ it('offers sign-out for a rejected OAuth session without ever rendering protecte
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Cerrar sesión' })).toBeNull());
 });
 
+it.each([401, 503])('requires sign-out before registering after account lookup returns %i', async status => {
+  let finish;
+  const auth = {
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    getSession: async () => ({ data: { session: { access_token: 'previous-test', expires_at: Math.floor(Date.now()/1000)+300 } } }),
+    signOut: vi.fn().mockResolvedValueOnce({ error: new Error('offline') })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })),
+  };
+  const register = vi.fn();
+  const model = createAuthModel(auth, async () => ({ ok: false, status }), globalThis, { emailEnrollment: true });
+  render(<AccessView model={model} registrationEnabled register={register} />);
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button', { name: 'Crear cuenta' })).toBeNull();
+  expect(screen.queryByText(/Solicita una invitación/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+  const retry = await screen.findByRole('button', { name: 'Reintentar cierre remoto' });
+  expect(screen.queryByRole('button', { name: 'Crear cuenta' })).toBeNull();
+  fireEvent.click(retry);
+  expect(auth.signOut).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('button', { name: 'Crear cuenta' })).toBeNull();
+  expect(screen.queryByText('Mis estudios')).toBeNull();
+  finish({ error: null });
+  fireEvent.click(await screen.findByRole('button', { name: 'Crear cuenta' }));
+  expect(screen.getByRole('heading', { name: 'Crea tu cuenta' })).toBeTruthy();
+  expect(register).not.toHaveBeenCalled();
+});
+
 it('renders both enabled providers, redirects safely and keeps private content hidden on errors', async () => {
   const auth = {
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),

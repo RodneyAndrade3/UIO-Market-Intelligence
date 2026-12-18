@@ -18,6 +18,13 @@ export function AccessView({ model, oauth, registrationEnabled = false, register
   const { status, message, canSignOut, signIn, signOut } = useAuthViewModel(model);
   const providerState = useOAuthViewModel(oauth);
 
+  // The model clears its account immediately, before the provider finishes signing out.
+  const [closing, setClosing] = useState(false);
+  async function closeSession() {
+    setClosing(true);
+    try { await signOut(); } finally { setClosing(false); }
+  }
+
   if (status === 'authenticated') {
     return <main>
       <header><a className="brand" href="/" aria-label="UIO, inicio">UIO<span>Market Intelligence</span></a>
@@ -27,7 +34,7 @@ export function AccessView({ model, oauth, registrationEnabled = false, register
         <h1>Mis estudios</h1>
         <p className="description">Tu acceso está confirmado.</p>
         <p>La creación de estudios estará disponible en el siguiente incremento.</p>
-        <button type="button" onClick={signOut}>Cerrar sesión</button>
+        <button type="button" onClick={closeSession}>Cerrar sesión</button>
       </section>
       <footer>La evidencia orienta. Tú tomas la decisión.</footer>
     </main>;
@@ -38,9 +45,20 @@ export function AccessView({ model, oauth, registrationEnabled = false, register
       <img src={uioLogo} alt="UIO Market Intelligence" />
       <img className="sign-in__brand-lettering" src={uioLogo} alt="" />
     </a>
-    <SignInForm checking={status === 'loading'} message={message} canSignOut={canSignOut}
-      signIn={signIn} signOut={signOut} providerState={providerState}
-      register={registrationEnabled ? register : undefined} />
+    {registrationEnabled && (closing || (canSignOut && status === 'anonymous')) ? (
+      <section className="sign-in__content" aria-labelledby="session-title">
+        <h1 id="session-title">Sesión pendiente</h1>
+        {message && <p className="sign-in__feedback sign-in__feedback--error" role="alert">{message}</p>}
+        <p className="sign-in__description">Cierra la sesión anterior antes de ingresar o crear una cuenta.</p>
+        <button className="sign-in__submit" type="button" onClick={closeSession} disabled={closing}>
+          {closing ? 'Cerrando sesión…' : message.includes('cierre remoto') ? 'Reintentar cierre remoto' : 'Cerrar sesión'}
+        </button>
+      </section>
+    ) : (
+      <SignInForm checking={status === 'loading'} message={message} canSignOut={canSignOut}
+        signIn={signIn} signOut={signOut} providerState={providerState}
+        register={registrationEnabled ? register : undefined} />
+    )}
     <img className="sign-in__artwork" src={panecillo} alt="" />
   </main>;
 }
@@ -171,7 +189,7 @@ function SignInForm({ checking, message, canSignOut, signIn, signOut, providerSt
     {canSignOut && <button className="sign-in__secondary" type="button" onClick={signOut} disabled={loading}>
       {remoteSignOutFailed ? 'Reintentar cierre remoto' : 'Cerrar sesión'}
     </button>}
-    {register ? <p className="sign-in__help">
+    {register ? !canSignOut && <p className="sign-in__help">
       {registering ? '¿Ya tienes cuenta?' : '¿Aún no tienes cuenta?'}{' '}
       <button className="sign-in__switch" type="button" disabled={loading}
         onClick={() => switchMode(registering ? 'login' : 'register')}>
