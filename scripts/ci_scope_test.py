@@ -21,6 +21,41 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual([i['service'] for i in json.loads(result['java-matrix'])['include']], ['accounts-access'])
                 self.assertEqual([i['component'] for i in json.loads(result['docker-matrix'])['include']], ['accounts-access'])
 
+    def test_dev_push_requires_four_owner_artifacts_and_integration_for_facades(self):
+        prefix = 'services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/in/'
+        owners = {'accounts-access', 'studies', 'geography-competition', 'sources-evidence'}
+        for name in ('Evidence', 'Geography'):
+            paths = [prefix + name + 'Controller.java', 'README.md']
+            with self.subTest(name=name), patch('ci_scope.changed_paths', return_value=paths):
+                result = plan('push', {}, 'refs/heads/dev')
+                self.assertEqual({job for job in JOBS if result[job] == 'true'},
+                                 {'dependencies', 'java', 'docker', 'expansion-integration'})
+                self.assertEqual(set(result['gradle-services'].split()), owners)
+                self.assertEqual({i['service'] for i in json.loads(result['java-matrix'])['include']}, owners)
+                self.assertEqual([i['component'] for i in json.loads(result['docker-matrix'])['include']],
+                                 ['accounts-access'])
+                self.assertEqual(result['qa-baseline-deploy'], 'false')
+                needs = {job: {'result': 'success' if result[job] == 'true' else 'skipped'} for job in JOBS}
+                needs.update(changes={'result': 'success'}, tooling={'result': 'success'})
+                verify(needs, result)
+                needs['expansion-integration']['result'] = 'skipped'
+                with self.assertRaisesRegex(ValueError, 'expansion-integration'):
+                    verify(needs, result)
+                pr = plan('pull_request', {'pull_request': {'base': {'ref': 'dev'}}}, 'refs/pull/1/merge')
+                self.assertEqual(pr['expansion-integration'], 'false')
+                self.assertEqual(pr['evidence-load'], 'true')
+                self.assertEqual(pr['gradle-services'], 'accounts-access')
+
+    def test_documentation_does_not_widen_isolated_development_checks(self):
+        prefix = 'services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/in/'
+        for path in (prefix + 'NotificationCallbackController.java', prefix + 'EvidenceController.java',
+                     'services/accounts-access/src/test/java/ec/uio/accountsaccess/AuthenticationTest.java'):
+            with self.subTest(path=path):
+                self.assertEqual(select([path, 'README.md', 'docs/plan.txt', 'services/studies/README.md']),
+                                 select([path]))
+        with patch('ci_scope.changed_paths', return_value=[prefix + 'NotificationCallbackController.java']):
+            self.assertEqual(plan('push', {}, 'refs/heads/dev')['expansion-integration'], 'false')
+
     def test_known_unit_tests_run_on_owner_without_images_or_integrations(self):
         for owner, test in [('accounts-access', 'accountsaccess/AuthenticationTest'), ('studies', 'studies/StudyRulesTest')]:
             result = select([f'services/{owner}/src/test/java/ec/uio/{test}.java'])

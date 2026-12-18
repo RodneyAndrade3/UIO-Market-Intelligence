@@ -34,11 +34,15 @@ A change limited to a listed unit test runs the owning Java suite. The MS-01
 notification callback keeps n8n. Its evidence controller keeps four-service load.
 Its geography controller keeps geography and four-service load because evidence
 reads geography scope. All three controller cases build and test the MS-01 image.
-The Geography and Evidence workflows apply their trigger filters first, then run
-the selector on the whole diff. Unknown paths in that diff retain both workflows'
-normal checks. Changes to shared security retain integration coverage. QA and
-main keep all triggered suites. The selector summary reports eligibility for
-each workflow, and the Actions jobs show which suites actually ran.
+For pull requests, the Geography and Evidence workflows apply their trigger
+filters first, then run the selector on the whole diff. Documentation alongside
+an isolated change does not expand its scope. On pushes to dev, changes to the
+MS-01 geography or evidence controller require Service CI to build all four JARs
+and pass the four-service integration and load job. Docker still builds only the
+affected images. Unknown paths retain the usual checks. Changes to shared security
+retain integration coverage. QA and main keep all triggered suites. The selector
+summary reports eligibility for each workflow, and the Actions jobs show which
+suites actually ran.
 
 Integration tests still build the services they exercise. Frontend-only changes
 use its own lint/build/tests/image gates without starting the backend or brokers.

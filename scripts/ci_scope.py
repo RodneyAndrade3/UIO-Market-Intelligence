@@ -69,13 +69,17 @@ UNIT_ONLY['services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java'] =
 EXTRA_GATES = ('geography-check', 'evidence-check', 'evidence-load')
 
 
+def is_documentation(path):
+    return path.startswith('docs/') or path.endswith('.md') or path in ('LICENSE', '.gitignore')
+
+
 def expansion_checks(paths, full):
     """Further narrow the two path-filtered workflows only for known isolated changes."""
     needed = set()
     if full or not paths:
         return dict.fromkeys(EXTRA_GATES, 'true')
     for path in paths:
-        if path in UNIT_ONLY:
+        if path in UNIT_ONLY or is_documentation(path):
             continue
         if path not in FOCUSED_CONTROLLERS:
             return dict.fromkeys(EXTRA_GATES, 'true')
@@ -83,7 +87,7 @@ def expansion_checks(paths, full):
     return {gate: str(gate in needed).lower() for gate in EXTRA_GATES}
 
 
-def select(paths, full=False):
+def select(paths, full=False, *, dev_push=False):
     paths = list(paths)
     flags = {job: False for job in JOBS}
     services, images = set(), set()
@@ -98,13 +102,17 @@ def select(paths, full=False):
     for path in paths:
         if path.startswith('/') or '\\' in path or '..' in path.split('/'):
             full = True
-        elif path.startswith('docs/') or path.endswith('.md') or path in ('LICENSE', '.gitignore'):
+        elif is_documentation(path):
             continue
         elif path in UNIT_ONLY:
             services.add(UNIT_ONLY[path])
         elif path in FOCUSED_CONTROLLERS:
             services.add('accounts-access')
             images.add('accounts-access')
+            # The standalone geography and evidence workflows run only on pull requests.
+            # On dev pushes Service CI must verify the merged four-service flow itself.
+            if dev_push and 'evidence-load' in FOCUSED_CONTROLLERS[path]:
+                flags['expansion-integration'] = True
             if 'notification' in FOCUSED_CONTROLLERS[path]:
                 flags['notification'] = True
         elif path.startswith('services/accounts-access/'):
@@ -133,7 +141,6 @@ def select(paths, full=False):
             flags.update(brokers=True, infrastructure=True)
         elif path.startswith(DEMO_INFRASTRUCTURE_ROOTS):
             flags.update(infrastructure=True, **{'expansion-integration': True})
-            services.update(item['service'] for item in JAVA)
         elif path.startswith('infra/'):
             flags['infrastructure'] = True
         elif path in ('scripts/test_notifications.py', 'scripts/notification_fault_proxy.py'):
@@ -159,6 +166,10 @@ def select(paths, full=False):
         else:
             # Workflow/selector/retry changes and new, unmapped components fail closed.
             full = True
+
+    if flags['expansion-integration']:
+        # The offline integration job consumes all four JARs but needs no extra images.
+        services.update(item['service'] for item in JAVA)
 
     # A single component uses focused gates. Browser/load acceptance is also
     # needed when the same change spans the web client and a backend/automation.
@@ -214,7 +225,9 @@ def plan(event_name, event, ref, cwd=None):
         return {**select([], full=True), 'qa-baseline-deploy': 'false'}
     baseline_changed = any(path not in QA_NON_DEPLOYMENT_FILES and not path.startswith(QA_NON_DEPLOYMENT_ROOTS)
                            for path in paths)
-    return {**select(paths, full=full), 'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
+    dev_push = event_name == 'push' and ref == 'refs/heads/dev'
+    return {**select(paths, full=full, dev_push=dev_push),
+            'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
 
 
 def main():
