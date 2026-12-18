@@ -28,10 +28,11 @@ existing project's asymmetric signing configuration. The usual issuer is
 development providers. Missing configuration prevents startup. Symmetric signing,
 unsigned tokens and an algorithm selected by the token itself are not supported.
 
-## Optional verified Google enrollment
+## Optional verified Google and Microsoft enrollment
 
 Approved users continue to use the current account lookup. Enable new Google
-owners separately with `uio.auth.google-enrollment=true` and set
+owners with `uio.auth.google-enrollment=true` and Microsoft owners independently
+with `uio.auth.microsoft-enrollment=true`. For either provider, set
 `uio.auth.enrollment-since` to the approved UTC launch instant for the environment.
 Keep that instant fixed on redeploy. Accounts created before it, unconfirmed
 identities, linked identities and disabled accounts require review. Use the

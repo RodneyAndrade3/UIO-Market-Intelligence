@@ -72,7 +72,25 @@ remains pending until authorized institutional account/tenant evidence exists an
 the instructor confirms whether OIDC is acceptable for RI-013. Do not mark that
 requirement satisfied by a personal Microsoft account or a basic OAuth test.
 
-## Application approval and acceptance
+## Public enrollment rollout (SCRUM-58 to SCRUM-61)
+
+Use the existing registrations. Check that each intended environment has its
+own authorized Supabase redirect on the provider and its exact web callback
+in Supabase. Keep the previously approved UCE audience. Before enabling public
+Microsoft enrollment, verify the supported account types in Entra, tenant URL
+and verified-email claim settings above. Expanding the public audience needs
+an appropriate registration and explicit review of the institutional pilot.
+
+MS-01 accepts the current verified provider identity from Supabase only.
+An approved user signs in through the normal account lookup. A new user needs
+an enabled provider and an unambiguous, confirmed identity. For social signup
+also require a fixed UTC launch time, an explicit verified-email boolean and
+the provider email matching the email in the verified user record. Missing
+claims require review. Neither the email domain nor the role in browser data
+grants study access. Test the first login, denial, repeat login, sign-out and
+revocation for each provider with separate synthetic users before broad rollout.
+
+## Invitation-only pilot approval and acceptance
 
 Keep public signup and manual identity linking disabled. Supabase can
 [automatically link same-email identities](https://supabase.com/docs/guides/auth/auth-identity-linking);

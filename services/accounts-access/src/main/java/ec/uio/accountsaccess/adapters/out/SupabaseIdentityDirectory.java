@@ -63,9 +63,12 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
         if (policy.emailEnabled() && "email".equals(source.provider())) {
             return new ProviderIdentity("email", source.id());
         }
-        if (policy.googleEnabled() && "google".equals(source.provider())
-                && verifiedSocialIdentity(user, source, policy.since())) {
-            return new ProviderIdentity("google", source.id());
+        // Supabase verifies the provider tokens, including Entra audience and email.
+        // An institutional address alone does not establish membership in a tenant.
+        boolean enabled = (policy.googleEnabled() && "google".equals(source.provider()))
+                || (policy.microsoftEnabled() && "azure".equals(source.provider()));
+        if (enabled && verifiedSocialIdentity(user, source, policy.since())) {
+            return new ProviderIdentity(source.provider(), source.id());
         }
         throw new ResolveAccount.AccountUnavailable();
     }

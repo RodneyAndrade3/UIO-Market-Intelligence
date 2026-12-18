@@ -7,11 +7,12 @@ import org.springframework.context.annotation.ConditionContext;
 import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
-public record EnrollmentSettings(boolean emailEnabled, boolean googleEnabled, Instant since) {
+public record EnrollmentSettings(boolean emailEnabled, boolean googleEnabled, boolean microsoftEnabled, Instant since) {
     public static EnrollmentSettings from(Environment environment) {
         return new EnrollmentSettings(
                 "true".equalsIgnoreCase(environment.getProperty("uio.auth.email-enrollment")),
                 "true".equalsIgnoreCase(environment.getProperty("uio.auth.google-enrollment")),
+                "true".equalsIgnoreCase(environment.getProperty("uio.auth.microsoft-enrollment")),
                 cutoff(environment.getProperty("uio.auth.enrollment-since")));
     }
 
@@ -29,7 +30,7 @@ public record EnrollmentSettings(boolean emailEnabled, boolean googleEnabled, In
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
             var settings = from(context.getEnvironment());
-            return settings.emailEnabled() || settings.googleEnabled();
+            return settings.emailEnabled() || settings.googleEnabled() || settings.microsoftEnabled();
         }
     }
 }
