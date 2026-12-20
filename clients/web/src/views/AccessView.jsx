@@ -185,7 +185,7 @@ function SignInForm({ checking, message, canSignOut, signIn, signOut, providerSt
       </button>
     </form>
     <span className="sign-in__sr-only" role="status">{submitting ? progress : ''}</span>
-    {!registering && <OAuthAccess state={providerState} disabled={loading} />}
+    {!registering && <OAuthAccess state={providerState} disabled={loading || canSignOut} />}
     {canSignOut && <button className="sign-in__secondary" type="button" onClick={signOut} disabled={loading}>
       {remoteSignOutFailed ? 'Reintentar cierre remoto' : 'Cerrar sesión'}
     </button>}
@@ -204,6 +204,7 @@ const providerStateProps = PropTypes.shape({
   redirecting: PropTypes.bool.isRequired,
   message: PropTypes.string.isRequired,
   signIn: PropTypes.func,
+  cancel: PropTypes.func,
 });
 
 SignInForm.propTypes = {
@@ -217,7 +218,7 @@ SignInForm.propTypes = {
 };
 
 function OAuthAccess({ state, disabled }) {
-  const { providers: enabled, redirecting, message, signIn } = state;
+  const { providers: enabled, redirecting, message, signIn, cancel } = state;
   if (!enabled.length) return null;
   return <div className="sign-in__oauth">
     <p className="sign-in__divider">o continúa con</p>
@@ -230,7 +231,12 @@ function OAuthAccess({ state, disabled }) {
         </button>;
       })}
     </div>
-    {redirecting && <p role="status" className="sign-in__feedback">Redirigiendo al proveedor…</p>}
+    {redirecting && <p role="status" className="sign-in__feedback">
+      {cancel ? 'Completa el acceso en tu navegador.' : 'Redirigiendo al proveedor…'}
+    </p>}
+    {redirecting && cancel && <button type="button" className="sign-in__switch" onClick={cancel}>
+      Cancelar acceso
+    </button>}
     {message && <p role="alert" className="sign-in__feedback sign-in__feedback--error">{message}</p>}
   </div>;
 }
