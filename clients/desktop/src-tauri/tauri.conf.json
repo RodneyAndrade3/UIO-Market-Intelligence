@@ -1,0 +1,40 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "UIO Market Intelligence",
+  "version": "0.1.0",
+  "identifier": "ec.uio.marketintelligence",
+  "build": {
+    "frontendDist": "../../../.local/native-client/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "UIO Market Intelligence",
+        "label": "main",
+        "width": 1366,
+        "height": 820,
+        "minWidth": 480,
+        "minHeight": 560,
+        "useHttpsScheme": true
+      }
+    ],
+    "security": {
+      "capabilities": [],
+      "csp": "default-src 'self'; connect-src 'self' https:; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

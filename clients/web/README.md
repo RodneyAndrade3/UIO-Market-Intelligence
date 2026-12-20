@@ -34,8 +34,8 @@ refresh token (`scope: local`). If the network fails, the UI reports that remote
 revocation is unconfirmed and allows retry. Supabase access JWTs remain valid until
 expiry, bounded by MS-01's 15-minute lifetime check; sign-out does not claim immediate
 global JWT revocation. The application never writes session tokens to URLs, logs
-or browser storage. The custom SDK storage adapter persists only PKCE verifiers
-and their flow index in this tab's `sessionStorage`, with a ten-minute deadline.
+or browser storage. The custom SDK storage adapter persists PKCE verifiers,
+their flow index and an optional one-use provider marker in this tab's `sessionStorage`, with a ten-minute deadline.
 It does not persist access/refresh tokens. A unique SDK storage key per document
 also prevents session broadcasts between documents. The authorization code is
 exchanged once outside React effects, then discarded; callback parameters are
@@ -85,3 +85,89 @@ adds real Chromium navigation against an isolated signed synthetic provider and 
 packaged services. Screenshots and JUnit distinguish browser login/protected-view
 checks from REST creation, which has no web screen yet. Playwright is exactly locked
 as development tooling. This does not replace real provider/institutional acceptance.
+
+## Native build
+
+Run `npm run build:native` from `clients/web` to build the shared UI into
+`.local/native-client/dist/` at the repository root. In addition to the public
+Supabase settings, set `VITE_API_ORIGIN` to the HTTPS origin of the API gateway
+that exposes MS-01. The gateway must allow the actual Android and Windows origins
+and the Authorization header in CORS. The build rejects a missing or invalid
+API origin. The account check sends the token only to that HTTPS URL, with
+cross-origin cookies and redirects disabled. A successful Supabase sign-in
+still requires MS-01 authorization before the protected view appears.
+
+Native clients retain password access. Users accept invitations in the web
+client. The optional native Google and Microsoft flow uses the system browser
+and requires the corresponding shell and configuration described below.
+
+## Optional email registration (SCRUM-59)
+
+The invitation-only UI remains the default. Enable `VITE_EMAIL_REGISTRATION=true`
+only with email confirmation required in Supabase, a working HTTPS route for
+`POST /api/v1/account/enrollment` and SCRUM-58 enabled in MS-01. Allowlist the
+exact web URL ending in `/access/confirmed` in the matching Supabase project.
+Serve the web application on that route. For native builds, also supply
+`VITE_REGISTRATION_WEB_ORIGIN` as the HTTPS origin of the matching web login.
+Plain HTTP is accepted only on the local development web origin.
+
+Email verification happens at the provider. On return the web app removes the
+query and fragment and asks the user to sign in explicitly. No code exchange
+or automatic login occurs on this route. A link opened on another device does
+not require transferring session tokens. Users can go back to the native app
+and log in after confirming. The email flow tries enrollment only after password
+login returns a signed session and the account lookup responds 401. Access
+requires a successful account lookup, including after an enrollment replay.
+Provider OAuth and invitation callbacks keep their existing separate routes.
+
+### Optional social enrollment on web (SCRUM-60 and SCRUM-61)
+
+Enable `VITE_GOOGLE_ENROLLMENT=true` only after MS-01 supports Google enrollment
+and the Supabase Google provider and exact web callback have been approved.
+Enable `VITE_MICROSOFT_ENROLLMENT=true` separately after reviewing the Entra
+registration, supported account types, verified email and Supabase Azure setup.
+Both flags default to off. Native OAuth has a separate switch. The provider marker
+expires with the PKCE verifier in this tab. A successful exchange for that
+attempt and the same Supabase subject allows a single enrollment request if
+the account lookup returns 401. MS-01 decides identity and permissions. The
+client checks the account again after 204. Unmatched callbacks,
+restored sessions and refresh events retain the existing approval check.
+
+## Native Google and Microsoft access (SCRUM-64 to SCRUM-66)
+
+Build the shared client and the selected platform from the same configuration.
+Use the existing public Supabase URL, publishable key and HTTPS API origin.
+Turn on `VITE_NATIVE_OAUTH=true` only when the corresponding native adapter is
+included. Keep this value and `VITE_SUPABASE_URL` in the environment for the
+platform build as well as Vite. Android additionally requires
+`VITE_NATIVE_AUTH_ORIGIN` as an exact HTTPS origin with a verified App Link.
+Supply the public API and Auth URLs without a trailing slash. Never include
+provider secrets, service keys or account credentials in the app.
+
+1. Keep the Google and Entra application callbacks pointing to Supabase.
+   In the correct Supabase project, authorize the return targets described in
+   the [Android guide](../mobile/README.md) and [Windows guide](../desktop/README.md).
+   Each target needs a per-request `state` query value (64 lowercase hex digits).
+   Limit the allowed redirects to the intended scheme, host, port and path.
+   Check the real redirect in each environment before opening enrollment.
+2. Confirm each provider is enabled for the intended accounts. Existing
+   approved accounts can use sign-in independently of new enrollment. Enable
+   `VITE_GOOGLE_ENROLLMENT` and `VITE_MICROSOFT_ENROLLMENT` separately only
+   when the matching [MS-01 policy](../../services/accounts-access/README.md)
+   and HTTPS route are ready. The default for both flags is off.
+3. Run `npm ci`, `npm run lint`, `npm test` and `npm run build:native` in
+   `clients/web`. The platform packages use `.local/native-client/dist`.
+   The SDK tests use an isolated token endpoint and verify the S256 challenge
+   against the verifier submitted for the original flow. They require no AWS
+   credentials or provider account.
+4. On a device, launch sign-in from the app. Keep it open until the system
+   browser returns. The return is valid for one attempt for five minutes.
+   If the process closes, start again. Verify successful login, denied consent,
+   cancellation, logout, repeated callbacks and isolation with two accounts.
+   The API must permit the appropriate WebView origin and bearer header.
+   Confirm new users receive only STUDY_OWNER and no study owned by another user.
+
+The shared app accepts a code only for the original destination and state. It
+uses the locally stored Supabase flow identifier for exchange and requests the
+current account from MS-01. A new enrollment is followed by a fresh account
+lookup. No browser callback directly grants access.

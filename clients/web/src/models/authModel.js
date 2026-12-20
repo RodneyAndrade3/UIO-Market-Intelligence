@@ -3,12 +3,14 @@ export const messages = Object.freeze({
   expired: 'Tu sesión expiró. Inicia sesión de nuevo.',
   unavailable: 'No se pudo comprobar el acceso. Intenta de nuevo.',
   oauth: 'No se pudo completar el acceso con el proveedor. Intenta de nuevo.',
-  rejected: 'No se pudo autorizar el acceso. Revisa tu invitación o inicia sesión de nuevo.',
+  rejected: 'No se pudo autorizar el acceso. Intenta iniciar sesión de nuevo.',
   signOut: 'Sesión local cerrada. No se pudo confirmar el cierre remoto; vuelve a intentarlo.',
 });
 
 // Tokens stay inside the model and travel only in an Authorization header to MS-01.
 export function createAuthModel(auth, request = fetch, timers = globalThis, options = {}) {
+  const accountEndpoint = options.accountEndpoint ?? '/api/v1/account';
+  const transport = options.accountEndpoint ? { redirect: 'error', credentials: 'omit' } : {};
   let state = { status: 'loading', account: null, message: '', canSignOut: false };
   let generation = 0;
   let authOperation = 0;
@@ -18,6 +20,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   let stopped = false;
   let signedOut = false;
   let authReady = !options.initialization;
+  let callbackConsumed = false;
   const listeners = new Set();
   const publish = (next) => { state = next; listeners.forEach(listener => listener()); };
   const clearTimer = () => timers.clearTimeout(expiryTimer);
@@ -26,18 +29,36 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
-  async function checkSession(session) {
+  const enrollmentEnabled = provider => (provider === 'google' && options.googleEnrollment === true)
+    || (provider === 'azure' && options.microsoftEnrollment === true);
+
+  async function checkSession(session, allowEnrollment = false) {
     if (stopped || signedOut) return;
     const current = ++generation;
     clearTimer();
-    if (!session) return anonymous();
+    if (!session) return anonymous(options.emailNotice || '');
     if (!session.expires_at || session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
     publish({ status: 'loading', account: null, message: '', canSignOut: true });
     try {
-      const response = await request('/api/v1/account', {
+      const config = {
+        ...transport,
         headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
-      });
+      };
+      let response = await request(accountEndpoint, config);
       if (stopped || current !== generation) return;
+      // MS-01 returns 401 when the signed user has no approved account yet.
+      // MS-01 independently verifies provider, subject and account eligibility.
+      if (response.status === 401 && allowEnrollment) {
+        const result = await request(accountEndpoint + '/enrollment', {
+          ...config, method: 'POST', credentials: 'omit', redirect: 'error',
+        });
+        if (stopped || current !== generation) return;
+        if (result.status !== 204) {
+          return anonymous([401, 403].includes(result.status) ? messages.rejected : messages.unavailable, true);
+        }
+        response = await request(accountEndpoint, config);
+        if (stopped || current !== generation) return;
+      }
       if (response.status === 401 || response.status === 403) return anonymous(messages.rejected, true);
       if (!response.ok) return anonymous(messages.unavailable, true);
       const account = await response.json();
@@ -59,6 +80,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       const { data } = auth.onAuthStateChange((event, session) => {
         if (stopped || life !== lifecycle) return;
         if (event === 'SIGNED_OUT') {
+          options.nativeFlow?.cancel();
           const message = signedOut ? '' : messages.expired;
           signedOut = true;
           ++authOperation; ++generation;
@@ -77,19 +99,47 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       unsubscribe = () => data.subscription.unsubscribe();
       const initial = generation;
       try {
+        let socialSubject;
         if (options.initialization) {
           const initialized = await options.initialization;
           if (stopped || life !== lifecycle || initial !== generation) return;
           if (!initialized) return anonymous(messages.oauth);
+          if (!callbackConsumed && enrollmentEnabled(initialized.provider)) {
+            socialSubject = initialized.subject;
+          }
+          callbackConsumed = true;
           authReady = true;
         }
         const { data: sessionData, error } = await auth.getSession();
         if (stopped || life !== lifecycle || initial !== generation) return;
+        const socialLogin = Boolean(socialSubject) && socialSubject === sessionData?.session?.user?.id;
         if (error) anonymous(messages.expired);
-        else await checkSession(sessionData.session);
+        else await checkSession(sessionData.session, socialLogin);
       } catch { if (!stopped && life === lifecycle && initial === generation) anonymous(messages.unavailable); }
     },
-    stop() { stopped = true; ++lifecycle; ++authOperation; ++generation; clearTimer(); unsubscribe?.(); },
+    stop() {
+      stopped = true; ++lifecycle; ++authOperation; ++generation;
+      options.nativeFlow?.cancel(); clearTimer(); unsubscribe?.();
+    },
+    async signInNative(provider) {
+      if (!options.nativeFlow || stopped || state.canSignOut || state.status !== 'anonymous') return;
+      const operation = ++authOperation;
+      ++generation;
+      signedOut = false;
+      authReady = false;
+      try {
+        const session = await options.nativeFlow.exchange(provider);
+        if (stopped || signedOut || operation !== authOperation) return;
+        await checkSession(session, enrollmentEnabled(provider));
+      } catch {
+        if (!stopped && operation === authOperation) {
+          signedOut = true;
+          anonymous(messages.oauth);
+        }
+      } finally {
+        if (operation === authOperation) authReady = true;
+      }
+    },
     async signIn(email, password) {
       const previousSession = state.canSignOut;
       const operation = ++authOperation;
@@ -102,13 +152,15 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
         const { data, error } = await auth.signInWithPassword({ email, password });
         if (stopped || signedOut || operation !== authOperation) return;
         if (error || !data.session) {
-          if (attempt === generation) anonymous(messages.invalid, previousSession);
+          if (attempt === generation) anonymous(options.emailEnrollment
+            ? 'Revisa tus credenciales y confirma tu correo antes de ingresar.' : messages.invalid, previousSession);
           return;
         }
-        await checkSession(data.session);
+        await checkSession(data.session, options.emailEnrollment === true);
       } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable, previousSession); }
     },
     async signOut() {
+      options.nativeFlow?.cancel();
       const operation = ++authOperation;
       signedOut = true;
       ++generation;
