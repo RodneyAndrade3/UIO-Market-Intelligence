@@ -21,7 +21,7 @@ const folder = process.env.FOUNDATION_OUTPUT;
     });
     await check('anonymous_login_and_invalid_credentials', async () => {
       await page.goto(process.env.FOUNDATION_WEB);
-      await page.getByRole('heading', { name: 'Accede a UIO' }).waitFor();
+      await page.getByRole('heading', { name: 'Inicia sesión' }).waitFor();
       assert.equal(await page.getByRole('heading', { name: 'Mis estudios' }).count(), 0);
       await page.getByLabel('Correo electrónico').fill('owner0@example.test');
       await page.getByLabel('Contraseña', { exact: true }).fill('invalid-synthetic-password');
@@ -64,7 +64,7 @@ const folder = process.env.FOUNDATION_OUTPUT;
     });
     await check('sign_out_hides_protected_view', async () => {
       await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
-      await page.getByRole('heading', { name: 'Accede a UIO' }).waitFor();
+      await page.getByRole('heading', { name: 'Inicia sesión' }).waitFor();
       assert.equal(await page.getByRole('heading', { name: 'Mis estudios' }).count(), 0);
     });
   } finally {
