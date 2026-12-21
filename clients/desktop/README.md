@@ -17,4 +17,11 @@ The per-user installer is written to `src-tauri/target/release/bundle/nsis/`.
 The package supports the invited-account form for accounts with an enrolled
 password. Use the web client to accept an invitation. The Google and Microsoft
 callbacks on Windows are still tracked in
-[SCRUM-43](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-43).
+[SCRUM-66](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-66).
+
+## Windows CI
+
+Changes to the shared UI or Windows shell trigger a Windows build with
+synthetic endpoints. The workflow checks Rust formatting, builds the app
+and per-user installer, and records SHA-256 checksums in the job summary.
+It does not install the app or sign in to an external account.
