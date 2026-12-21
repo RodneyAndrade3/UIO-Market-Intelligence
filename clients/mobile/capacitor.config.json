@@ -1,0 +1,8 @@
+{
+  "appId": "ec.uio.marketintelligence",
+  "appName": "UIO Market Intelligence",
+  "webDir": "../../.local/native-client/dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

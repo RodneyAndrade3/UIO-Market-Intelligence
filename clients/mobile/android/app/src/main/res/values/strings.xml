@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">UIO Market Intelligence</string>
+    <string name="title_activity_main">UIO Market Intelligence</string>
+    <string name="package_name">ec.uio.marketintelligence</string>
+    <string name="custom_url_scheme">ec.uio.marketintelligence</string>
+</resources>
