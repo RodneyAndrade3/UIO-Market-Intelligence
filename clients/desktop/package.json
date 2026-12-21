@@ -1,0 +1,15 @@
+{
+  "name": "@uio/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build:frontend": "npm --prefix ../web run build:native",
+    "build": "npm run build:frontend && tauri build --bundles nsis"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

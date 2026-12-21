@@ -1,0 +1,75 @@
+name: Windows CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'clients/desktop/**'
+      - 'clients/web/**'
+      - '.github/workflows/windows-ci.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'clients/desktop/**'
+      - 'clients/web/**'
+      - '.github/workflows/windows-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows desktop and per-user installer
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: clients/desktop
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      CARGO_INCREMENTAL: '0'
+      VITE_API_ORIGIN: https://api.example.test
+      VITE_SUPABASE_URL: https://project.example.test
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_isolated_test_only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Check Rust formatting and locked dependencies
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Install web and desktop dependencies
+        run: |
+          npm ci --prefix ../web --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci --no-audit --no-fund
+      - name: Build the bundled login and NSIS installer
+        run: |
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code -- src-tauri/Cargo.lock
+      - name: Verify packaged outputs and record checksums
+        run: |
+          $config = Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json
+          if ($config.bundle.windows.nsis.installMode -ne 'currentUser') { throw 'Expected a per-user installer' }
+          $login = Join-Path src-tauri "$($config.build.frontendDist)/index.html"
+          if ((Get-Content -Raw $login) -notmatch '<title>UIO Market Intelligence</title>') { throw 'Missing login' }
+          $release = 'src-tauri/target/release'
+          $app = Get-Item "$release/uio-market-intelligence.exe" -ErrorAction Stop
+          $setup = @(Get-ChildItem "$release/bundle/nsis" -File -Filter '*x64-setup.exe' -ErrorAction Stop)
+          if ($setup.Count -ne 1) { throw 'Expected one x64 installer' }
+          foreach ($file in @($app, $setup[0])) {
+            $header = Get-Content -LiteralPath $file.FullName -AsByteStream -TotalCount 2
+            if ($header[0] -ne 77 -or $header[1] -ne 90) { throw "Invalid Windows binary $($file.Name)" }
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+            "- $($file.Name) SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+          }
