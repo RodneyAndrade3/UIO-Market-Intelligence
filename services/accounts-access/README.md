@@ -2,14 +2,15 @@
 
 Independent Java 25 / Spring Boot 4.2.0 service, built with Gradle 9.2.1. Domain
 rules use plain Java; application ports resolve accounts; inbound Spring Security
-and REST adapters verify sessions; JDBC accesses only `accounts_db`. No password
-storage or signup route is implemented. POST /api/v1/studies creates an owned Draft
+and REST adapters verify sessions; JDBC accesses only `accounts_db`. Supabase handles
+passwords. Optional enrollment verifies the current identity before creating a local owner. POST /api/v1/studies creates an owned Draft
 through the MS-02 gRPC contract; MS-01 never writes studies_db.
 
 `GET /api/v1/account` returns the verified internal `accountId` and current roles,
 with `Cache-Control: no-store`. Bearer headers are required. Health probes remain
 public management signals. POST /api/v1/studies requires STUDY_OWNER; authenticated
-GET /openapi.yaml serves its OpenAPI contract. Every other route is denied by default. MS-01 remains
+GET /openapi.yaml serves its OpenAPI contract. POST /api/v1/account/enrollment
+requires a signed bearer and an enabled enrollment method. MS-01 remains
 the sole public application facade; no public API is added to MS-02.
 
 ## Configuration and account approval
@@ -26,6 +27,17 @@ existing project's asymmetric signing configuration. The usual issuer is
 `<issuer>/.well-known/jwks.json`. URLs require HTTPS except explicit loopback
 development providers. Missing configuration prevents startup. Symmetric signing,
 unsigned tokens and an algorithm selected by the token itself are not supported.
+
+## Optional verified Google enrollment
+
+Approved users continue to use the current account lookup. Enable new Google
+owners separately with `uio.auth.google-enrollment=true` and set
+`uio.auth.enrollment-since` to the approved UTC launch instant for the environment.
+Keep that instant fixed on redeploy. Accounts created before it, unconfirmed
+identities, linked identities and disabled accounts require review. Use the
+same enrollment endpoint with an empty POST and the signed Supabase bearer.
+The server selects the provider from the current verified identity. An HTTP
+204 only indicates enrollment. Fetch the account to authorize access.
 
 ## Optional self-service email enrollment
 

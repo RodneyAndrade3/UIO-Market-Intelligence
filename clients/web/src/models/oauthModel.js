@@ -16,12 +16,20 @@ export function readOAuthCallback(location = globalThis.location, history = glob
   return invalid ? { error: true } : { code, flowId };
 }
 
-export function initializeOAuth(auth, callback) {
+export function initializeOAuth(auth, callback, attempt) {
+  const provider = attempt?.consume();
   if (!callback) return null;
   if (callback.error) return Promise.resolve(false);
-  // Run once outside React effects; cache only success, not the returned tokens.
+  // Retain no token. The stable PKCE flow is the only one marked for enrollment.
   return auth.exchangeCodeForSession(callback.code, callback.flowId ? { flowId: callback.flowId } : undefined)
-    .then(result => !result.error && Boolean(result.data?.session), () => false);
+    .then(result => {
+      const session = result.data?.session;
+      if (result.error || !session) return false;
+      if (provider && !callback.flowId && session.user?.id) {
+        return { provider, subject: session.user.id };
+      }
+      return true;
+    }, () => false);
 }
 
 export function createOAuthModel(auth, settings, request = fetch, origin = globalThis.location.origin) {
@@ -60,9 +68,11 @@ export function createOAuthModel(auth, settings, request = fetch, origin = globa
           && ['localhost', '127.0.0.1'].includes(callback.hostname)))) throw new Error('HTTPS required');
         const options = { redirectTo: callback.href };
         if (provider === 'azure') options.scopes = 'email';
+        settings.attempt?.begin(provider);
         const { error } = await auth.signInWithOAuth({ provider, options });
-        if (error && current === lifecycle) publish({ ...state, redirecting: false, message: oauthMessage });
+        if (error) throw error;
       } catch {
+        settings.attempt?.consume();
         if (current === lifecycle) publish({ ...state, redirecting: false, message: oauthMessage });
       }
     },

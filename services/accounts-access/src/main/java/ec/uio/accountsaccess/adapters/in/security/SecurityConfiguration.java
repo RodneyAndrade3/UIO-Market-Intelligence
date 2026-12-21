@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -89,8 +90,7 @@ public class SecurityConfiguration {
     // Only this POST may authenticate a verified JWT before the local account exists.
     @Bean
     @org.springframework.core.annotation.Order(1)
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
-            name = "uio.auth.email-enrollment", havingValue = "true")
+    @Conditional(EnrollmentSettings.Enabled.class)
     SecurityFilterChain enrollmentChain(HttpSecurity http) throws Exception {
         return http.securityMatcher("/api/v1/account/enrollment")
                 .csrf(csrf -> csrf.disable())
