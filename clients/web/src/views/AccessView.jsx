@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import googleMark from '../assets/google-mark.png';
 import microsoftMark from '../assets/microsoft-mark.png';
@@ -14,9 +14,16 @@ const providers = {
   azure: { name: 'Microsoft', mark: microsoftMark },
 };
 
-export function AccessView({ model, oauth }) {
+export function AccessView({ model, oauth, registrationEnabled = false, register }) {
   const { status, message, canSignOut, signIn, signOut } = useAuthViewModel(model);
   const providerState = useOAuthViewModel(oauth);
+
+  // The model clears its account immediately, before the provider finishes signing out.
+  const [closing, setClosing] = useState(false);
+  async function closeSession() {
+    setClosing(true);
+    try { await signOut(); } finally { setClosing(false); }
+  }
 
   if (status === 'authenticated') {
     return <main>
@@ -27,7 +34,7 @@ export function AccessView({ model, oauth }) {
         <h1>Mis estudios</h1>
         <p className="description">Tu acceso está confirmado.</p>
         <p>La creación de estudios estará disponible en el siguiente incremento.</p>
-        <button type="button" onClick={signOut}>Cerrar sesión</button>
+        <button type="button" onClick={closeSession}>Cerrar sesión</button>
       </section>
       <footer>La evidencia orienta. Tú tomas la decisión.</footer>
     </main>;
@@ -38,18 +45,38 @@ export function AccessView({ model, oauth }) {
       <img src={uioLogo} alt="UIO Market Intelligence" />
       <img className="sign-in__brand-lettering" src={uioLogo} alt="" />
     </a>
-    <SignInForm checking={status === 'loading'} message={message} canSignOut={canSignOut}
-      signIn={signIn} signOut={signOut} providerState={providerState} />
+    {registrationEnabled && (closing || (canSignOut && status === 'anonymous')) ? (
+      <section className="sign-in__content" aria-labelledby="session-title">
+        <h1 id="session-title">Sesión pendiente</h1>
+        {message && <p className="sign-in__feedback sign-in__feedback--error" role="alert">{message}</p>}
+        <p className="sign-in__description">Cierra la sesión anterior antes de ingresar o crear una cuenta.</p>
+        <button className="sign-in__submit" type="button" onClick={closeSession} disabled={closing}>
+          {closing ? 'Cerrando sesión…' : message.includes('cierre remoto') ? 'Reintentar cierre remoto' : 'Cerrar sesión'}
+        </button>
+      </section>
+    ) : (
+      <SignInForm checking={status === 'loading'} message={message} canSignOut={canSignOut}
+        signIn={signIn} signOut={signOut} providerState={providerState}
+        register={registrationEnabled ? register : undefined} />
+    )}
     <img className="sign-in__artwork" src={panecillo} alt="" />
   </main>;
 }
 
 AccessView.propTypes = {
+  registrationEnabled: PropTypes.bool,
+  register: PropTypes.func,
   model: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired, signOut: PropTypes.func.isRequired }).isRequired,
   oauth: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired }),
 };
 
-function SignInForm({ checking, message, canSignOut, signIn, signOut, providerState }) {
+function SignInForm({ checking, message, canSignOut, signIn, signOut, providerState, register }) {
+  const [mode, setMode] = useState('login');
+  const [confirmation, setConfirmation] = useState('');
+  const [registrationError, setRegistrationError] = useState('');
+  const emailInput = useRef(null);
+  const confirmationInput = useRef(null);
+  const registering = mode === 'register' && Boolean(register);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -57,31 +84,73 @@ function SignInForm({ checking, message, canSignOut, signIn, signOut, providerSt
   const loading = checking || submitting || providerState.redirecting;
   const remoteSignOutFailed = message.includes('cierre remoto');
 
+  const progress = registering ? 'Creando cuenta…' : 'Iniciando sesión…';
+  const mismatch = registering && registrationError && password !== confirmation;
+
+  function clearPassword() {
+    setPassword('');
+    setConfirmation('');
+    setShowPassword(false);
+  }
+
+  function switchMode(nextMode) {
+    clearPassword();
+    setRegistrationError('');
+    setMode(nextMode);
+    emailInput.current?.focus();
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (loading) return;
+    if (registering && password !== confirmation) {
+      setRegistrationError('Las contraseñas no coinciden.');
+      confirmationInput.current.focus();
+      return;
+    }
     const submittedPassword = password;
-    setPassword('');
-    setShowPassword(false);
+    clearPassword();
+    setRegistrationError('');
     setSubmitting(true);
     try {
-      await signIn(email, submittedPassword);
+      if (registering) {
+        const accepted = await register(email, submittedPassword).catch(() => false);
+        if (accepted) setMode('pending');
+        else setRegistrationError('No se pudo completar la solicitud. Inténtalo de nuevo.');
+      } else {
+        await signIn(email, submittedPassword);
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
+  if (register && mode === 'pending') {
+    return <section className="sign-in__content" aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Revisa tu correo</h1>
+      <p className="sign-in__description" role="status">
+        Si recibes un enlace de confirmación, ábrelo antes de iniciar sesión. Revisa también la carpeta de spam.
+      </p>
+      <button className="sign-in__secondary" type="button" onClick={() => switchMode('login')}>
+        Volver al inicio de sesión
+      </button>
+    </section>;
+  }
+
   return <section className="sign-in__content" aria-labelledby="sign-in-title">
-    <h1 id="sign-in-title">Inicia sesión</h1>
-    <p className="sign-in__description">Accede con tu cuenta invitada.</p>
+    <h1 id="sign-in-title">{registering ? 'Crea tu cuenta' : 'Inicia sesión'}</h1>
+    <p className="sign-in__description">
+      {registering ? 'Usa tu correo electrónico para registrarte.' :
+        register ? 'Accede a tus estudios de mercado.' : 'Accede con tu cuenta invitada.'}
+    </p>
     {checking && !submitting && <p className="sign-in__feedback" role="status">Comprobando acceso…</p>}
-    {message && <p className="sign-in__feedback sign-in__feedback--error" role="alert">{message}</p>}
+    {!registering && message && <p className="sign-in__feedback sign-in__feedback--error" role="alert">{message}</p>}
     <form className="sign-in__form" onSubmit={submit} aria-busy={loading}>
       <div className="sign-in__group">
         <label htmlFor="email">Correo electrónico</label>
         <div className="sign-in__field">
           <span className="sign-in__mail" aria-hidden="true" />
-          <input id="email" name="email" type="email" autoComplete="username" required value={email}
+          <input ref={emailInput} id="email" name="email" type="email" autoComplete="username" required value={email}
             onChange={event => setEmail(event.target.value)} disabled={loading} />
         </div>
       </div>
@@ -89,8 +158,8 @@ function SignInForm({ checking, message, canSignOut, signIn, signOut, providerSt
         <label htmlFor="password">Contraseña</label>
         <div className="sign-in__field">
           <input id="password" name="password" type={showPassword ? 'text' : 'password'}
-            autoComplete="current-password" required value={password}
-            onChange={event => setPassword(event.target.value)} disabled={loading} />
+            autoComplete={registering ? 'new-password' : 'current-password'} required value={password}
+            onChange={event => { setPassword(event.target.value); setRegistrationError(''); }} disabled={loading} />
           <button className="sign-in__toggle" type="button" aria-controls="password"
             aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
             onClick={() => setShowPassword(visible => !visible)} disabled={loading}>
@@ -98,17 +167,35 @@ function SignInForm({ checking, message, canSignOut, signIn, signOut, providerSt
           </button>
         </div>
       </div>
+      {registering && <div className="sign-in__group">
+        <label htmlFor="confirmation">Repite la contraseña</label>
+        <div className="sign-in__field">
+          <input ref={confirmationInput} id="confirmation" name="confirmation" type="password"
+            autoComplete="new-password" required value={confirmation} disabled={loading}
+            aria-invalid={Boolean(mismatch)} aria-describedby={mismatch ? 'registration-error' : undefined}
+            onChange={event => { setConfirmation(event.target.value); setRegistrationError(''); }} />
+        </div>
+        {registrationError && <p id="registration-error" role="alert" className="sign-in__feedback sign-in__feedback--error">
+          {registrationError}
+        </p>}
+      </div>}
       <button className="sign-in__submit" type="submit" disabled={loading}>
         {submitting && <span className="sign-in__spinner" aria-hidden="true" />}
-        {submitting ? 'Iniciando sesión…' : checking ? 'Comprobando…' : 'Iniciar sesión'}
+        {submitting ? progress : checking ? 'Comprobando…' : registering ? 'Crear cuenta' : 'Iniciar sesión'}
       </button>
     </form>
-    <span className="sign-in__sr-only" role="status">{submitting ? 'Iniciando sesión…' : ''}</span>
-    <OAuthAccess state={providerState} disabled={loading} />
+    <span className="sign-in__sr-only" role="status">{submitting ? progress : ''}</span>
+    {!registering && <OAuthAccess state={providerState} disabled={loading} />}
     {canSignOut && <button className="sign-in__secondary" type="button" onClick={signOut} disabled={loading}>
       {remoteSignOutFailed ? 'Reintentar cierre remoto' : 'Cerrar sesión'}
     </button>}
-    <p className="sign-in__help">Solicita una invitación si aún no tienes acceso.</p>
+    {register ? !canSignOut && <p className="sign-in__help">
+      {registering ? '¿Ya tienes cuenta?' : '¿Aún no tienes cuenta?'}{' '}
+      <button className="sign-in__switch" type="button" disabled={loading}
+        onClick={() => switchMode(registering ? 'login' : 'register')}>
+        {registering ? 'Iniciar sesión' : 'Crear cuenta'}
+      </button>
+    </p> : <p className="sign-in__help">Solicita una invitación si aún no tienes acceso.</p>}
   </section>;
 }
 
@@ -120,6 +207,7 @@ const providerStateProps = PropTypes.shape({
 });
 
 SignInForm.propTypes = {
+  register: PropTypes.func,
   checking: PropTypes.bool.isRequired,
   message: PropTypes.string.isRequired,
   canSignOut: PropTypes.bool.isRequired,

@@ -210,6 +210,14 @@
 .sign-in__providers img { flex: none; object-fit: contain; }
 .sign-in__content > .sign-in__secondary { margin-top: 1rem; }
 .sign-in__help { margin: 1rem 0 0; color: var(--sign-in-muted); text-align: center; font-size: 0.88rem; line-height: 1.45; }
+.sign-in .sign-in__switch {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.2rem;
+  background: transparent;
+  color: var(--sign-in-gold);
+  text-underline-offset: 0.2rem;
+}
+.sign-in .sign-in__switch:hover:not(:disabled) { text-decoration: underline; }
 .sign-in__feedback { margin: 0.8rem 0 0; color: var(--sign-in-muted); font-size: 0.9rem; line-height: 1.45; }
 .sign-in__feedback--error { padding-left: 0.65rem; border-left: 2px solid var(--sign-in-gold); color: #ffe3a4; }
 .sign-in__sr-only {
