@@ -40,6 +40,7 @@ export function createOAuthModel(auth, settings, request = fetch, origin = globa
   const publish = next => { state = next; listeners.forEach(listener => listener()); };
   async function discover() {
     try {
+      if (settings.nativeAvailable && !await settings.nativeAvailable()) return [];
       const response = await request(`${settings.url}/auth/v1/settings`, {
         headers: { apikey: settings.key }, cache: 'no-store',
       });
@@ -57,12 +58,24 @@ export function createOAuthModel(auth, settings, request = fetch, origin = globa
       const providers = await configuration;
       if (current === lifecycle) publish({ ...state, providers });
     },
-    stop() { ++lifecycle; },
+    stop() {
+      ++lifecycle;
+      if (settings.nativeLogin && state.redirecting) {
+        settings.cancel();
+        publish({ ...state, redirecting: false });
+      }
+    },
+    cancel: settings.cancel,
     async signIn(provider) {
       if (state.redirecting || !state.providers.includes(provider) || !providersAllowed.includes(provider)) return;
       const current = lifecycle;
       publish({ ...state, redirecting: true, message: '' });
       try {
+        if (settings.nativeLogin) {
+          await settings.nativeLogin(provider);
+          if (current === lifecycle) publish({ ...state, redirecting: false });
+          return;
+        }
         const callback = new URL('/access/callback', origin);
         if (!(callback.protocol === 'https:' || (callback.protocol === 'http:'
           && ['localhost', '127.0.0.1'].includes(callback.hostname)))) throw new Error('HTTPS required');
