@@ -20,12 +20,12 @@ import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class GoogleEnrollmentTest {
+class SocialEnrollmentTest {
     private static final ExternalIdentity SUBJECT = new ExternalIdentity("https://provider.example.test", UUID.randomUUID());
     private static final UUID ID = UUID.randomUUID();
     private static final String CUTOFF = "2025-01-02T00:00:00Z";
-    private static final EnrollmentSettings GOOGLE = new EnrollmentSettings(false, true, Instant.parse(CUTOFF));
-    private static final EnrollmentSettings EMAIL = new EnrollmentSettings(true, false, null);
+    private static final EnrollmentSettings GOOGLE = new EnrollmentSettings(false, true, false, Instant.parse(CUTOFF));
+    private static final EnrollmentSettings EMAIL = new EnrollmentSettings(true, false, false, null);
     private static final String SOURCE = """
             {"provider":"google","identity_id":"%s","user_id":"%s",
              "identity_data":{"email":"owner@example.test","email_verified":true}}
@@ -74,10 +74,29 @@ class GoogleEnrollmentTest {
         deny(USER, EnrollmentSettings.from(env));
         env.setProperty("uio.auth.enrollment-since", CUTOFF);
         assertThat(verify(USER, EnrollmentSettings.from(env))).isEqualTo(new ProviderIdentity("google", ID));
-        deny(USER, new EnrollmentSettings(true, false, Instant.parse(CUTOFF)));
+        deny(USER, new EnrollmentSettings(true, false, false, Instant.parse(CUTOFF)));
         String emailUser = USER.replace(SOURCE, SOURCE.replace("google", "email"));
         deny(emailUser, GOOGLE);
         assertThat(verify(emailUser, EMAIL)).isEqualTo(new ProviderIdentity("email", ID));
+    }
+
+    @Test void microsoftRequiresIndependentOptInAndVerifiedAzureIdentity() {
+        var env = new MockEnvironment();
+        env.setProperty("uio.auth.microsoft-enrollment", "true");
+        String microsoft = USER.replace(SOURCE, SOURCE.replace("google", "azure"));
+        deny(microsoft, EnrollmentSettings.from(env));
+        env.setProperty("uio.auth.enrollment-since", CUTOFF);
+        var policy = EnrollmentSettings.from(env);
+        assertThat(verify(microsoft, policy)).isEqualTo(new ProviderIdentity("azure", ID));
+        deny(USER, policy);
+        deny(microsoft, GOOGLE);
+        deny(microsoft.replace(CUTOFF, "2024-03-01T01:00:00Z"), policy);
+        deny(microsoft.replace("azure", "microsoft"), policy);
+        deny(microsoft.replace("owner@example.test", "pilot@uce.edu.ec")
+                .replace("email_verified", "unverified"), policy);
+        deny(microsoft.replace("true", "false"), policy);
+        deny(microsoft.replace("true", "\"true\""), policy);
+        deny(USER.replace(SOURCE, SOURCE + "," + SOURCE.replace("google", "azure")), policy);
     }
 
     @Test void rejectsOlderUnconfirmedAnonymousOrLinkedIdentities() {

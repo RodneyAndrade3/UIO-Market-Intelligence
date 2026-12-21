@@ -133,6 +133,7 @@ class AccountMigrationTest {
         isolated.put("uio.auth.user-uri", "http://127.0.0.1:" + server.getAddress().getPort() + "/user");
         isolated.put("uio.auth.email-enrollment", "true");
         isolated.put("uio.auth.google-enrollment", "true");
+        isolated.put("uio.auth.microsoft-enrollment", "true");
         isolated.put("uio.auth.enrollment-since", "2026-01-01T00:00:00Z");
         isolated.put("uio.auth.publishable-key", "sb_publishable_test_only");
         try (var app = new SpringApplicationBuilder(AccountsAccessApplication.class).initializers(application ->
@@ -186,7 +187,7 @@ class AccountMigrationTest {
             // Identical display email cannot attach a new identity to an approved owner.
             var emailOwnerId = jdbc.queryForObject("SELECT account_id FROM accounts.external_identity WHERE subject=?",
                     UUID.class, owner.subject());
-            for (String name : java.util.List.of("google")) {
+            for (String name : java.util.List.of("google", "azure")) {
                 providerName.set(name);
                 var external = new ExternalIdentity(identity.issuer(), UUID.randomUUID());
                 var authorization = "Bearer " + signedToken(key, external).serialize();

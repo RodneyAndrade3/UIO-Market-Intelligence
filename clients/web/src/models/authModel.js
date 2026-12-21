@@ -95,22 +95,24 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       unsubscribe = () => data.subscription.unsubscribe();
       const initial = generation;
       try {
-        let googleSubject;
+        let socialSubject;
         if (options.initialization) {
           const initialized = await options.initialization;
           if (stopped || life !== lifecycle || initial !== generation) return;
           if (!initialized) return anonymous(messages.oauth);
-          if (!callbackConsumed && options.googleEnrollment === true && initialized.provider === 'google') {
-            googleSubject = initialized.subject;
+          const providerEnabled = (initialized.provider === 'google' && options.googleEnrollment === true)
+            || (initialized.provider === 'azure' && options.microsoftEnrollment === true);
+          if (!callbackConsumed && providerEnabled) {
+            socialSubject = initialized.subject;
           }
           callbackConsumed = true;
           authReady = true;
         }
         const { data: sessionData, error } = await auth.getSession();
         if (stopped || life !== lifecycle || initial !== generation) return;
-        const googleLogin = Boolean(googleSubject) && googleSubject === sessionData?.session?.user?.id;
+        const socialLogin = Boolean(socialSubject) && socialSubject === sessionData?.session?.user?.id;
         if (error) anonymous(messages.expired);
-        else await checkSession(sessionData.session, googleLogin);
+        else await checkSession(sessionData.session, socialLogin);
       } catch { if (!stopped && life === lifecycle && initial === generation) anonymous(messages.unavailable); }
     },
     stop() { stopped = true; ++lifecycle; ++authOperation; ++generation; clearTimer(); unsubscribe?.(); },

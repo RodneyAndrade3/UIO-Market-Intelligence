@@ -26,7 +26,7 @@ async function begin(provider = 'google', error = null) {
   oauth.stop();
 }
 
-async function complete({ code = '?code=example&provider=google', now = 1, enabled = true, session = owner,
+async function complete({ code = '?code=example&provider=google', now = 1, enabled = true, microsoftEnrollment = false, session = owner,
   exchangeError = null, initialResponse = unknown, postStatus = 204 } = {}) {
   const next = createOAuthStorage('project', sessionStorage, () => now);
   const callback = readOAuthCallback({ href: 'https://app.example.test/access/callback' + code }, { replaceState() {} });
@@ -39,7 +39,7 @@ async function complete({ code = '?code=example&provider=google', now = 1, enabl
   const initialization = initializeOAuth(auth, callback, next.attempt);
   const request = vi.fn().mockResolvedValueOnce(initialResponse).mockResolvedValueOnce({ status: postStatus })
     .mockResolvedValueOnce(approved).mockResolvedValue(unknown);
-  const model = createAuthModel(auth, request, globalThis, { initialization, googleEnrollment: enabled, emailEnrollment: true });
+  const model = createAuthModel(auth, request, globalThis, { initialization, googleEnrollment: enabled, microsoftEnrollment, emailEnrollment: true });
   const first = model.start(); model.stop();
   await Promise.all([first, model.start()]);
   return { auth, model, request, refresh: () => event('TOKEN_REFRESHED', owner) };
@@ -85,6 +85,27 @@ it.each(['azure', 'missing', 'expired', 'disabled', 'failed-start', 'other-user'
     model.stop();
   }
 );
+
+it.each([
+  ['azure', true, 'authenticated'], ['azure', false, 'anonymous'], ['google', true, 'anonymous'],
+])('enables %s independently with Microsoft enrollment %s', async (provider, microsoftEnrollment, expected) => {
+  await begin(provider);
+  // The query string and editable metadata deliberately claim Google.
+  const { model, request } = await complete({ enabled: false, microsoftEnrollment });
+  expect(model.getSnapshot().status).toBe(expected);
+  expect(request).toHaveBeenCalledTimes(expected === 'authenticated' ? 3 : 1);
+  model.stop();
+});
+
+it.each(['?error=access_denied', '?code=one&code=two'])('cancels Microsoft enrollment for %s', async code => {
+  await begin('azure');
+  const { model, request } = await complete({ code, microsoftEnrollment: true });
+  expect(request).not.toHaveBeenCalled();
+  model.stop();
+  const replay = await complete({ microsoftEnrollment: true });
+  expect(replay.request).toHaveBeenCalledTimes(1);
+  replay.model.stop();
+});
 
 it.each(['google', 'azure'])('preserves the existing approved %s login', async provider => {
   await begin(provider);

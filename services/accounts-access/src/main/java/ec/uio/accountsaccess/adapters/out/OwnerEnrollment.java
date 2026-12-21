@@ -27,7 +27,7 @@ public class OwnerEnrollment {
 
     @Transactional
     public void enroll(ExternalIdentity identity, ProviderIdentity verified) {
-        if (!Set.of("email", "google").contains(verified.provider())) throw new ResolveAccount.AccountUnavailable();
+        if (!Set.of("email", "google", "azure").contains(verified.provider())) throw new ResolveAccount.AccountUnavailable();
         // Serialize first access for this subject. A conflicting provider ID also rolls back the new account.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 rs -> { }, identity.issuer() + "/" + identity.subject());
