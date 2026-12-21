@@ -2,6 +2,10 @@
   "appId": "ec.uio.marketintelligence",
   "appName": "UIO Market Intelligence",
   "webDir": "../../.local/native-client/dist",
+  "android": {
+    "loggingBehavior": "none",
+    "webContentsDebuggingEnabled": false
+  },
   "server": {
     "androidScheme": "https"
   }
