@@ -77,6 +77,7 @@ public final class EvidenceRpc extends SourcesEvidenceGrpc.SourcesEvidenceImplBa
                 Manual body = body(request, Manual.class);
                 yield reply(200, service.enter(access, id, body.sourceId(), body.value()));
             }
+            case LIST_ITEMS -> reply(200, service.list(access));
             case READ -> reply(200, service.read(access, id));
             case REVIEW -> {
                 Review body = body(request, Review.class);

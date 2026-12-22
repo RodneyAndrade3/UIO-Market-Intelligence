@@ -18,6 +18,7 @@ enum Action {
   QUEUE_PUBLICATION = 9;
   READ_PUBLICATION = 10;
   RETRY_PUBLICATION = 11;
+  LIST_ITEMS = 12;
 }
 
 message EvidenceStudyRevision {

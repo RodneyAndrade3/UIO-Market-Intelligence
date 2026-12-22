@@ -28,6 +28,17 @@ public class JdbcStudyStore implements StudyStore {
                           @Value("${uio.environment:local}") String environment) {
         this.jdbc = jdbc; this.transaction = transaction; this.environment = environment;
     }
+    @Override public java.util.List<DraftStudy> list(UUID owner, int offset) {
+        return jdbc.query("""
+                SELECT * FROM studies.study WHERE owner_account_id = ?
+                ORDER BY created_at DESC, id DESC LIMIT 51 OFFSET ?
+                """, (rs, row) -> new DraftStudy(rs.getObject("id", UUID.class), owner, rs.getString("state"),
+                rs.getString("business_idea"), rs.getString("objective"), rs.getString("geographic_reference"),
+                rs.getInt("geographic_version"), rs.getString("coverage"), rs.getString("geographic_status"),
+                rs.getBoolean("synthetic"), rs.getString("proposed_audience"), rs.getString("audience_status"),
+                rs.getTimestamp("created_at").toInstant()), owner, offset);
+    }
+
     @Override public Result create(StudyCommand command, ScopeCatalog.Scope scope) {
         // Hash only the versioned business input; identity/key scope the receipt, correlation may change.
         String hash = hash(json.writeValueAsString(new Input(command.businessIdea(), command.objective(),

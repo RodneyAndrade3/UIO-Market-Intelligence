@@ -7,6 +7,7 @@ import "study_authorization.proto";
 
 // Only the authenticated MS-01 workload may call this service.
 service Geography {
+  rpc ListEstablishments(uio.studies.v1.StudyAccess) returns (GeographyRepresentation);
   rpc GetScope(uio.studies.v1.StudyAccess) returns (uio.studies.v1.AuthorizedStudyScope);
   rpc Discover(DiscoverRequest) returns (GeographyRepresentation);
   rpc GetDiscovery(GeographyResourceRequest) returns (GeographyRepresentation);

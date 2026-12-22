@@ -1,10 +1,10 @@
 # Web access client
 
-Minimal React/MVVM access form and initial protected study view. Supabase Auth
+Shared React/MVVM sign-in and protected dashboard for web, Android and Windows. Supabase Auth
 owns credential verification and token renewal. MS-01 must accept the bearer
-session before the protected view appears; there is no study-creation control.
+session before the dashboard appears. Only STUDY_OWNER accounts can create or list studies.
 Loading, invalid credentials, expired/rejected sessions, unavailable backend and
-remote sign-out failure have explicit states. There is no public signup.
+remote sign-out failure have explicit states. Public registration is opt-in.
 Enabled Google and Microsoft providers add their respective “Continuar con”
 buttons; unavailable providers do not block the invited-account form.
 
@@ -83,7 +83,7 @@ Provider reference: [Supabase JavaScript sign-out](https://supabase.com/docs/ref
 The [foundation acceptance runner](../../docs/local-development.md#foundation-acceptance)
 adds real Chromium navigation against an isolated signed synthetic provider and the
 packaged services. Screenshots and JUnit distinguish browser login/protected-view
-checks from REST creation, which has no web screen yet. Playwright is exactly locked
+checks from REST creation, also available through the dashboard. Playwright is exactly locked
 as development tooling. This does not replace real provider/institutional acceptance.
 
 ## Native build
@@ -92,7 +92,7 @@ Run `npm run build:native` from `clients/web` to build the shared UI into
 `.local/native-client/dist/` at the repository root. In addition to the public
 Supabase settings, set `VITE_API_ORIGIN` to the HTTPS origin of the API gateway
 that exposes MS-01. The gateway must allow the actual Android and Windows origins
-and the Authorization header in CORS. The build rejects a missing or invalid
+and GET/POST preflights for Authorization, Content-Type, Idempotency-Key, X-Study-Version, X-Study-Control-Epoch, X-Study-Scope and X-Study-Scope-Version. The build rejects a missing or invalid
 API origin. The account check sends the token only to that HTTPS URL, with
 cross-origin cookies and redirects disabled. A successful Supabase sign-in
 still requires MS-01 authorization before the protected view appears.
@@ -171,3 +171,41 @@ The shared app accepts a code only for the original destination and state. It
 uses the locally stored Supabase flow identifier for exchange and requests the
 current account from MS-01. A new enrollment is followed by a fresh account
 lookup. No browser callback directly grants access.
+
+## Dashboard (SCRUM-50)
+
+MS-01 checks the session and requests owned studies through MS-02. Pages contain
+up to 50 studies, most recent first. The selection lasts for the current session.
+New studies use the existing synthetic Quito v1 coffee-shop catalog. Searches
+run on explicit confirmation. The local SVG plots WGS84 coordinates relative
+to the authorized center, without contacting external tile servers. It is a
+schematic, with no street data. Only MS-03 determines eligibility.
+
+The panel counts current non-rejected competitors and visible non-discarded
+price and supplier evidence, including records awaiting review. Supplier
+entries count quotes, not distinct commercial entities. Each feed prioritizes
+pending items and caps the preview at 100. The UI indicates truncation and
+missing services. A review requires a reason, the current item version and
+study revision. The report summarizes these same records. There is no deployment
+or commercial publication as part of the dashboard.
+
+### Local verification
+
+For isolated tests only, set the following environment variables before building
+both clients from the repository root. Never distribute these test builds.
+Use local Node, Chromium for Playwright, Docker, Java 25 and cached Gradle dependencies.
+
+```powershell
+$env:VITE_SUPABASE_URL = 'https://auth.example.test'
+$env:VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dashboard_fixture'
+$env:VITE_API_ORIGIN = 'https://gateway.example.test'
+npm.cmd --prefix clients/web run build
+npm.cmd --prefix clients/web run build:native
+node scripts/dashboard_browser.cjs
+python scripts/test_dashboard.py
+```
+
+The first runner uses controlled HTTP responses at five browser sizes and saves
+screenshots under `.local/dashboard`. The second routes the built web client
+to four local services, disposable stores and a synthetic identity provider.
+Neither runner installs native applications or accesses QA.

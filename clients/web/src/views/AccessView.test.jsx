@@ -13,7 +13,8 @@ it('renders a labelled sign-in form, a protected view after approval, and sign-o
     signInWithPassword: vi.fn(async () => ({ data: { session: { access_token: 'ui-test-only', expires_at: Math.floor(Date.now() / 1000) + 300 } } })),
     signOut: vi.fn(async () => ({ error: null })),
   };
-  const request = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  const request = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ studies: [], hasMore: false }) }))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(<AccessView model={createAuthModel(auth, request)} />);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Iniciar sesión' }).disabled).toBe(false));
   expect(screen.queryByRole('button', { name: 'Crear cuenta' })).toBeNull();
@@ -32,10 +33,31 @@ it('renders a labelled sign-in form, a protected view after approval, and sign-o
   expect(screen.getByLabelText('Contraseña').disabled).toBe(true);
   finish({ ok: true, status: 200, json: async () => ({ accountId: 'ui-test-account', roles: ['STUDY_OWNER'] }) });
   await screen.findByRole('heading', { name: 'Mis estudios' });
-  expect(screen.queryByRole('button', { name: 'Crear estudio' })).toBeNull();
+  await screen.findByText('Aún no has creado estudios.');
+  expect(screen.getByRole('button', { name: 'Nuevo estudio' })).toBeTruthy();
+  expect(request).toHaveBeenLastCalledWith('/api/v1/studies?offset=0',
+    expect.objectContaining({ headers: { Authorization: 'Bearer ui-test-only' } }));
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
   await screen.findByRole('heading', { name: 'Inicia sesión' });
   expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(screen.queryByRole('button', { name: 'Nuevo estudio' })).toBeNull();
+});
+
+it('allows a verified non-owner to sign out without requesting private studies', async () => {
+  const auth = {
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    getSession: async () => ({ data: { session: { access_token: 'test-operator', expires_at: Math.floor(Date.now() / 1000) + 300 } } }),
+    signOut: vi.fn(async () => ({ error: null })),
+  };
+  const request = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ accountId: 'operator', roles: ['OPERATOR'] }) }));
+  render(<AccessView model={createAuthModel(auth, request)} registrationEnabled register={vi.fn()} />);
+  await screen.findByText(/Esta cuenta no tiene el rol/);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Nuevo estudio' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ver pendientes' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+  await screen.findByRole('heading', { name: 'Inicia sesión' });
+  expect(screen.getByRole('button', { name: 'Crear cuenta' })).toBeTruthy();
 });
 
 it('shows a pending state without suggesting a simulated login is available', () => {

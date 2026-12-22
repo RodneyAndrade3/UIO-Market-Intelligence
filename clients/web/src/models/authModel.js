@@ -1,3 +1,5 @@
+import { createStudyClient } from './studyClient.js';
+
 export const messages = Object.freeze({
   invalid: 'No se pudo iniciar sesión. Revisa tus credenciales y tu invitación.',
   expired: 'Tu sesión expiró. Inicia sesión de nuevo.',
@@ -12,6 +14,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   const accountEndpoint = options.accountEndpoint ?? '/api/v1/account';
   const transport = options.accountEndpoint ? { redirect: 'error', credentials: 'omit' } : {};
   let state = { status: 'loading', account: null, message: '', canSignOut: false };
+  let studies;
   let generation = 0;
   let authOperation = 0;
   let lifecycle = 0;
@@ -26,6 +29,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   const clearTimer = () => timers.clearTimeout(expiryTimer);
   const anonymous = (message = '', canSignOut = false) => {
     clearTimer();
+    studies = undefined;
     publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
@@ -64,6 +68,10 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       const account = await response.json();
       if (stopped || current !== generation) return;
       if (session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
+      studies = createStudyClient(request, accountEndpoint, session,
+        () => !stopped && generation === current && state.status === 'authenticated'
+          && session.expires_at * 1000 > Date.now(),
+        () => { ++generation; anonymous(messages.expired, true); });
       publish({ status: 'authenticated', account, message: '', canSignOut: true });
       expiryTimer = timers.setTimeout(() => { ++generation; anonymous(messages.expired, true); },
         session.expires_at * 1000 - Date.now());
@@ -71,6 +79,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   }
 
   return {
+    get studies() { return state.status === 'authenticated' ? studies : undefined; },
     getSnapshot: () => state,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
     async start() {

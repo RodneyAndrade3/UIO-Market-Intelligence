@@ -33,8 +33,8 @@ const folder = process.env.FOUNDATION_OUTPUT;
       await page.getByLabel('Contraseña', { exact: true }).fill(process.env.SYNTHETIC_PASSWORD);
       await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
       await page.getByRole('heading', { name: 'Mis estudios' }).waitFor();
-      assert.ok(await page.getByText('Tu acceso está confirmado.').isVisible());
-      assert.ok(await page.getByText('La creación de estudios estará disponible en el siguiente incremento.').isVisible());
+      await page.getByRole('button', { name: 'Nuevo estudio', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).waitFor();
       await page.screenshot({ path: path.join(folder, 'protected-view.png') });
     });
     await check('api_creation_after_browser_login_and_visible_local_notification', async () => {
