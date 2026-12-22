@@ -184,6 +184,17 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['qa-baseline-deploy'], 'false')
         self.assertTrue(all(result[job] == 'true' for job in JOBS))
 
+    def test_redirect_review_files_only_use_tooling_and_never_trigger_deployment_alone(self):
+        paths = ['docs/qa-sign-in-redirects.md', 'scripts/qa_redirects.py', 'scripts/ci_qa_redirects_test.py']
+        result = select(paths)
+        self.assertTrue(all(result[job] == 'false' for job in JOBS))
+        with patch('ci_scope.changed_paths', return_value=paths):
+            qa = plan('push', {}, 'refs/heads/qa')
+            self.assertTrue(all(qa[job] == 'true' for job in JOBS))
+            self.assertEqual(qa['qa-baseline-deploy'], 'false')
+        with patch('ci_scope.changed_paths', return_value=paths + ['services/accounts-access/build.gradle']):
+            self.assertEqual(plan('push', {}, 'refs/heads/qa')['qa-baseline-deploy'], 'true')
+
     def test_mixed_qa_promotion_preserves_the_ordinary_deployment(self):
         expansion = 'infra/terraform/qa/expansion-ec2/compute.tf'
         for path in ('services/accounts-access/build.gradle', 'services/studies/build.gradle',
