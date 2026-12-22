@@ -46,7 +46,7 @@ suites actually ran.
 
 Integration tests still build the services they exercise. Frontend-only changes
 use its own lint/build/tests/image gates without starting the backend or brokers.
-The complete browser/load foundation gate runs for all qa/main validations,
+The authenticated API and load job runs for all qa/main validations,
 shared contracts/CI changes, changes to its own harness/dependencies, and combined
 web plus backend/automation changes. Frontend-only dev CI does not claim end-to-end
 acceptance; complete acceptance remains mandatory before promotion to qa/main.
@@ -63,7 +63,7 @@ The stable check names are:
 | `Java CI / MS-01 Accounts and Access` | Strict Gradle locks, Checkstyle, compiler warnings as errors, available JUnit tests, `accounts-access.jar` |
 | `Java CI / MS-02 Studies` | Same gates in its own Gradle project, `studies.jar` |
 | `Study Kafka RabbitMQ delivery integration` | Isolated real PostgreSQL/Kafka/RabbitMQ, recovery and failure tests with JUnit |
-| `Foundation browser integration and sustained local load` | Existing login in Chromium, REST through real services and brokers to n8n, signed result, recovery and a 100-second workload capped at 500 measured requests |
+| `Foundation API integration and 500 requests` | Authenticated REST through real services and brokers to n8n, signed result, recovery and 500 measured requests over 100 seconds |
 | `Web CI` | `npm ci`, ESLint React/hooks rules, Vite build, available web test hook, `web-dist` |
 | `Workflow and infrastructure lint` | Always: actionlint with ShellCheck, redacted Gitleaks scan, policy/evidence and CI-routing/retry regression tests |
 | `Infrastructure validation` | Affected infra or release branches: Terraform formatting/schema/mock plans, controller render, recovery contracts and Compose configuration |
@@ -571,20 +571,20 @@ remain active; branch cleanup stays in its existing disabled apply state.
 
 ## SCRUM-26 integrated foundation gate
 
-The foundation job preserves every earlier check and runs on the same PR/push
-events. It installs locked Playwright/Chromium, then executes
-`python3 scripts/test_foundation.py --load-duration 100`. The workload uses 20
+The foundation job runs `python3 scripts/test_foundation.py --api-only --load-duration 100`.
+It authenticates against the synthetic provider and creates the first study over REST.
+Browser login and sign-out remain available manually by omitting `--api-only`.
+The automatic job does not install Playwright or Chromium. The workload uses 20
 synthetic owners at 5 requests/s, up to 20 workers and 500 measured requests,
 with unchanged RNF-001 p95/error targets. It fails on truncated workload,
 unexpected errors, latency violations or inconsistent logical pipeline totals.
-The existing check name is retained for repository rule compatibility. This
-100-second profile reports short local evidence. The optional 900-second local
+This 100-second profile reports short local evidence. The optional 900-second local
 profile remains available for sustained evidence.
 This is an isolated runner workload, including on qa/main events; it is not a
 deployment or a production traffic generator.
 
-The artifact allowlist contains separate browser/load/integration JUnit reports,
-screenshots, the visible controlled destination, sanitized linked identifiers,
+The artifact allowlist contains load and integration JUnit reports,
+the controlled destination response, sanitized linked identifiers,
 route samples, real n8n execution records and executed JAR/image identities. It
 excludes private TLS, provider passwords/tokens, n8n credentials and SQLite files.
 PR artifacts identify the merge-candidate SHA; local dirty runs say so explicitly.

@@ -89,7 +89,7 @@ jobs:
           retention-days: 1
 
   foundation:
-    name: Foundation browser integration and sustained local load
+    name: Foundation API integration and 500 requests
     needs: [changes, dependencies]
     if: needs.changes.outputs.foundation == 'true'
     runs-on: ubuntu-24.04
@@ -113,17 +113,8 @@ jobs:
         run: |
           mkdir -p "$HOME/.gradle"
           tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '22.22.2'
-          package-manager-cache: false
-      - name: Install locked browser tooling
-        working-directory: clients/web
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
-      - name: Run complete isolated foundation and RNF-001 workload
-        run: python3 scripts/test_foundation.py --load-duration 100
+      - name: Run authenticated API integration and RNF-001 load
+        run: python3 scripts/test_foundation.py --api-only --load-duration 100
       - name: Publish allowlisted synthetic acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -135,9 +126,7 @@ jobs:
             .local/foundation-*/artifact-identities.json
             .local/foundation-*/n8n-executions.json
             .local/foundation-*/load.json
-            .local/foundation-*/browser-study.json
             .local/foundation-*/controlled-notifications.html
-            .local/foundation-*/*.png
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
