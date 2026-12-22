@@ -44,6 +44,11 @@ class GeographyController {
         this.geography = geography;
     }
 
+    @GetMapping("/establishments")
+    ResponseEntity<?> establishments(@AuthenticationPrincipal Account actor, @PathVariable UUID studyId) {
+        return representation(client().listEstablishments(access(actor, studyId).build()), 200);
+    }
+
     @GetMapping("/scope")
     ResponseEntity<?> scope(@AuthenticationPrincipal Account actor, @PathVariable UUID studyId) {
         var result = client().getScope(access(actor, studyId).build());

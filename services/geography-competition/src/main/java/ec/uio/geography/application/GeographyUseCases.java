@@ -139,6 +139,14 @@ public final class GeographyUseCases {
         return result;
     }
 
+    public record Locations(List<Establishment> items, boolean truncated) {}
+
+    public Locations listEstablishments(Access access) {
+        Scope scope = scope(access);
+        var rows = store.latest(scope.studyId(), scope.activityCode());
+        return new Locations(rows.stream().limit(100).toList(), rows.size() > 100);
+    }
+
     public Establishment getEstablishment(Access access, UUID id) {
         return establishment(scope(access), id);
     }

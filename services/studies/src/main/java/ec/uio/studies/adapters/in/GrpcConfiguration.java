@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Configuration;
 public class GrpcConfiguration {
     @Bean CreateStudy createStudy(ScopeCatalog scopes, StudyStore store) { return new CreateStudy(scopes, store); }
     @Bean(initMethod = "start", destroyMethod = "shutdownNow")
-    Server studiesGrpcServer(CreateStudy useCase, NotificationResults results, StudyScopeLookup studyLookup,
+    Server studiesGrpcServer(StudyStore store, CreateStudy useCase, NotificationResults results, StudyScopeLookup studyLookup,
                              ScopeCatalog scopes, @Value("${uio.grpc.port:9091}") int port,
                              @Value("${uio.grpc.certificate}") File certificate,
                              @Value("${uio.grpc.private-key}") File privateKey,
@@ -28,7 +28,7 @@ public class GrpcConfiguration {
         var tls = GrpcSslContexts.forServer(certificate, privateKey).trustManager(trustCertificate)
                 .clientAuth(ClientAuth.REQUIRE).build();
         return NettyServerBuilder.forPort(port).sslContext(tls).maxInboundMessageSize(32 * 1024)
-                .addService(ServerInterceptors.intercept(new StudiesGrpcService(useCase, results),
+                .addService(ServerInterceptors.intercept(new StudiesGrpcService(useCase, results, store),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-01")))
                 .addService(ServerInterceptors.intercept(new StudyAuthorizationGrpcService(studyLookup, scopes),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-03", "spiffe://uio/ms-04"))).build();

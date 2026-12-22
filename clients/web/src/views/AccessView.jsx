@@ -7,6 +7,7 @@ import uioLogo from '../assets/uio-logo.png';
 import { lifecycleModelProps } from './modelPropTypes.js';
 import { useAuthViewModel } from '../viewmodels/useAuthViewModel.js';
 import { useOAuthViewModel } from '../viewmodels/useOAuthViewModel.js';
+import { Dashboard } from './Dashboard.jsx';
 import './sign-in.css';
 
 const providers = {
@@ -15,7 +16,7 @@ const providers = {
 };
 
 export function AccessView({ model, oauth, registrationEnabled = false, register }) {
-  const { status, message, canSignOut, signIn, signOut } = useAuthViewModel(model);
+  const { status, account, message, canSignOut, signIn, signOut } = useAuthViewModel(model);
   const providerState = useOAuthViewModel(oauth);
 
   // The model clears its account immediately, before the provider finishes signing out.
@@ -26,18 +27,8 @@ export function AccessView({ model, oauth, registrationEnabled = false, register
   }
 
   if (status === 'authenticated') {
-    return <main>
-      <header><a className="brand" href="/" aria-label="UIO, inicio">UIO<span>Market Intelligence</span></a>
-        <span className="location">Quito, Ecuador</span></header>
-      <section className="access">
-        <p className="eyebrow">Tu espacio de investigación</p>
-        <h1>Mis estudios</h1>
-        <p className="description">Tu acceso está confirmado.</p>
-        <p>La creación de estudios estará disponible en el siguiente incremento.</p>
-        <button type="button" onClick={closeSession}>Cerrar sesión</button>
-      </section>
-      <footer>La evidencia orienta. Tú tomas la decisión.</footer>
-    </main>;
+    return <Dashboard key={account.accountId} client={model.studies}
+      owner={account.roles.includes('STUDY_OWNER')} signOut={closeSession} />;
   }
 
   return <main className="sign-in">
@@ -66,7 +57,7 @@ export function AccessView({ model, oauth, registrationEnabled = false, register
 AccessView.propTypes = {
   registrationEnabled: PropTypes.bool,
   register: PropTypes.func,
-  model: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired, signOut: PropTypes.func.isRequired }).isRequired,
+  model: PropTypes.shape({ ...lifecycleModelProps, studies: PropTypes.object, signIn: PropTypes.func.isRequired, signOut: PropTypes.func.isRequired }).isRequired,
   oauth: PropTypes.shape({ ...lifecycleModelProps, signIn: PropTypes.func.isRequired }),
 };
 

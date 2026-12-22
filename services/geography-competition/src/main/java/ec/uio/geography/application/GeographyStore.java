@@ -15,6 +15,7 @@ public interface GeographyStore {
     int countDiscoveries(UUID owner, UUID study, Instant since);
     void saveDiscovery(UUID owner, Discovery discovery);
     Optional<Discovery> discovery(UUID study, UUID id);
+    java.util.List<Establishment> latest(UUID study, String category);
     Optional<Establishment> establishment(UUID study, UUID id);
     void insertCandidate(Establishment value);
     void appendEstablishment(Establishment value);
