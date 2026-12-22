@@ -36,6 +36,8 @@ QA_NON_DEPLOYMENT_FILES = frozenset({
     '.github/workflows/qa-expansion-infrastructure.yml',
     '.github/workflows/qa-four-service-release.yml',
     '.github/workflows/service-ci.yml',
+    '.github/workflows/geography-ci.yml',
+    '.github/workflows/sources-evidence-ci.yml',
     'docs/demo-learner-lab.md',
     'docs/qa-four-service-release.md',
     'infra/terraform/qa/deploy_qa_expansion.py',
@@ -50,7 +52,43 @@ QA_NON_DEPLOYMENT_FILES = frozenset({
 QA_NON_DEPLOYMENT_ROOTS = ('infra/terraform/qa/expansion-ec2/', *DEMO_INFRASTRUCTURE_ROOTS)
 
 
-def select(paths, full=False):
+# Only these exact files can narrow service-level integration checks on dev.
+# New files, shared security, database tests and provider changes retain the broad gates.
+ACCOUNT_CONTROLLER = 'services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/in/'
+FOCUSED_CONTROLLERS = {
+    ACCOUNT_CONTROLLER + 'NotificationCallbackController.java': {'notification'},
+    ACCOUNT_CONTROLLER + 'EvidenceController.java': {'evidence-load'},
+    # The evidence fixture also requests the geography scope.
+    ACCOUNT_CONTROLLER + 'GeographyController.java': {'geography-check', 'evidence-load'},
+}
+UNIT_ONLY = {
+    'services/accounts-access/src/test/java/ec/uio/accountsaccess/' + name + '.java': 'accounts-access'
+    for name in ('AuthenticationTest', 'NotificationSignatureTest', 'StudyAccessPolicyTest')
+}
+UNIT_ONLY['services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java'] = 'studies'
+EXTRA_GATES = ('geography-check', 'evidence-check', 'evidence-load')
+
+
+def is_documentation(path):
+    return path.startswith('docs/') or path.endswith('.md') or path in ('LICENSE', '.gitignore')
+
+
+def expansion_checks(paths, full):
+    """Further narrow the two path-filtered workflows only for known isolated changes."""
+    needed = set()
+    if full or not paths:
+        return dict.fromkeys(EXTRA_GATES, 'true')
+    for path in paths:
+        if path in UNIT_ONLY or is_documentation(path):
+            continue
+        if path not in FOCUSED_CONTROLLERS:
+            return dict.fromkeys(EXTRA_GATES, 'true')
+        needed.update(FOCUSED_CONTROLLERS[path])
+    return {gate: str(gate in needed).lower() for gate in EXTRA_GATES}
+
+
+def select(paths, full=False, *, dev_push=False):
+    paths = list(paths)
     flags = {job: False for job in JOBS}
     services, images = set(), set()
 
@@ -64,8 +102,19 @@ def select(paths, full=False):
     for path in paths:
         if path.startswith('/') or '\\' in path or '..' in path.split('/'):
             full = True
-        elif path.startswith('docs/') or path.endswith('.md') or path in ('LICENSE', '.gitignore'):
+        elif is_documentation(path):
             continue
+        elif path in UNIT_ONLY:
+            services.add(UNIT_ONLY[path])
+        elif path in FOCUSED_CONTROLLERS:
+            services.add('accounts-access')
+            images.add('accounts-access')
+            # The standalone geography and evidence workflows run only on pull requests.
+            # On dev pushes Service CI must verify the merged four-service flow itself.
+            if dev_push and 'evidence-load' in FOCUSED_CONTROLLERS[path]:
+                flags['expansion-integration'] = True
+            if 'notification' in FOCUSED_CONTROLLERS[path]:
+                flags['notification'] = True
         elif path.startswith('services/accounts-access/'):
             backend('accounts-access')
         elif path.startswith('services/studies/'):
@@ -92,7 +141,6 @@ def select(paths, full=False):
             flags.update(brokers=True, infrastructure=True)
         elif path.startswith(DEMO_INFRASTRUCTURE_ROOTS):
             flags.update(infrastructure=True, **{'expansion-integration': True})
-            services.update(item['service'] for item in JAVA)
         elif path.startswith('infra/'):
             flags['infrastructure'] = True
         elif path in ('scripts/test_notifications.py', 'scripts/notification_fault_proxy.py'):
@@ -119,6 +167,10 @@ def select(paths, full=False):
             # Workflow/selector/retry changes and new, unmapped components fail closed.
             full = True
 
+    if flags['expansion-integration']:
+        # The offline integration job consumes all four JARs but needs no extra images.
+        services.update(item['service'] for item in JAVA)
+
     # A single component uses focused gates. Browser/load acceptance is also
     # needed when the same change spans the web client and a backend/automation.
     if flags['web'] and (services or flags['notification'] or flags['event-delivery']):
@@ -138,6 +190,7 @@ def select(paths, full=False):
         dependency_services.add('studies')
     flags['dependencies'] = bool(dependency_services)
     return {**{key: str(value).lower() for key, value in flags.items()},
+            **expansion_checks(paths, full),
             'full': str(full).lower(),
             'gradle-services': ' '.join(sorted(dependency_services)),
             'java-matrix': json.dumps({'include': [item for item in JAVA if item['service'] in services]}),
@@ -172,7 +225,9 @@ def plan(event_name, event, ref, cwd=None):
         return {**select([], full=True), 'qa-baseline-deploy': 'false'}
     baseline_changed = any(path not in QA_NON_DEPLOYMENT_FILES and not path.startswith(QA_NON_DEPLOYMENT_ROOTS)
                            for path in paths)
-    return {**select(paths, full=full), 'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
+    dev_push = event_name == 'push' and ref == 'refs/heads/dev'
+    return {**select(paths, full=full, dev_push=dev_push),
+            'qa-baseline-deploy': str(qa_push and baseline_changed).lower()}
 
 
 def main():
@@ -186,7 +241,7 @@ def main():
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
             summary.write('### CI selection\n\n' + ('Full validation\n\n' if result['full'] == 'true' else 'Affected components\n\n'))
             summary.write('| Job | Selected |\n| --- | --- |\n')
-            for job in JOBS:
+            for job in os.environ.get("CI_SUMMARY_GATES", "").split() or JOBS:
                 summary.write(f'| {job} | {result[job]} |\n')
             if os.environ['GITHUB_EVENT_NAME'] == 'push' and os.environ['GITHUB_REF'] == 'refs/heads/qa':
                 summary.write(f"| MS-01/MS-02 deployment selected | {result['qa-baseline-deploy']} |\n")
