@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uio:studies:NotifyStudyRegistered:v1",
+  "title": "Addressed study registration notification v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["commandId", "commandType", "schemaVersion", "environment", "eventId", "correlationId", "occurredAt", "recipient", "payload"],
+  "properties": {
+    "commandId": {"type": "string", "format": "uuid"},
+    "commandType": {"const": "NotifyStudyRegistered"},
+    "schemaVersion": {"const": 1},
+    "environment": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+    "eventId": {"type": "string", "format": "uuid"},
+    "correlationId": {"type": "string", "format": "uuid"},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "recipient": {"const": "n8n.study-registration.v1"},
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["studyId", "ownerAccountId"],
+      "properties": {
+        "studyId": {"type": "string", "format": "uuid"},
+        "ownerAccountId": {"type": "string", "format": "uuid"}
+      }
+    }
+  }
+}
