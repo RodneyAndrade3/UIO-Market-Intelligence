@@ -1,0 +1,39 @@
+meta {
+  name: Create synthetic Draft study
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/studies
+  body: json
+  auth: bearer
+}
+
+headers {
+  Content-Type: application/json
+  Idempotency-Key: {{idempotencyKey}}
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "businessIdea": "Synthetic coffee shop",
+    "objective": "Assess nearby competition",
+    "geographicReference": "synthetic:quito-pilot",
+    "geographicVersion": 1,
+    "proposedAudience": "Proposed commuters; hypothesis only"
+  }
+}
+
+tests {
+  test("Creates or replays Draft", function () {
+    expect([200, 201]).to.include(res.getStatus());
+    expect(res.getBody().state).to.equal("Draft");
+    expect(res.getBody().synthetic).to.equal(true);
+    expect(res.getBody().geographicStatus).to.equal("SYNTHETIC_UNVERIFIED");
+  });
+}

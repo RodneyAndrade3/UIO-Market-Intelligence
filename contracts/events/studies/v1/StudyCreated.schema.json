@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uio:studies:StudyCreated:v1",
+  "title": "StudyCreated committed fact v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "schemaVersion", "environment", "aggregateId", "aggregateVersion", "correlationId", "occurredAt", "payload"],
+  "properties": {
+    "eventId": {"type": "string", "format": "uuid"},
+    "eventType": {"const": "StudyCreated"},
+    "schemaVersion": {"const": 1},
+    "environment": {"type": "string", "minLength": 1},
+    "aggregateId": {"type": "string", "format": "uuid"},
+    "aggregateVersion": {"const": 1},
+    "correlationId": {"type": "string", "format": "uuid"},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "payload": {
+      "type": "object",
+      "required": ["study"],
+      "additionalProperties": false,
+      "properties": {
+        "study": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "ownerAccountId", "state", "businessIdea", "objective", "geographicReference", "geographicVersion", "coverage", "geographicStatus", "synthetic", "proposedAudience", "audienceStatus", "createdAt"],
+          "properties": {
+            "id": {"type": "string", "format": "uuid"},
+            "ownerAccountId": {"type": "string", "format": "uuid"},
+            "state": {"const": "Draft"},
+            "businessIdea": {"type": "string", "minLength": 1, "maxLength": 500},
+            "objective": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "geographicReference": {"type": "string", "minLength": 1},
+            "geographicVersion": {"type": "integer", "minimum": 1},
+            "coverage": {"type": "string", "minLength": 1},
+            "geographicStatus": {"const": "SYNTHETIC_UNVERIFIED"},
+            "synthetic": {"const": true},
+            "proposedAudience": {"type": "string", "maxLength": 1000},
+            "audienceStatus": {"enum": ["UNKNOWN", "PROPOSED"]},
+            "createdAt": {"type": "string", "format": "date-time"}
+          }
+        }
+      }
+    }
+  }
+}

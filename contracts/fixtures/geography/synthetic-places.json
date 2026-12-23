@@ -1,0 +1,17 @@
+{
+  "fixtureKind": "SYNTHETIC_ONLY",
+  "provider": "none",
+  "retrievedFromNetwork": false,
+  "coverage": "Fabricated test points; no claim of actual discovery or geographic coverage.",
+  "places": [
+    {
+      "id": "synthetic-place-001",
+      "name": "SYNTHETIC establishment A",
+      "latitude": -0.2,
+      "longitude": -78.5,
+      "audience": null,
+      "price": null,
+      "supplier": null
+    }
+  ]
+}
