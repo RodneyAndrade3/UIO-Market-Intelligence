@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ec.uio.contracts.geography.v1.ApplyEstablishmentsRequest;
 import ec.uio.contracts.geography.v1.EstablishmentPublicationGrpc;
 import ec.uio.contracts.geography.v1.PublishedEstablishment;
+import ec.uio.contracts.geography.v1.EstablishmentLookupGrpc;
+import ec.uio.contracts.geography.v1.ValidateEstablishmentsRequest;
 import ec.uio.contracts.studies.v1.Actor;
 import ec.uio.contracts.studies.v1.ResolveStudyScopeRequest;
 import ec.uio.contracts.studies.v1.StudyAccess;
@@ -36,13 +38,28 @@ class EstablishmentPublicationTest {
         var request = ApplyEstablishmentsRequest.newBuilder().setAccess(access)
                 .setCommandId(UUID.randomUUID().toString()).addEstablishments(record).build();
         var evidenceChannel = channel("evidence", "GEO_TEST_PORT");
+        var pricesChannel = channel("prices", "GEO_TEST_PORT");
         var accountsChannel = channel("accounts", "GEO_TEST_PORT");
         var studiesChannel = channel("evidence", "GEO_TEST_STUDIES_PORT");
+        var priceScopeChannel = channel("prices", "GEO_TEST_STUDIES_PORT");
         var unauthorizedStudiesChannel = channel("other", "GEO_TEST_STUDIES_PORT");
         try {
             var studyAuthorization = StudyAuthorizationGrpc.newBlockingStub(studiesChannel).withDeadlineAfter(10, TimeUnit.SECONDS);
             var resolution = ResolveStudyScopeRequest.newBuilder().setAccess(access).setOperation(StudyOperation.EVIDENCE_WRITE).build();
             var authorizedScope = studyAuthorization.resolveStudyScope(resolution);
+            var priceScopes = StudyAuthorizationGrpc.newBlockingStub(priceScopeChannel)
+                    .withDeadlineAfter(10, TimeUnit.SECONDS);
+            var priceWrite = resolution.toBuilder().setOperation(StudyOperation.PRICE_WRITE).build();
+            assertThat(priceScopes.resolveStudyScope(priceWrite)).isEqualTo(authorizedScope);
+            assertThat(priceScopes.resolveStudyScope(priceWrite.toBuilder().setOperation(StudyOperation.PRICE_READ)
+                    .setAccess(access.toBuilder().clearExpected()).build())).isEqualTo(authorizedScope);
+            assertThatThrownBy(() -> priceScopes.resolveStudyScope(priceWrite.toBuilder()
+                    .setAccess(access.toBuilder().clearExpected()).build()))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
+                            assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
+            assertThatThrownBy(() -> studyAuthorization.resolveStudyScope(priceWrite))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
+                            assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
             assertThat(authorizedScope.getRevision()).isEqualTo(access.getExpected());
             assertThat(authorizedScope.getMaxRadiusM()).isEqualTo(500);
             assertThat(authorizedScope.getActivityCode()).isEqualTo("cafeteria");
@@ -81,6 +98,25 @@ class EstablishmentPublicationTest {
                 assertThat(item.getEstablishmentId()).isNotBlank();
             });
             assertThat(publisher.applyEstablishments(request)).isEqualTo(receipt);
+            var active = receipt.getEstablishments(0).getEstablishmentId();
+            var lookup = ValidateEstablishmentsRequest.newBuilder().setAccess(access)
+                    .addEstablishmentIds(active).addEstablishmentIds(UUID.randomUUID().toString()).build();
+            assertThat(EstablishmentLookupGrpc.newBlockingStub(pricesChannel).withDeadlineAfter(5, TimeUnit.SECONDS)
+                    .validateEstablishments(lookup).getActiveIdsList()).containsExactly(active);
+            var priceLookup = EstablishmentLookupGrpc.newBlockingStub(pricesChannel);
+            assertThatThrownBy(() -> priceLookup.withDeadlineAfter(5, TimeUnit.SECONDS)
+                    .validateEstablishments(lookup.toBuilder().setAccess(access.toBuilder()
+                            .setStudyId(required("GEO_TEST_FOREIGN_STUDY"))).build()))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
+                            assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND));
+            assertThatThrownBy(() -> priceLookup.withDeadlineAfter(5, TimeUnit.SECONDS)
+                    .validateEstablishments(lookup.toBuilder().clearEstablishmentIds().build()))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
+                            assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
+            assertThatThrownBy(() -> EstablishmentLookupGrpc.newBlockingStub(evidenceChannel)
+                    .withDeadlineAfter(5, TimeUnit.SECONDS).validateEstablishments(lookup))
+                    .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
+                            assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
             assertThatThrownBy(() -> publisher.applyEstablishments(request.toBuilder()
                     .setEstablishments(0, record.toBuilder().setName("Conflicting payload")).build()))
                     .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
@@ -92,8 +128,10 @@ class EstablishmentPublicationTest {
                             assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
         } finally {
             studiesChannel.shutdownNow();
+            priceScopeChannel.shutdownNow();
             unauthorizedStudiesChannel.shutdownNow();
             evidenceChannel.shutdownNow();
+            pricesChannel.shutdownNow();
             accountsChannel.shutdownNow();
         }
     }

@@ -151,6 +151,10 @@ public final class GeographyUseCases {
         return establishment(scope(access), id);
     }
 
+    public List<UUID> activeEstablishments(Access access, List<UUID> ids) {
+        return store.activeEstablishments(scope(access), ids);
+    }
+
     public Result<Establishment> addManual(Access access, String key, Manual input) {
         return write(access, "manual", key, input, Establishment.class, scope -> {
             String name = required(input.name(), 200);

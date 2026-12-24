@@ -7,6 +7,7 @@ CONTRACTS = {
     'studies/v1/study_authorization.proto': ('studies', 'accounts-access', 'geography-competition'),
     'geography/v1/geography.proto': ('accounts-access', 'geography-competition'),
     'geography/v1/establishment_publication.proto': ('geography-competition',),
+    'geography/v1/establishment_lookup.proto': ('geography-competition',),
 }
 
 for contract, services in CONTRACTS.items():
