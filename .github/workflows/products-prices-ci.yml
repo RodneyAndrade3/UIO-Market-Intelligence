@@ -1,0 +1,42 @@
+name: Products and Prices CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'services/products-prices/**'
+      - '.github/workflows/products-prices-ci.yml'
+  push:
+    branches: [dev, qa, main]
+    paths:
+      - 'services/products-prices/**'
+      - '.github/workflows/products-prices-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  prices:
+    name: MS-05 price comparison unit tests and Checkstyle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/products-prices/gradle.lockfile
+      - name: Build and check price comparison rules
+        working-directory: services/products-prices
+        run: ./gradlew --no-daemon build
+      - name: Publish JUnit test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ms05-price-comparison-junit
+          path: services/products-prices/build/test-results/test/TEST-*.xml
+          if-no-files-found: error
