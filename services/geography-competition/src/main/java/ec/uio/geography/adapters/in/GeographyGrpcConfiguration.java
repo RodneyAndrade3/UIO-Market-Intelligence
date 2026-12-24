@@ -45,6 +45,8 @@ class GeographyGrpcConfiguration {
                 .addService(ServerInterceptors.intercept(new GeographyGrpcService(useCases, json),
                         new WorkloadIdentity("spiffe://uio/ms-01")))
                 .addService(ServerInterceptors.intercept(new EstablishmentGrpcService(useCases),
-                        new WorkloadIdentity("spiffe://uio/ms-04"))).build();
+                        new WorkloadIdentity("spiffe://uio/ms-04")))
+                .addService(ServerInterceptors.intercept(new EstablishmentLookupService(useCases),
+                        new WorkloadIdentity("spiffe://uio/ms-05"))).build();
     }
 }
