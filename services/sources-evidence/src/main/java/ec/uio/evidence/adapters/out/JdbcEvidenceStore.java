@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,6 +56,16 @@ public final class JdbcEvidenceStore implements EvidenceStore {
                     select document from evidence.source_version where study_id = ? and source_id = ?
                     order by version desc limit 1
                     """, (row, index) -> read(row.getString(1), Source.class), studyId, id).stream().findFirst();
+        }
+
+        @Override
+        public List<Source> currentSources(List<UUID> ids) {
+            return JdbcClient.create(jdbc).sql("""
+                    select distinct on (source_id) document from evidence.source_version
+                    where study_id = :study and source_id in (:ids)
+                    order by source_id, version desc
+                    """).param("study", studyId).param("ids", ids)
+                    .query((row, index) -> read(row.getString(1), Source.class)).list();
         }
 
         @Override

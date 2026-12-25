@@ -34,7 +34,9 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
             case ESTABLISHMENT -> key(establishment.name.toLowerCase(Locale.ROOT),
                     establishment.address.toLowerCase(Locale.ROOT));
             case PRICE -> key(price.establishmentId, price.product, price.presentation, price.quantity, price.unit,
-                    price.currency, price.amount, price.unknownReason, price.promotion, price.taxStatus, observedOn);
+                    price.currency, price.amount, price.unknownReason, price.promotion, price.taxStatus, observedOn)
+                    + (price.category == null && price.characteristics == null ? ""
+                    : key(price.category, price.characteristics));
             case SUPPLIER -> key(supplier.name, supplier.input, supplier.location, supplier.coverage,
                     supplier.contactReference, supplier.unit, supplier.minimumQuantity, supplier.currency,
                     supplier.amount, supplier.unknownReason, supplier.validThrough, supplier.delivery,
@@ -78,8 +80,17 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
 
     public record Price(String product, String presentation, BigDecimal quantity, String unit, String currency,
                         BigDecimal amount, String unknownReason, UUID establishmentId, Boolean promotion,
-                        TaxStatus taxStatus) {
+                        TaxStatus taxStatus, String category, String characteristics) {
+        public Price(String product, String presentation, BigDecimal quantity, String unit, String currency,
+                     BigDecimal amount, String unknownReason, UUID establishmentId, Boolean promotion,
+                     TaxStatus taxStatus) {
+            this(product, presentation, quantity, unit, currency, amount, unknownReason, establishmentId, promotion,
+                    taxStatus, null, null);
+        }
+
         public Price {
+            category = optional(category);
+            characteristics = optional(characteristics);
             product = required(product, "product");
             presentation = required(presentation, "presentation");
             quantity = decimal(quantity, "quantity", false);
