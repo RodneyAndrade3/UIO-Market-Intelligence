@@ -9,6 +9,19 @@ on:
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
       - 'scripts/study_tls.py'
+      - 'compose.suppliers.yaml'
+      - 'services/accounts-access/src/main/**/SupplierController.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/SupplierClientConfiguration.java'
+      - 'services/accounts-access/src/main/proto/suppliers.proto'
+      - 'services/sources-evidence/src/main/proto/supplier_publication.proto'
+      - 'services/sources-evidence/src/main/**/SupplierDestination.java'
+      - 'services/sources-evidence/src/main/**/SupplierPublicationConfiguration.java'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/test_commercial.py'
+      - 'scripts/verify_suppliers.py'
       - '.github/workflows/suppliers-quotes-ci.yml'
   push:
     branches: [dev, qa, main]
@@ -18,6 +31,19 @@ on:
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
       - 'scripts/study_tls.py'
+      - 'compose.suppliers.yaml'
+      - 'services/accounts-access/src/main/**/SupplierController.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/SupplierClientConfiguration.java'
+      - 'services/accounts-access/src/main/proto/suppliers.proto'
+      - 'services/sources-evidence/src/main/proto/supplier_publication.proto'
+      - 'services/sources-evidence/src/main/**/SupplierDestination.java'
+      - 'services/sources-evidence/src/main/**/SupplierPublicationConfiguration.java'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/test_commercial.py'
+      - 'scripts/verify_suppliers.py'
       - '.github/workflows/suppliers-quotes-ci.yml'
 
 permissions:
@@ -58,6 +84,11 @@ jobs:
                       studies/v1/studies.proto studies/v1/study_authorization.proto evidence/v1/source_rights.proto; do
             cmp "contracts/protobuf/uio/$file" "services/suppliers-quotes/src/main/proto/${file##*/}"
           done
+          cmp contracts/protobuf/uio/suppliers/v1/suppliers.proto services/accounts-access/src/main/proto/suppliers.proto
+          cmp contracts/protobuf/uio/suppliers/v1/supplier_publication.proto services/sources-evidence/src/main/proto/supplier_publication.proto
+          python3 scripts/check_study_contracts.py
+          docker compose -f compose.yaml -f compose.geography.yaml -f compose.evidence.yaml \
+            -f compose.prices.yaml -f compose.suppliers.yaml config --no-interpolate --services
           python3 scripts/study_tls.py --output "$RUNNER_TEMP/supplier-tls"
       - name: Verify supplier revisions, retries, mTLS and source rights
         working-directory: services/suppliers-quotes
@@ -67,6 +98,12 @@ jobs:
           SUPPLIERS_TEST_DB_USER: suppliers_test
           SUPPLIERS_TEST_DB_PASSWORD: synthetic-ci-only
         run: ./gradlew --no-daemon build postgresTest
+      - name: Build the MS-06 container from the tested JAR
+        working-directory: services/suppliers-quotes
+        run: |
+          mkdir -p .local/ci-artifact
+          cp build/libs/suppliers-quotes.jar .local/ci-artifact/
+          docker build --target ci-runtime -t uio/suppliers-quotes:ci .
       - name: Publish JUnit test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -74,3 +111,44 @@ jobs:
           name: ms06-supplier-catalog-junit
           path: services/suppliers-quotes/build/test-results/*/TEST-*.xml
           if-no-files-found: error
+
+  supplier-journey:
+    name: MS-06 authenticated E2E and bounded load across six services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Verify price and supplier access with two synthetic owners
+        run: |
+          python3 scripts/test_commercial.py prices suppliers --load-output .local/ci
+          for service in prices suppliers; do
+            test -s ".local/ci/$service/load.json"
+            test -s ".local/ci/$service/load-junit.xml"
+          done
+      - name: Publish six-service load reports
+        if: always()
+        id: reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ms06-six-service-load
+          path: |
+            .local/ci/prices/load.json
+            .local/ci/prices/load-junit.xml
+            .local/ci/suppliers/load.json
+            .local/ci/suppliers/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link price and supplier results
+        if: always() && steps.reports.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: printf '[Price and supplier load reports (JSON and JUnit)](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
