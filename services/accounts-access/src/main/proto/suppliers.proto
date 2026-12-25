@@ -1,0 +1,28 @@
+syntax = "proto3";
+package uio.suppliers.v1;
+option java_package = "ec.uio.contracts.suppliers.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// MS-01 reads the owner's JSON projection over mTLS.
+service Suppliers {
+  rpc ListSuppliers(ListSuppliersRequest) returns (SupplierRepresentation);
+  rpc GetSupplier(GetSupplierRequest) returns (SupplierRepresentation);
+}
+
+message ListSuppliersRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string input = 2;
+  optional int32 limit = 3;
+  int32 offset = 4;
+}
+
+message GetSupplierRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string supplier_id = 2;
+}
+
+message SupplierRepresentation {
+  string json = 1;
+}

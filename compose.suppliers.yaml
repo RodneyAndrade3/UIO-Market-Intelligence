@@ -1,0 +1,71 @@
+# Use with compose.yaml, compose.geography.yaml and compose.evidence.yaml.
+services:
+  accounts-access:
+    environment:
+      UIO_SUPPLIERS_HOST: suppliers-quotes
+  sources-evidence:
+    environment:
+      SUPPLIERS_GRPC_HOST: suppliers-quotes
+  suppliers-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: suppliers_db
+      POSTGRES_USER: suppliers_local
+      POSTGRES_PASSWORD: ${SUPPLIERS_DB_PASSWORD:?Set SUPPLIERS_DB_PASSWORD for this local database}
+    volumes:
+      - suppliers-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, suppliers_local, -d, suppliers_db]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [suppliers-data]
+  suppliers-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/suppliers.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/suppliers.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - suppliers-study-tls:/tls/prepared
+  suppliers-quotes:
+    image: uio/suppliers-quotes:local
+    build: ./services/suppliers-quotes
+    environment:
+      DB_URL: jdbc:postgresql://suppliers-db:5432/suppliers_db
+      EVIDENCE_GRPC_HOST: sources-evidence
+      DB_USER: suppliers_local
+      DB_PASSWORD: ${SUPPLIERS_DB_PASSWORD:?Set SUPPLIERS_DB_PASSWORD for this local database}
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    group_add: ["10001"]
+    volumes:
+      - suppliers-study-tls:/run/uio-tls:ro
+    depends_on:
+      suppliers-db: {condition: service_healthy}
+      suppliers-tls-prepare: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [integration, suppliers-data]
+
+networks:
+  suppliers-data:
+    internal: true
+
+volumes:
+  suppliers-data:
+  suppliers-study-tls:
