@@ -5,11 +5,21 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/products-prices/**'
+      - 'contracts/protobuf/uio/prices/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
+      - 'contracts/protobuf/uio/geography/v1/establishment_lookup.proto'
+      - 'scripts/study_tls.py'
       - '.github/workflows/products-prices-ci.yml'
   push:
     branches: [dev, qa, main]
     paths:
       - 'services/products-prices/**'
+      - 'contracts/protobuf/uio/prices/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
+      - 'contracts/protobuf/uio/geography/v1/establishment_lookup.proto'
+      - 'scripts/study_tls.py'
       - '.github/workflows/products-prices-ci.yml'
 
 permissions:
@@ -17,7 +27,7 @@ permissions:
 
 jobs:
   prices:
-    name: MS-05 unit tests, Checkstyle and PostgreSQL integration
+    name: MS-05 unit tests, Checkstyle, PostgreSQL and gRPC over mTLS
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -44,10 +54,18 @@ jobs:
           java-version: '25'
           cache: gradle
           cache-dependency-path: services/products-prices/gradle.lockfile
-      - name: Verify price comparisons, transaction rollback and concurrent retries
+      - name: Verify price contracts and create temporary workload identities
+        run: |
+          for file in prices/v1/prices.proto studies/v1/studies.proto studies/v1/study_authorization.proto \
+                      geography/v1/establishment_lookup.proto evidence/v1/source_rights.proto; do
+            cmp "contracts/protobuf/uio/$file" "services/products-prices/src/main/proto/${file##*/}"
+          done
+          python3 scripts/study_tls.py --output "$RUNNER_TEMP/price-tls"
+      - name: Verify price comparisons, transaction rollback, mTLS and source revocation
         working-directory: services/products-prices
         env:
           PRICES_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/prices_db
+          PRICES_TEST_TLS_DIR: ${{ runner.temp }}/price-tls
           PRICES_TEST_DB_USER: prices_test
           PRICES_TEST_DB_PASSWORD: synthetic-ci-only
         run: ./gradlew --no-daemon build postgresTest

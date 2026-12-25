@@ -54,6 +54,12 @@ class PricePostgresTest {
     }
 
     @Test
+    void mtlsSeparatesWritersAndReadersAndRetriesUseTheOriginalReceipt() throws Exception {
+        var manager = new DataSourceTransactionManager(jdbc.getDataSource());
+        new PriceRpcFixture().verify(jdbc, new TransactionTemplate(manager));
+    }
+
+    @Test
     void concurrentRetryReturnsOriginalReceiptAndConflictingPayloadDoesNotMutate() throws Exception {
         var batch = List.of(price(evidence, 2, "kg", "1.25"));
         Supplier<PriceStore.Receipt> apply = () -> service.apply(study, command, hash("a"), batch, ids -> ids, () -> { });
