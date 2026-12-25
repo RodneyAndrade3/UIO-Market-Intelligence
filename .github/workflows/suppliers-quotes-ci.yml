@@ -5,11 +5,19 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/suppliers-quotes/**'
+      - 'contracts/protobuf/uio/suppliers/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
+      - 'scripts/study_tls.py'
       - '.github/workflows/suppliers-quotes-ci.yml'
   push:
     branches: [dev, qa, main]
     paths:
       - 'services/suppliers-quotes/**'
+      - 'contracts/protobuf/uio/suppliers/**'
+      - 'contracts/protobuf/uio/studies/**'
+      - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
+      - 'scripts/study_tls.py'
       - '.github/workflows/suppliers-quotes-ci.yml'
 
 permissions:
@@ -17,7 +25,7 @@ permissions:
 
 jobs:
   suppliers:
-    name: MS-06 unit tests, Checkstyle and PostgreSQL integration
+    name: MS-06 unit tests, Checkstyle, PostgreSQL and gRPC over mTLS
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -44,9 +52,17 @@ jobs:
           java-version: '25'
           cache: gradle
           cache-dependency-path: services/suppliers-quotes/gradle.lockfile
-      - name: Verify supplier revisions, transaction rollback and concurrent retries
+      - name: Check supplier contracts and create temporary workload identities
+        run: |
+          for file in suppliers/v1/suppliers.proto suppliers/v1/supplier_publication.proto \
+                      studies/v1/studies.proto studies/v1/study_authorization.proto evidence/v1/source_rights.proto; do
+            cmp "contracts/protobuf/uio/$file" "services/suppliers-quotes/src/main/proto/${file##*/}"
+          done
+          python3 scripts/study_tls.py --output "$RUNNER_TEMP/supplier-tls"
+      - name: Verify supplier revisions, retries, mTLS and source rights
         working-directory: services/suppliers-quotes
         env:
+          SUPPLIERS_TEST_TLS_DIR: ${{ runner.temp }}/supplier-tls
           SUPPLIERS_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/suppliers_db
           SUPPLIERS_TEST_DB_USER: suppliers_test
           SUPPLIERS_TEST_DB_PASSWORD: synthetic-ci-only
