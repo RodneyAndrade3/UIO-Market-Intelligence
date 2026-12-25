@@ -10,6 +10,10 @@ import ec.uio.contracts.prices.v1.PricePublicationGrpc;
 import ec.uio.contracts.prices.v1.PriceReceipt;
 import ec.uio.contracts.studies.v1.StudyAccess;
 import ec.uio.contracts.studies.v1.StudyRevision;
+import ec.uio.contracts.suppliers.v1.ApplySuppliersRequest;
+import ec.uio.contracts.suppliers.v1.SupplierPublicationGrpc;
+import ec.uio.contracts.suppliers.v1.SupplierPublicationReceipt;
+import ec.uio.contracts.suppliers.v1.SupplierResult;
 import ec.uio.evidence.adapters.out.JdbcEvidenceStore;
 import ec.uio.evidence.application.Destination;
 import ec.uio.evidence.application.EvidenceService;
@@ -207,6 +211,83 @@ class EvidencePostgresTest {
         } finally {
             server.shutdownNow();
         }
+    }
+
+    @Test
+    void supplierDispatchChecksRightsAndReceiptBeforeConfirmingOverMutualTls() throws Exception {
+        var tls = Path.of(System.getenv("EVIDENCE_TEST_TLS_DIR"));
+        var context = GrpcSslContexts.forServer(tls.resolve("suppliers.crt").toFile(), tls.resolve("suppliers.key").toFile())
+                .trustManager(tls.resolve("ca.crt").toFile()).clientAuth(ClientAuth.REQUIRE).build();
+        var requests = new java.util.concurrent.CopyOnWriteArrayList<ApplySuppliersRequest>();
+        var remote = new SupplierPublicationGrpc.SupplierPublicationImplBase() {
+            @Override
+            public void applySuppliers(ApplySuppliersRequest request, StreamObserver<SupplierPublicationReceipt> reply) {
+                requests.add(request);
+                var item = request.getSuppliers(0);
+                reply.onNext(SupplierPublicationReceipt.newBuilder().setCommandId(request.getCommandId())
+                        .setStudyId(request.getAccess().getStudyId())
+                        .setCommittedAt(NOW.toString()).setReceiptId(randomUUID().toString())
+                        .addSuppliers(SupplierResult.newBuilder().setEvidenceId(item.getEvidenceId())
+                                .setEvidenceVersion(item.getEvidenceVersion() + (requests.size() == 1 ? 1 : 0))
+                                .setSupplierId(randomUUID().toString())).build());
+                reply.onCompleted();
+            }
+        };
+        var server = NettyServerBuilder.forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
+                .sslContext(context).addService(remote).build().start();
+        try {
+            var client = new SupplierPublicationConfiguration();
+            var channel = client.evidenceSuppliersChannel("127.0.0.1", server.getPort(),
+                    tls.resolve("evidence.crt").toFile(), tls.resolve("evidence.key").toFile(), tls.resolve("ca.crt").toFile());
+            try {
+                var publisher = new EvidenceService(store, authority, client.supplierDestination(channel), CLOCK);
+                var source = createSource(Method.MANUAL, rights(true, true, false));
+                var command = queueSupplier(publisher, source, "contact:" + randomUUID(), null);
+                service.rights(access, source, 1, rights(false, true, false));
+                assertKind(EvidenceProblem.Kind.DENIED, () -> publisher.retryPublication(access, command));
+                assertTrue(requests.isEmpty());
+                service.rights(access, source, 2, rights(true, true, false));
+                assertEquals(PublicationState.PENDING, publisher.retryPublication(access, command).state());
+                var confirmed = publisher.retryPublication(access, command);
+                assertEquals(PublicationState.CONFIRMED, confirmed.state());
+                assertEquals(confirmed, publisher.retryPublication(access, command));
+                assertEquals(2, requests.size());
+                assertEquals(requests.getFirst(), requests.getLast());
+                var sent = requests.getFirst().getSuppliers(0);
+                assertFalse(sent.hasAmount());
+                assertEquals("Quote needed", sent.getUnknownReason());
+                assertEquals(source.toString(), sent.getSourceId());
+                assertEquals(1, sent.getPolicyVersion());
+
+                var reference = "quote:" + randomUUID();
+                var zero = queueSupplier(publisher, source, null, reference);
+                assertEquals(PublicationState.CONFIRMED, publisher.retryPublication(access, zero).state());
+                var quote = requests.getLast().getSuppliers(0);
+                assertTrue(quote.hasAmount());
+                assertEquals("0", quote.getAmount());
+                assertEquals(reference, quote.getConfirmationReference());
+
+                var legacy = queueSupplier(publisher, source, "legacy@example.invalid", null);
+                assertEquals(PublicationState.REJECTED, publisher.retryPublication(access, legacy).state());
+                assertEquals(3, requests.size());
+            } finally {
+                channel.shutdownNow();
+            }
+        } finally {
+            server.shutdownNow();
+        }
+    }
+
+    private UUID queueSupplier(EvidenceService publisher, UUID source, String contact, String reference) {
+        var item = randomUUID();
+        var command = randomUUID();
+        var supplier = new Supplier("Synthetic supplier", "Coffee beans", "Quito", "Center", contact, "kg",
+                BigDecimal.ONE, "USD", reference == null ? null : BigDecimal.ZERO,
+                reference == null ? "Quote needed" : null, OBSERVED.plusDays(90), "Collection", null, reference);
+        publisher.enter(access, item, source, new EvidenceValue(null, null, supplier));
+        publisher.review(access, item, 1, Decision.VERIFY, "Verified", null);
+        publisher.requestPublication(access, command, item, false);
+        return command;
     }
 
     @Test

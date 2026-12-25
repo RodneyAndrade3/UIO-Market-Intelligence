@@ -60,13 +60,14 @@ public class EvidenceConfiguration {
     EvidenceService evidenceService(JdbcTemplate jdbc, TransactionTemplate tx, JsonMapper json,
                                     @Qualifier("evidenceStudiesChannel") ManagedChannel studies,
                                     @Qualifier("evidenceGeographyChannel") ManagedChannel geography,
-                                    @Qualifier("priceDestination") Optional<Destination> prices) {
+                                    @Qualifier("priceDestination") Optional<Destination> prices,
+                                    @Qualifier("supplierDestination") Optional<Destination> suppliers) {
         Destination pending = (publication, actor) -> new Destination.Pending();
         var establishments = new EstablishmentDestination(geography);
         Destination router = (publication, actor) -> switch (publication.type()) {
             case ESTABLISHMENT -> establishments.apply(publication, actor);
             case PRICE -> prices.orElse(pending).apply(publication, actor);
-            case SUPPLIER -> new Destination.Pending();
+            case SUPPLIER -> suppliers.orElse(pending).apply(publication, actor);
         };
         return new EvidenceService(new JdbcEvidenceStore(jdbc, tx, json), new StudyContract(studies),
                 router, Clock.systemUTC());

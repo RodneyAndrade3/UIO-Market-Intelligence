@@ -1,0 +1,57 @@
+syntax = "proto3";
+package uio.suppliers.v1;
+option java_package = "ec.uio.contracts.suppliers.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// MS-04 publishes verified evidence after checking current source permissions.
+service SupplierPublication {
+  rpc ApplySuppliers(ApplySuppliersRequest) returns (SupplierPublicationReceipt);
+}
+
+message ApplySuppliersRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string command_id = 2;
+  repeated PublishedSupplier suppliers = 3;
+}
+
+message PublishedSupplier {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string source_id = 3;
+  int64 source_version = 4;
+  int64 policy_version = 5;
+  string attribution = 6;
+  string observed_on = 7;
+  string name = 8;
+  string input = 9;
+  string location = 10;
+  string coverage = 11;
+  string contact_reference = 12;
+  string unit = 13;
+  string minimum_quantity = 14;
+  string currency = 15;
+  // Plain decimals preserve zero. An absent amount requires unknown_reason.
+  optional string amount = 16;
+  string unknown_reason = 17;
+  string valid_through = 18;
+  string delivery = 19;
+  string conditions = 20;
+  // Only a verified explicit confirmation can distinguish a quote from an offer.
+  string confirmation_reference = 21;
+}
+
+message SupplierResult {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string supplier_id = 3;
+}
+
+message SupplierPublicationReceipt {
+  string receipt_id = 1;
+  string command_id = 2;
+  string study_id = 3;
+  repeated SupplierResult suppliers = 4;
+  string committed_at = 5;
+}

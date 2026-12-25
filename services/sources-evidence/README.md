@@ -132,6 +132,22 @@ The establishment transport uses the owning contract's name, activity, optional
 coordinates, evidence/source versions, observation date and attribution. The supplied
 address remains in local evidence.
 
+### Supplier publication
+
+Set `SUPPLIERS_GRPC_HOST` and optionally `SUPPLIERS_GRPC_PORT` (default 9091)
+to send verified suppliers to MS-06 over mutual TLS. Without a configured
+destination, commands remain pending. MS-04 checks storage, display and
+redistribution rights when queuing and dispatching. A mismatched receipt leaves
+the command pending for retry with the same ID.
+
+Manual JSON accepts an optional `confirmationReference` in the form
+`quote:<uuid>` with a known amount and a valid-through date. A known zero
+is preserved. An unknown amount requires a reason. Legacy JSON and CSV
+records without a confirmation reference keep their original fingerprints.
+Use lowercase UUIDs in references. If provided, `contactReference` must be
+`contact:<uuid>`. Dispatch rejects free-text contacts before contacting MS-06.
+Correct and verify those records before queuing a new command.
+
 ### Price publication and source visibility
 
 Set `PRICES_GRPC_HOST` and optionally `PRICES_GRPC_PORT` (default 9091) to route
@@ -169,4 +185,4 @@ The CI workflow provides a disposable server and publishes JUnit reports.
 | StudyAuthorization | Contract double, including owner and exact resource-to-study checks and local rights revocation |
 | MS-03 establishments | Protobuf contract and definitive versus uncertain result classification tested over gRPC. The combined check also runs both services with the real study authority and disposable databases |
 | MS-05 prices | mTLS source visibility and revocation, typed publication and receipt validation with a simulated price owner |
-| MS-06 suppliers | mTLS source visibility, revocation and command isolation. Supplier publication still uses a test double. |
+| MS-06 suppliers | mTLS source visibility, revocation and command isolation, publication retries and receipt checks with a simulated supplier service |
