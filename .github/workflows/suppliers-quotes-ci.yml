@@ -17,9 +17,23 @@ permissions:
 
 jobs:
   suppliers:
-    name: MS-06 supplier quote comparison unit tests and Checkstyle
+    name: MS-06 unit tests, Checkstyle and PostgreSQL integration
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.7-alpine
+        env:
+          POSTGRES_DB: suppliers_db
+          POSTGRES_USER: suppliers_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U suppliers_test -d suppliers_db"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -30,13 +44,17 @@ jobs:
           java-version: '25'
           cache: gradle
           cache-dependency-path: services/suppliers-quotes/gradle.lockfile
-      - name: Build and check supplier quote comparison rules
+      - name: Verify supplier revisions, transaction rollback and concurrent retries
         working-directory: services/suppliers-quotes
-        run: ./gradlew --no-daemon build
+        env:
+          SUPPLIERS_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/suppliers_db
+          SUPPLIERS_TEST_DB_USER: suppliers_test
+          SUPPLIERS_TEST_DB_PASSWORD: synthetic-ci-only
+        run: ./gradlew --no-daemon build postgresTest
       - name: Publish JUnit test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ms06-supplier-catalog-junit
-          path: services/suppliers-quotes/build/test-results/test/TEST-*.xml
+          path: services/suppliers-quotes/build/test-results/*/TEST-*.xml
           if-no-files-found: error

@@ -13,6 +13,12 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
+    implementation 'org.springframework:spring-jdbc'
+    implementation 'tools.jackson.core:jackson-databind'
+    implementation 'org.flywaydb:flyway-core'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
     constraints {
         testImplementation 'net.bytebuddy:byte-buddy:1.18.17'
     }
@@ -36,4 +42,12 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += ['-Xlint:all', '-Werror']
 }
 
-tasks.named('test') { useJUnitPlatform() }
+tasks.named('test') { useJUnitPlatform { excludeTags 'postgres' } }
+
+tasks.register('postgresTest', Test) {
+    description = 'Verify supplier publications against a disposable PostgreSQL database.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    outputs.upToDateWhen { false }
+    useJUnitPlatform { includeTags 'postgres' }
+}
