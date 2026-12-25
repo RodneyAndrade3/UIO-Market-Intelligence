@@ -117,21 +117,21 @@ class EvidencePostgresTest {
         var server = config.evidenceServer(service, config.evidenceJson(), 0, tls.resolve("evidence.crt").toFile(),
                 tls.resolve("evidence.key").toFile(), tls.resolve("ca.crt").toFile()).start();
         try {
-            var source = createSource(Method.MANUAL, rights(true, true, false)).toString();
             var owner = ec.uio.contracts.studies.v1.Actor.newBuilder().setAccountId(actor.accountId().toString())
                     .setIssuer(actor.issuer()).setSubject(actor.subject().toString()).setActive(true).setVerified(true)
                     .addAllRoles(actor.roles()).build();
             var envelope = StudyAccess.newBuilder().setStudyId(study.toString()).setActor(owner)
                     .setExpected(StudyRevision.newBuilder().setStudyVersion(1).setControlEpoch(1)
                             .setScopeReference("synthetic-quito").setScopeVersion(1)).build();
-            var request = VisibleSourcesRequest.newBuilder().setAccess(envelope).addSourceIds(source).build();
-            for (String name : List.of("accounts", "geography", "other", "prices")) {
+            for (String name : List.of("accounts", "geography", "other", "prices", "suppliers")) {
+                var source = createSource(Method.MANUAL, rights(true, true, false)).toString();
+                var request = VisibleSourcesRequest.newBuilder().setAccess(envelope).addSourceIds(source).build();
                 var channel = EvidenceConfiguration.channel("127.0.0.1", server.getPort(),
                         tls.resolve(name + ".crt").toFile(), tls.resolve(name + ".key").toFile(),
                         tls.resolve("ca.crt").toFile());
                 try {
                     var reader = SourceRightsGrpc.newBlockingStub(channel).withDeadlineAfter(10, TimeUnit.SECONDS);
-                    if (name.equals("prices")) {
+                    if (name.equals("prices") || name.equals("suppliers")) {
                         assertEquals(List.of(source), reader.visibleSources(request).getVisibleSourceIdsList());
                         service.rights(access, UUID.fromString(source), 1, rights(true, false, true));
                         assertTrue(reader.visibleSources(request).getVisibleSourceIdsList().isEmpty());

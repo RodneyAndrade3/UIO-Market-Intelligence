@@ -32,6 +32,6 @@ public class GrpcConfiguration {
                         new ServiceIdentityInterceptor("spiffe://uio/ms-01")))
                 .addService(ServerInterceptors.intercept(new StudyAuthorizationGrpcService(studyLookup, scopes),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-03", "spiffe://uio/ms-04",
-                                "spiffe://uio/ms-05"))).build();
+                                "spiffe://uio/ms-05", "spiffe://uio/ms-06"))).build();
     }
 }
