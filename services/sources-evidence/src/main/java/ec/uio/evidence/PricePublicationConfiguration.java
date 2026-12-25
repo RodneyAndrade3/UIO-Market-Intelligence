@@ -1,0 +1,30 @@
+package ec.uio.evidence;
+
+import ec.uio.evidence.adapters.out.PriceDestination;
+import ec.uio.evidence.application.Destination;
+import io.grpc.ManagedChannel;
+import java.io.File;
+import javax.net.ssl.SSLException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+@ConditionalOnProperty("prices.grpc.host")
+class PricePublicationConfiguration {
+    @Bean(destroyMethod = "shutdownNow")
+    ManagedChannel evidencePricesChannel(@Value("${prices.grpc.host}") String host,
+                                          @Value("${prices.grpc.port:9091}") int port,
+                                          @Value("${SERVICE_CERTIFICATE}") File certificate,
+                                          @Value("${SERVICE_PRIVATE_KEY}") File key,
+                                          @Value("${SERVICE_TRUST_CERTIFICATE}") File ca) throws SSLException {
+        return EvidenceConfiguration.channel(host, port, certificate, key, ca);
+    }
+
+    @Bean
+    Destination priceDestination(@Qualifier("evidencePricesChannel") ManagedChannel channel) {
+        return new PriceDestination(channel);
+    }
+}

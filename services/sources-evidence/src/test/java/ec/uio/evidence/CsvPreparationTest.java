@@ -29,6 +29,24 @@ class CsvPreparationTest {
     }
 
     @Test
+    void priceMetadataIsOptionalAndExtendsOnlyClassifiedFingerprints() {
+        var header = "product,presentation,quantity,unit,currency,amount,unknownReason,establishmentId,promotion,taxStatus";
+        var row = "Rice,bag,1,kg,USD,1,,00000000-0000-0000-0000-000000000001,false,INCLUDED";
+        var original = CsvPreparation.parse(Type.PRICE, (header + "\n" + row).getBytes(StandardCharsets.UTF_8))
+                .getFirst().value();
+        var extended = header + ",category,characteristics\n" + row;
+        var empty = CsvPreparation.parse(Type.PRICE, (extended + ",,").getBytes(StandardCharsets.UTF_8))
+                .getFirst().value();
+        var classified = CsvPreparation.parse(Type.PRICE, (extended + ",grain,brown").getBytes(StandardCharsets.UTF_8))
+                .getFirst().value();
+        assertEquals(original, empty);
+        assertEquals("grain", classified.price().category());
+        assertEquals("brown", classified.price().characteristics());
+        var today = java.time.LocalDate.of(2026, 12, 1);
+        org.junit.jupiter.api.Assertions.assertNotEquals(original.fingerprint(today), classified.fingerprint(today));
+    }
+
+    @Test
     void limitsOriginalBytesAndRejectsInvalidEncoding() {
         var error = assertThrows(EvidenceProblem.class, () ->
                 CsvPreparation.parse(Type.PRICE, new byte[CsvPreparation.MAX_BYTES + 1]));
