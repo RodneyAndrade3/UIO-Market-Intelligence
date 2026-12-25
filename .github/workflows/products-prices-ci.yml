@@ -10,6 +10,16 @@ on:
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
       - 'contracts/protobuf/uio/geography/v1/establishment_lookup.proto'
       - 'scripts/study_tls.py'
+      - 'compose.prices.yaml'
+      - 'services/accounts-access/src/main/**/PriceController.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/PriceClientConfiguration.java'
+      - 'services/accounts-access/src/main/proto/prices.proto'
+      - 'services/sources-evidence/src/main/proto/prices.proto'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/test_commercial.py'
       - '.github/workflows/products-prices-ci.yml'
   push:
     branches: [dev, qa, main]
@@ -20,6 +30,16 @@ on:
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
       - 'contracts/protobuf/uio/geography/v1/establishment_lookup.proto'
       - 'scripts/study_tls.py'
+      - 'compose.prices.yaml'
+      - 'services/accounts-access/src/main/**/PriceController.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/PriceClientConfiguration.java'
+      - 'services/accounts-access/src/main/proto/prices.proto'
+      - 'services/sources-evidence/src/main/proto/prices.proto'
+      - 'scripts/test_geography.py'
+      - 'scripts/test_evidence_load.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/test_commercial.py'
       - '.github/workflows/products-prices-ci.yml'
 
 permissions:
@@ -60,6 +80,11 @@ jobs:
                       geography/v1/establishment_lookup.proto evidence/v1/source_rights.proto; do
             cmp "contracts/protobuf/uio/$file" "services/products-prices/src/main/proto/${file##*/}"
           done
+          for consumer in accounts-access sources-evidence; do
+            cmp contracts/protobuf/uio/prices/v1/prices.proto "services/$consumer/src/main/proto/prices.proto"
+          done
+          docker compose -f compose.yaml -f compose.geography.yaml -f compose.evidence.yaml \
+            -f compose.prices.yaml config --no-interpolate --services
           python3 scripts/study_tls.py --output "$RUNNER_TEMP/price-tls"
       - name: Verify price comparisons, transaction rollback, mTLS and source revocation
         working-directory: services/products-prices
@@ -69,6 +94,12 @@ jobs:
           PRICES_TEST_DB_USER: prices_test
           PRICES_TEST_DB_PASSWORD: synthetic-ci-only
         run: ./gradlew --no-daemon build postgresTest
+      - name: Build the MS-05 container from the tested JAR
+        working-directory: services/products-prices
+        run: |
+          mkdir -p .local/ci-artifact
+          cp build/libs/products-prices.jar .local/ci-artifact/
+          docker build --target ci-runtime -t uio/products-prices:ci .
       - name: Publish JUnit test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -76,3 +107,40 @@ jobs:
           name: ms05-price-comparison-junit
           path: services/products-prices/build/test-results/*/TEST-*.xml
           if-no-files-found: error
+
+  price-journey:
+    name: MS-05 authenticated E2E and bounded load across five services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Verify the price journey with synthetic owners and disposable databases
+        run: |
+          python3 scripts/test_commercial.py prices --load-output .local/ci
+          test -s .local/ci/prices/load.json
+          test -s .local/ci/prices/load-junit.xml
+      - name: Publish price load reports
+        if: always()
+        id: reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ms05-five-service-load
+          path: |
+            .local/ci/prices/load.json
+            .local/ci/prices/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Link price load reports
+        if: always() && steps.reports.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: printf '[Price load JSON and JUnit](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"

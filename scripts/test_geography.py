@@ -153,11 +153,11 @@ def geography_load(api, sql, geography_db, output):
                                  'maximumNewDiscoveriesInLoadFixturePerStudy': 10}})
 
 
-def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard_workload=None):
+def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard_workload=None, owners=()):
     with_evidence = evidence_workload or dashboard_workload
     if build:
         services = (*SERVICES, 'sources-evidence') if with_evidence else SERVICES
-        for service in services:
+        for service in (*services, *(name for _, name in owners)):
             gradle(service, 'check', 'bootJar', offline=offline)
     scratch = ROOT / '.local'
     scratch.mkdir(exist_ok=True)
@@ -232,11 +232,24 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
         evidence_settings = {}
         if with_evidence:
             evidence_grpc = port()
+            destinations = {}
+            for identity, name in owners:
+                database = identity + '_db'
+                _, db_port = db(database)
+                grpc = str(port())
+                key = identity.upper()
+                service(name, database, db_port, identity, port(), {
+                    'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
+                    'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
+                    'EVIDENCE_GRPC_HOST': 'localhost', 'EVIDENCE_GRPC_PORT': str(evidence_grpc),
+                    f'{key}_GRPC_PORT': grpc})
+                destinations.update({f'{key}_GRPC_HOST': 'localhost', f'{key}_GRPC_PORT': grpc})
+                evidence_settings.update({f'UIO_{key}_HOST': 'localhost', f'UIO_{key}_PORT': grpc})
             service('sources-evidence', 'evidence_db', evidence_db_port, 'evidence', port(), {
                 'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
                 'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
-                'EVIDENCE_GRPC_PORT': str(evidence_grpc)})
-            evidence_settings = {'UIO_EVIDENCE_HOST': 'localhost', 'UIO_EVIDENCE_PORT': str(evidence_grpc)}
+                'EVIDENCE_GRPC_PORT': str(evidence_grpc), **destinations})
+            evidence_settings.update({'UIO_EVIDENCE_HOST': 'localhost', 'UIO_EVIDENCE_PORT': str(evidence_grpc)})
         provider = f'http://127.0.0.1:{provider_port}/auth/v1'
         service('accounts-access', 'accounts_db', accounts_db_port, 'accounts', accounts_port, {
             'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
