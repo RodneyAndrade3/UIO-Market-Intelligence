@@ -1,0 +1,71 @@
+# Use with compose.yaml, compose.geography.yaml and compose.evidence.yaml.
+services:
+  accounts-access:
+    environment:
+      UIO_PRICES_HOST: products-prices
+  sources-evidence:
+    environment:
+      PRICES_GRPC_HOST: products-prices
+  prices-db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: prices_db
+      POSTGRES_USER: prices_local
+      POSTGRES_PASSWORD: ${PRICES_DB_PASSWORD:?Set PRICES_DB_PASSWORD for this local database}
+    volumes:
+      - prices-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, prices_local, -d, prices_db]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks: [prices-data]
+  prices-tls-prepare:
+    extends:
+      file: compose.study-tls.yaml
+      service: prepare
+    volumes:
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/prices.crt
+        target: /tls/source/service.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STUDY_TLS_DIR:-./.local/study-tls}/prices.key
+        target: /tls/source/service.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - prices-study-tls:/tls/prepared
+  products-prices:
+    image: uio/products-prices:local
+    build: ./services/products-prices
+    environment:
+      DB_URL: jdbc:postgresql://prices-db:5432/prices_db
+      EVIDENCE_GRPC_HOST: sources-evidence
+      DB_USER: prices_local
+      DB_PASSWORD: ${PRICES_DB_PASSWORD:?Set PRICES_DB_PASSWORD for this local database}
+      SERVICE_CERTIFICATE: /run/uio-tls/service.crt
+      SERVICE_PRIVATE_KEY: /run/uio-tls/service.key
+      SERVICE_TRUST_CERTIFICATE: /run/uio-tls/ca.crt
+    group_add: ["10001"]
+    volumes:
+      - prices-study-tls:/run/uio-tls:ro
+    depends_on:
+      prices-db: {condition: service_healthy}
+      prices-tls-prepare: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/actuator/health/readiness]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [integration, prices-data]
+
+networks:
+  prices-data:
+    internal: true
+
+volumes:
+  prices-data:
+  prices-study-tls:
