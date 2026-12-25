@@ -11,6 +11,7 @@ on:
       - 'services/studies/**'
       - 'contracts/protobuf/uio/evidence/**'
       - 'contracts/protobuf/uio/prices/v1/prices.proto'
+      - 'contracts/protobuf/uio/suppliers/v1/supplier_publication.proto'
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/geography/**'
       - '.github/workflows/sources-evidence-ci.yml'
@@ -90,7 +91,8 @@ jobs:
         run: |
           set -eu
           python3 scripts/study_tls.py --output "$EVIDENCE_TEST_TLS_DIR"
-          for file in evidence/v1/source_rights.proto prices/v1/prices.proto; do
+          for file in evidence/v1/source_rights.proto prices/v1/prices.proto \
+                      suppliers/v1/supplier_publication.proto; do
             cmp "contracts/protobuf/uio/$file" "services/sources-evidence/src/main/proto/${file##*/}"
           done
           canonical=contracts/protobuf/uio/evidence/v1/evidence.proto
