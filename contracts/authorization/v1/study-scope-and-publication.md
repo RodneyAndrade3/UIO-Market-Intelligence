@@ -8,6 +8,13 @@ copies with their dependencies on the proto include path.
 | --- | --- |
 | `spiffe://uio/ms-03` | `GEOGRAPHIC_READ`, `GEOGRAPHIC_WRITE` |
 | `spiffe://uio/ms-04` | `EVIDENCE_READ`, `EVIDENCE_WRITE` |
+| `spiffe://uio/ms-05` | `PRICE_READ`, `PRICE_WRITE` |
+| `spiffe://uio/ms-06` | `SUPPLIER_READ`, `SUPPLIER_WRITE` |
+
+MS-02 checks the client certificate against the requested operation. A supplier
+write must carry the current study revision. Only MS-05 and MS-06 can query
+`SourceRights.VisibleSources` on MS-04 over mutual TLS. This permission does
+not grant either workload access to the MS-01 evidence command interface.
 
 A verified active STUDY_OWNER actor comes from MS-01. The receiving service
 revalidates actor eligibility, authoritative study owner, Draft state, revision

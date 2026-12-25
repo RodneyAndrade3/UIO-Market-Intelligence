@@ -139,7 +139,7 @@ verified prices to MS-05 over mutual TLS. Without a configured host the command
 stays pending. The receipt must match the study, command and every evidence
 revision before MS-04 confirms publication. An unknown price carries a reason.
 
-Only the MS-05 workload can call `SourceRights.VisibleSources` here. Each read
+Only the MS-05 and MS-06 workloads can call `SourceRights.VisibleSources` here. Each read
 requires the expected study revision and up to 1,000 distinct source IDs.
 Current storage, display and redistribution rights must all permit use.
 Revoked, expired and unknown sources are omitted. This check grants no model
@@ -169,4 +169,4 @@ The CI workflow provides a disposable server and publishes JUnit reports.
 | StudyAuthorization | Contract double, including owner and exact resource-to-study checks and local rights revocation |
 | MS-03 establishments | Protobuf contract and definitive versus uncertain result classification tested over gRPC. The combined check also runs both services with the real study authority and disposable databases |
 | MS-05 prices | mTLS source visibility and revocation, typed publication and receipt validation with a simulated price owner |
-| MS-06 suppliers | Typed destination double only |
+| MS-06 suppliers | mTLS source visibility, revocation and command isolation. Supplier publication still uses a test double. |

@@ -28,6 +28,8 @@ enum StudyOperation {
   EVIDENCE_WRITE = 4;
   PRICE_READ = 5;
   PRICE_WRITE = 6;
+  SUPPLIER_READ = 7;
+  SUPPLIER_WRITE = 8;
 }
 
 message ResolveStudyScopeRequest {
