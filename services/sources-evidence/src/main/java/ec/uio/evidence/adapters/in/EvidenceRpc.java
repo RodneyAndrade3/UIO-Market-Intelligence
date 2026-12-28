@@ -65,6 +65,14 @@ public final class EvidenceRpc extends SourcesEvidenceGrpc.SourcesEvidenceImplBa
         Fence expected = request.hasExpected() ? new Fence(revision.getStudyVersion(), revision.getControlEpoch(),
                 revision.getScopeReference(), revision.getScopeVersion()) : null;
         Access access = new Access(actor(request.getActor()), uuid(request.getStudyId()), expected);
+        if (request.getAction() == ec.uio.contracts.evidence.v1.Action.ANALYSIS_EVIDENCE) {
+            if (!request.getResourceId().isEmpty() || !request.getSourceId().isEmpty()
+                    || !request.getEvidenceType().isEmpty() || !request.getJsonBody().isEmpty()
+                    || !request.getCsv().isEmpty()) {
+                throw EvidenceProblem.invalid("Unexpected analysis input");
+            }
+            return reply(200, service.analysisEvidence(access));
+        }
         UUID id = uuid(request.getResourceId());
         return switch (request.getAction()) {
             case REGISTER_SOURCE -> {

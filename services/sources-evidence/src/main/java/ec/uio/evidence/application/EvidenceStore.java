@@ -20,6 +20,8 @@ public interface EvidenceStore {
         void add(Source source);
         record Current(Evidence evidence, Source source) {}
         List<Current> current();
+        List<Current> verifiedForAnalysis();
+        long analysisVersion(List<Current> visible);
         Optional<Evidence> evidence(UUID id);
         List<Evidence> history(UUID id);
         void add(Evidence evidence);

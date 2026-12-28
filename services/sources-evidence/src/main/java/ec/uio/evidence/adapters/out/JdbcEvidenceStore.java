@@ -99,6 +99,38 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         }
 
         @Override
+        public List<Current> verifiedForAnalysis() {
+            return jdbc.query("""
+                    select r.document, src.document from evidence.current_key k
+                    join evidence.revision r using (study_id, id, version)
+                    cross join lateral (
+                      select document from evidence.source_version s
+                      where s.study_id = r.study_id and s.source_id = r.source_id
+                      order by s.version desc limit 1
+                    ) src
+                    where k.study_id = ? and r.document->>'review' = 'VERIFIED'
+                    order by k.id limit 1001
+                    """, (row, index) -> new Current(read(row.getString(1), Evidence.class),
+                            read(row.getString(2), Source.class)), studyId);
+        }
+
+        @Override
+        public long analysisVersion(List<Current> visible) {
+            // Immutable references, in evidence-ID order. Rights changes, expiry and
+            // withdrawals can remove members even without a new evidence revision.
+            var members = visible.stream().map(row -> List.of(row.evidence().id(), row.evidence().version(),
+                    row.source().id(), row.source().version())).toList();
+            return jdbc.queryForObject("""
+                    insert into evidence.analysis_revision as a(study_id, version, members)
+                    values (?, ?, cast(? as jsonb))
+                    on conflict (study_id) do update set
+                      version = a.version + case when a.members = excluded.members then 0 else 1 end,
+                      members = excluded.members
+                    returning version
+                    """, Long.class, studyId, members.isEmpty() ? 0 : 1, json.writeValueAsString(members));
+        }
+
+        @Override
         public Optional<Evidence> evidence(UUID id) {
             return jdbc.query("""
                     select r.document from evidence.revision r join evidence.current_key k using (study_id, id, version)
