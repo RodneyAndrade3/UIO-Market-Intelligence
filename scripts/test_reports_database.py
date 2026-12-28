@@ -57,6 +57,7 @@ def run(offline, tls):
                       *(["--offline"] if offline else []), "check", "bootJar", "postgresTest", "postgresLoad"],
                      cwd=ROOT, env=env)
         verify("postgresTest", "ReportStoreTest")
+        verify("postgresTest", "ReadinessTest")
         verify("postgresTest", "ReportPostgresTest")
         verify("postgresLoad", "ReportPostgresTest")
     finally:

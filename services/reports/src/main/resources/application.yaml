@@ -9,3 +9,19 @@ spring:
       maximum-pool-size: 6
   flyway:
     clean-disabled: true
+
+# QA explicitly sets SPRING_MAIN_WEB_APPLICATION_TYPE=servlet. Only the
+# container health probe uses this port. Business operations remain on mTLS.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        readiness:
+          include: readinessState,db
