@@ -21,14 +21,18 @@ def github(path):
         return json.load(response)
 
 
-def require_approved_head(env, api=github):
+def require_approved_head(env, api=github, *, ten=False):
+    approval = "UIO_QA_TEN_RELEASE_SHA" if ten else "UIO_QA_EXPANSION_RELEASE_SHA"
+    if ten and (env.get("QA_RELEASE_SCOPE") != "ten"
+                or env.get("ALLOW_SYNTHETIC_TEN_ACCEPTANCE") != "true"):
+        raise ValueError("The ten-service dispatch requires explicit acceptance approval.")
     sha = env.get("GITHUB_SHA", "")
     if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or env.get("GITHUB_REF") != "refs/heads/qa"
             or env.get("GITHUB_REPOSITORY") != REPOSITORY
             or not re.fullmatch("[0-9a-f]{40}", sha)
             or env.get("REQUESTED_QA_SHA") != sha
-            or env.get("UIO_QA_EXPANSION_RELEASE_SHA") != sha):
+            or env.get(approval) != sha):
         raise ValueError("Explicit manual QA dispatch and protected approval for this exact commit are required.")
     if api("git/ref/heads/qa")["object"]["sha"] != sha:
         raise ValueError("The approved QA commit is no longer the current qa head.")
