@@ -15,6 +15,7 @@
 .new-hero button { font-weight: 500; padding-left: 0; font-size: 1.1rem; }
 .new-hero button svg { transform: rotate(180deg); }
 
+.new-form[hidden] { display: none; }
 .new-form {
   position: relative;
   isolation: isolate;

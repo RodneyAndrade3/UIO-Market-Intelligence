@@ -176,10 +176,9 @@ lookup. No browser callback directly grants access.
 
 MS-01 checks the session and requests owned studies through MS-02. Pages contain
 up to 50 studies, most recent first. The selection lasts for the current session.
-New studies use the existing synthetic Quito v1 coffee-shop catalog. Searches
-run on explicit confirmation. The local SVG plots WGS84 coordinates relative
-to the authorized center, without contacting external tile servers. It is a
-schematic, with no street data. Only MS-03 determines eligibility.
+The dashboard thumbnail plots WGS84 positions relative to the authorized
+center. The expanded map for an owner-selected location shows streets and
+the study's geolocated records. MS-03 determines eligibility in PostGIS.
 
 The panel counts current non-rejected competitors and visible non-discarded
 price and supplier evidence, including records awaiting review. Supplier
@@ -192,10 +191,33 @@ or commercial publication as part of the dashboard.
 ### Guided study creation
 
 For a study owner, **Nuevo estudio** opens a full page in the shared web,
-Windows and Android client. Each field and the zone information button select
-a Spanish hint and one static pose from the same SVG. Hints are local and do
-not send draft text to a recommendation service. The street illustration is
-schematic. The pilot uses the fixed Quito v1 scope with a 500 m radius.
+Windows and Android client. Selecting a field changes the local Spanish
+hint and static SVG pose. By default the form uses the fixed 500 m synthetic
+Quito pilot (`synthetic:quito-pilot` version 1) supported by dev.
+
+### Competition and location
+
+Open **Análisis de competencia** on the dashboard to view saved cafés and
+review individual records. **Buscar competidores** starts a new query against
+MS-03 using the authorized center, radius and revision. The **Entorno** tab
+shows context from the latest query. Pilot results are synthetic. Its Leaflet
+map uses a local grid and makes no requests to street or address providers.
+
+Leave `VITE_OWNER_LOCATIONS` unset on dev. Set it to `true` at build time
+only for a backend that supports `owner:quito` version 1. The location picker
+then accepts a map click, marker drag, address or decimal coordinates in
+Quito. Confirm a radius from 100 to 3000 m or explicitly choose **Usar zona
+de prueba**. Escape leaves the current selection intact. A rejected custom
+location stays on the form and is never retried as a pilot.
+
+Street maps load Leaflet on demand. The visible tiles are fetched from
+[OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/), which
+receives map tile indices and the origin. [Photon](https://github.com/komoot/photon)
+receives only submitted address queries and the search envelope. Coordinates
+entered as a pair bypass geocoding. No study text, account credentials or
+access tokens accompany these requests. A service outage still permits
+coordinate entry. Use a provider with suitable capacity and terms before
+high-volume deployment. Browser regression tests isolate both providers.
 
 Creation requires a business idea and an objective. The audience is optional.
 Retrying unchanged input after a failed submission reuses the idempotency key
@@ -222,3 +244,8 @@ The first runner uses controlled HTTP responses at five browser sizes and saves
 screenshots under `.local/dashboard`. The second routes the built web client
 to four local services, disposable stores and a synthetic identity provider.
 Neither runner installs native applications or accesses QA.
+
+To exercise a future owner-location backend with mocked responses only,
+set `VITE_OWNER_LOCATIONS=true`, repeat the two builds above and run
+`node scripts/dashboard_browser.cjs --owner-locations`. Rebuild with that
+variable unset before running the four-service test against the current API.
