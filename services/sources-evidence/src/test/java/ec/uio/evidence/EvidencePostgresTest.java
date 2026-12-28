@@ -127,16 +127,32 @@ class EvidencePostgresTest {
             var envelope = StudyAccess.newBuilder().setStudyId(study.toString()).setActor(owner)
                     .setExpected(StudyRevision.newBuilder().setStudyVersion(1).setControlEpoch(1)
                             .setScopeReference("synthetic-quito").setScopeVersion(1)).build();
-            for (String name : List.of("accounts", "geography", "other", "prices", "suppliers")) {
+            for (String name : List.of("accounts", "geography", "other", "surveys", "prices", "suppliers", "analysis")) {
                 var source = createSource(Method.MANUAL, rights(true, true, false)).toString();
-                var request = VisibleSourcesRequest.newBuilder().setAccess(envelope).addSourceIds(source).build();
+                var request = VisibleSourcesRequest.newBuilder().setAccess(envelope)
+                        .addSourceIds(source).addSourceIds(randomUUID().toString()).build();
                 var channel = EvidenceConfiguration.channel("127.0.0.1", server.getPort(),
                         tls.resolve(name + ".crt").toFile(), tls.resolve(name + ".key").toFile(),
                         tls.resolve("ca.crt").toFile());
                 try {
                     var reader = SourceRightsGrpc.newBlockingStub(channel).withDeadlineAfter(10, TimeUnit.SECONDS);
-                    if (name.equals("prices") || name.equals("suppliers")) {
+                    if (Set.of("prices", "suppliers", "analysis").contains(name)) {
                         assertEquals(List.of(source), reader.visibleSources(request).getVisibleSourceIdsList());
+                        var anotherStudy = envelope.toBuilder().setStudyId(otherStudy.toString());
+                        assertTrue(reader.visibleSources(request.toBuilder().setAccess(anotherStudy).build())
+                                .getVisibleSourceIdsList().isEmpty());
+                        var foreign = envelope.toBuilder().setStudyId(foreignStudy.toString());
+                        assertEquals(Status.Code.NOT_FOUND, assertThrows(StatusRuntimeException.class,
+                                () -> reader.visibleSources(request.toBuilder().setAccess(foreign).build()))
+                                .getStatus().getCode());
+                        var missing = envelope.toBuilder().clearExpected();
+                        assertEquals(Status.Code.INVALID_ARGUMENT, assertThrows(StatusRuntimeException.class,
+                                () -> reader.visibleSources(request.toBuilder().setAccess(missing).build()))
+                                .getStatus().getCode());
+                        var stale = envelope.toBuilder().setExpected(envelope.getExpected().toBuilder().setControlEpoch(2));
+                        assertEquals(Status.Code.FAILED_PRECONDITION, assertThrows(StatusRuntimeException.class,
+                                () -> reader.visibleSources(request.toBuilder().setAccess(stale).build()))
+                                .getStatus().getCode());
                         service.rights(access, UUID.fromString(source), 1, rights(true, false, true));
                         assertTrue(reader.visibleSources(request).getVisibleSourceIdsList().isEmpty());
                         var inactive = envelope.toBuilder().setActor(owner.toBuilder().setActive(false));

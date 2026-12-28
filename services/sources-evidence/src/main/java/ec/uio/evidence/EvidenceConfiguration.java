@@ -83,7 +83,8 @@ public class EvidenceConfiguration {
                 .addService(ServerInterceptors.intercept(new EvidenceRpc(evidence, json),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-01")))
                 .addService(ServerInterceptors.intercept(new SourceRightsRpc(evidence),
-                        new ServiceIdentityInterceptor("spiffe://uio/ms-05", "spiffe://uio/ms-06"))).build();
+                        new ServiceIdentityInterceptor("spiffe://uio/ms-05", "spiffe://uio/ms-06",
+                                "spiffe://uio/ms-08"))).build();
     }
 
     static ManagedChannel channel(String host, int port, File certificate, File key, File ca) throws SSLException {

@@ -155,7 +155,7 @@ verified prices to MS-05 over mutual TLS. Without a configured host the command
 stays pending. The receipt must match the study, command and every evidence
 revision before MS-04 confirms publication. An unknown price carries a reason.
 
-Only the MS-05 and MS-06 workloads can call `SourceRights.VisibleSources` here. Each read
+Only MS-05, MS-06 and MS-08 can call `SourceRights.VisibleSources` here. Each read
 requires the expected study revision and up to 1,000 distinct source IDs.
 Current storage, display and redistribution rights must all permit use.
 Revoked, expired and unknown sources are omitted. This check grants no model
