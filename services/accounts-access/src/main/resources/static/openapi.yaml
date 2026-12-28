@@ -279,10 +279,333 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Study owner required}
         '404': {description: Unknown or inaccessible study}
+  /api/v1/studies/{studyId}/surveys:
+    get:
+      operationId: listSurveys
+      summary: List questionnaires and their publication status
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: List questionnaires and their publication status
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: false, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/SurveyRevision'}}}}
+        '404': {description: Resource unavailable to this caller.}
+    post:
+      operationId: createSurvey
+      summary: Create a draft
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [content], properties: {content: {$ref: '#/components/schemas/SurveyContent'}}}
+      responses:
+        '201':
+          description: Create a draft
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SurveyRevision'}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}:
+    get:
+      operationId: readSurvey
+      summary: Read the current revision
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Read the current revision
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SurveyRevision'}
+        '404': {description: Resource unavailable to this caller.}
+  /api/v1/studies/{studyId}/surveys/{id}/edit:
+    post:
+      operationId: editSurvey
+      summary: Edit an unapproved version
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [version, content], properties: {version: {type: integer, minimum: 1}, content: {$ref: '#/components/schemas/SurveyContent'}}}
+      responses:
+        '200':
+          description: Edit an unapproved version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SurveyRevision'}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}/approve:
+    post:
+      operationId: approveSurvey
+      summary: Approve the exact reviewed version
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [version, audienceConfirmed], properties: {version: {type: integer, minimum: 1}, audienceConfirmed: {const: true}}}
+      responses:
+        '200':
+          description: Approve the exact reviewed version
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SurveyRevision'}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}/publish:
+    post:
+      operationId: publishSurvey
+      summary: Publish an approved revision once
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [version, opensAt, closesAt, noticeVersion], properties: {version: {type: integer, minimum: 1}, opensAt: {type: string, format: date-time}, closesAt: {type: string, format: date-time}, noticeVersion: {const: v1}}}
+      responses:
+        '200':
+          description: Publish an approved revision once
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: false, required: [token], properties: {token: {$ref: '#/components/schemas/SurveyToken'}}}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}/close:
+    post:
+      operationId: closeSurvey
+      summary: Close the publication
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, maxProperties: 0}
+      responses:
+        '200':
+          description: Close the publication
+          content:
+            application/json:
+              schema: {type: object, maxProperties: 0}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}/revoke:
+    post:
+      operationId: revokeSurvey
+      summary: Revoke public access
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, maxProperties: 0}
+      responses:
+        '200':
+          description: Revoke public access
+          content:
+            application/json:
+              schema: {type: object, maxProperties: 0}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/studies/{studyId}/surveys/{id}/summary:
+    get:
+      operationId: getSurveySummary
+      summary: Read aggregate counts and exclusions
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Read aggregate counts and exclusions
+          content:
+            application/json:
+              schema: {type: object, required: [version, received, excluded, questions]}
+        '404': {description: Resource unavailable to this caller.}
+  /api/v1/public/surveys/form:
+    post:
+      operationId: readPublicSurvey
+      summary: Read public prompts using the publication token
+      security: []
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [token], properties: {token: {$ref: '#/components/schemas/SurveyToken'}}}
+      responses:
+        '200':
+          description: Read public prompts using the publication token
+          content:
+            application/json:
+              schema: {type: object, required: [title, version, noticeVersion, prompts]}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
+  /api/v1/public/surveys/responses:
+    post:
+      operationId: submitPublicSurvey
+      summary: Record a response or replay its receipt
+      security: []
+      requestBody:
+        required: true
+        description: JSON body up to 128 KiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [token, submission], properties: {token: {$ref: '#/components/schemas/SurveyToken'}, submission: {$ref: '#/components/schemas/SurveySubmission'}}}
+      responses:
+        '200':
+          description: Record a response or replay its receipt
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: false, required: [id, recordedAt], properties: {id: {type: string, format: uuid}, recordedAt: {type: string, format: date-time}}}
+        '404': {description: Resource unavailable to this caller.}
+        '400': {description: Invalid input.}
+        '409': {description: Version or request conflict.}
+        '413': {description: Payload too large.}
+        '429': {description: Rate or capacity limit reached.}
 components:
+  parameters:
+    SurveyVersion: {in: header, name: X-Study-Version, required: true, schema: {type: integer}}
+    SurveyControlEpoch: {in: header, name: X-Study-Control-Epoch, required: true, schema: {type: integer}}
+    SurveyScope: {in: header, name: X-Study-Scope, required: true, schema: {type: string}}
+    SurveyScopeVersion: {in: header, name: X-Study-Scope-Version, required: true, schema: {type: integer}}
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    SurveyContent:
+      type: object
+      additionalProperties: false
+      required: [title, questions]
+      properties:
+        title: {type: string, minLength: 1}
+        questions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [prompt, purpose, rationale, type, options, mandatory]
+            properties:
+              prompt: {type: string}
+              purpose: {type: string}
+              rationale: {type: string}
+              type: {enum: [TEXT, SINGLE_CHOICE, MULTIPLE_CHOICE]}
+              options: {type: array, items: {type: string}, uniqueItems: true}
+              mandatory: {type: boolean}
+        recruitment:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [audience, method]
+          properties:
+            audience: {type: string}
+            method: {type: string}
+            responseTarget: {type: [integer, 'null'], minimum: 1, maximum: 500}
+            samplingRationale: {type: [string, 'null'], description: Required with a response target.}
+    SurveyRevision:
+      type: object
+      required: [id, studyId, version, content]
+      properties:
+        id: {type: string, format: uuid}
+        studyId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        content: {$ref: '#/components/schemas/SurveyContent'}
+        approval:
+          type: [object, 'null']
+          properties:
+            accountId: {type: string, format: uuid}
+            approvedAt: {type: string, format: date-time}
+        status: {enum: [DRAFT, APPROVED, PUBLISHED, EXPIRED, REVOKED, CLOSED], description: Only returned in lists.}
+    SurveyToken:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      description: Secret returned once on publication. Send only in the JSON body.
+    SurveySubmission:
+      type: object
+      additionalProperties: false
+      required: [requestId, version, noticeVersion, accepted, answers]
+      properties:
+        requestId: {type: string, format: uuid, description: Reuse only for an identical submission.}
+        version: {type: integer, minimum: 1}
+        noticeVersion: {const: v1}
+        accepted: {const: true}
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [position, values]
+            properties:
+              position: {type: integer, minimum: 1, maximum: 20}
+              values: {type: array, minItems: 1, uniqueItems: true, items: {type: string}}
     Supplier:
       type: object
       required: [supplierId, name, location, quotes]

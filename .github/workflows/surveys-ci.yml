@@ -6,6 +6,16 @@ on:
     paths:
       - 'services/surveys/**'
       - 'scripts/test_survey_database.py'
+      - 'scripts/test_surveys.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/load_workload.py'
+      - 'services/accounts-access/src/main/**/SurveyController.java'
+      - 'services/accounts-access/src/main/**/SurveyClientConfiguration.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/SecurityConfiguration.java'
+      - 'services/accounts-access/src/main/proto/surveys.proto'
+      - 'contracts/rest/studies-v1.openapi.yaml'
       - 'contracts/protobuf/uio/studies/v1/*.proto'
       - 'contracts/protobuf/uio/surveys/v1/*.proto'
       - '.github/workflows/surveys-ci.yml'
@@ -14,6 +24,16 @@ on:
     paths:
       - 'services/surveys/**'
       - 'scripts/test_survey_database.py'
+      - 'scripts/test_surveys.py'
+      - 'scripts/test_geography.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/load_workload.py'
+      - 'services/accounts-access/src/main/**/SurveyController.java'
+      - 'services/accounts-access/src/main/**/SurveyClientConfiguration.java'
+      - 'services/accounts-access/src/main/**/StudyQueryController.java'
+      - 'services/accounts-access/src/main/**/SecurityConfiguration.java'
+      - 'services/accounts-access/src/main/proto/surveys.proto'
+      - 'contracts/rest/studies-v1.openapi.yaml'
       - 'contracts/protobuf/uio/studies/v1/*.proto'
       - 'contracts/protobuf/uio/surveys/v1/*.proto'
       - '.github/workflows/surveys-ci.yml'
@@ -38,6 +58,8 @@ jobs:
           cache-dependency-path: services/surveys/gradle.lockfile
       - name: Verify the survey and study contract snapshots
         run: |
+          python3 scripts/check_study_contracts.py
+          cmp contracts/protobuf/uio/surveys/v1/surveys.proto services/accounts-access/src/main/proto/surveys.proto
           for file in surveys/v1/surveys.proto studies/v1/studies.proto studies/v1/study_authorization.proto; do
             cmp "contracts/protobuf/uio/$file" "services/surveys/src/main/proto/${file##*/}"
           done
@@ -59,3 +81,34 @@ jobs:
           name: ms07-survey-junit
           path: services/surveys/build/test-results/*/TEST-*.xml
           if-no-files-found: error
+
+  survey-journey:
+    name: MS-07 authenticated E2E and bounded load across seven services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Verify owner access, public consent and response counts
+        run: |
+          python3 scripts/test_surveys.py --output .local/ci/surveys
+          test -s .local/ci/surveys/load.json
+          test -s .local/ci/surveys/load-junit.xml
+      - name: Publish survey load reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ms07-survey-network-load
+          path: |
+            .local/ci/surveys/load.json
+            .local/ci/surveys/load-junit.xml
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
