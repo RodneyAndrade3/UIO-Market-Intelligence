@@ -36,8 +36,9 @@ for the owner review and download journey. The test does not assess load or
 the correctness of the PDF layout.
 
 Chromium uses the web bundle at 1280 px and the native bundle at 390 and 1366 px.
-The simulated Android and Windows origins exercise the shared browser save path
-under the Windows CSP. This does not verify device storage or an installed
-WebView. Windows uses the WebView2 download mechanism through a short-lived
-Blob URL. No filesystem bridge or additional native permission is enabled.
+The simulated Android origin exercises a mock Capacitor document picker,
+including cancellation and retry. The browser and Windows runs exercise a
+short-lived Blob URL. Both native simulations use the Windows CSP. They do
+not verify device storage or an installed WebView. The Android app uses the
+system document picker and never accepts a destination from JavaScript.
 The owner controls the downloaded file. The pilot does not provision S3.

@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         // Cold starts have no pending verifier. Scrub before Bridge reads getIntent().
         setIntent(new Intent(Intent.ACTION_MAIN));
         registerPlugin(UIOOAuth.class);
+        registerPlugin(UIOReport.class);
         super.onCreate(savedInstanceState);
     }
 

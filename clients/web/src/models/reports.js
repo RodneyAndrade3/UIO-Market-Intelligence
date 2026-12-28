@@ -1,3 +1,5 @@
+import { androidPdf } from './androidPdf.js';
+
 export const topics = {
   BUSINESS: 'Negocio', GEOGRAPHY: 'Geografía', COMPETITION: 'Competencia', PRODUCTS: 'Productos',
   PRICES: 'Precios', SUPPLIERS: 'Proveedores', SURVEYS: 'Resultados de encuestas', OPPORTUNITIES: 'Oportunidades',
@@ -82,6 +84,8 @@ export async function privatePdf(api, report, signal, progress) {
 }
 
 export async function savePdf(blob, version) {
+  const saved = await androidPdf(blob);
+  if (saved !== null) return saved;
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
   try {
