@@ -12,6 +12,7 @@ copies with their dependencies on the proto include path.
 | `spiffe://uio/ms-06` | `SUPPLIER_READ`, `SUPPLIER_WRITE` |
 | `spiffe://uio/ms-07` | `SURVEY_READ`, `SURVEY_WRITE` |
 | `spiffe://uio/ms-08` | `ANALYSIS_READ`, `ANALYSIS_WRITE` |
+| `spiffe://uio/ms-09` | `REPORT_READ`, `REPORT_WRITE` |
 
 MS-02 checks the client certificate against the requested operation. Every
 write requires the current study revision. Only MS-05, MS-06 and MS-08 can query
