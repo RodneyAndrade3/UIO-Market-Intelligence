@@ -1,0 +1,67 @@
+name: Audit Lookup CI
+
+on:
+  pull_request:
+    branches: [dev, qa]
+    paths: &inputs
+      - 'services/audit-retention/**'
+      - 'contracts/protobuf/uio/audit/**'
+      - 'services/accounts-access/**/Audit*.java'
+      - 'services/accounts-access/**/SecurityConfiguration.java'
+      - 'services/accounts-access/src/main/proto/audit.proto'
+      - 'services/accounts-access/src/main/resources/db/migration/**'
+      - 'services/accounts-access/build.gradle'
+      - 'services/accounts-access/gradle.lockfile'
+      - 'scripts/fixtures/foundation_provider.cjs'
+      - 'scripts/test_audit_lookup.py'
+      - 'scripts/load_workload.py'
+      - 'scripts/study_tls.py'
+      - 'scripts/test_geography.py'
+      - '.github/workflows/audit-lookup-ci.yml'
+  push:
+    branches: [dev]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    name: MS-01 and MS-10 / authorized audit lookup and 100 requests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            services/accounts-access/gradle.lockfile
+            services/audit-retention/gradle.lockfile
+            scripts/ci_dependencies.gradle
+      - name: Check protocol and build services
+        env:
+          UIO_CI_GRADLE_MIRROR: '1'
+        run: |
+          cmp contracts/protobuf/uio/audit/v1/audit.proto services/accounts-access/src/main/proto/audit.proto
+          python3 scripts/ci_retry.py -- bash services/accounts-access/gradlew -p services/accounts-access --console=plain bootJar
+          python3 scripts/ci_retry.py -- bash services/studies/gradlew -p services/audit-retention --console=plain installDist
+      - name: Test access, expiry, revocation and concurrent isolation with synthetic users
+        run: |
+          python3 -m venv "$RUNNER_TEMP/audit-venv"
+          "$RUNNER_TEMP/audit-venv/bin/python" -m pip install --only-binary=:all: grpcio==1.86.1 grpcio-tools==1.86.1 protobuf==7.37.1
+          "$RUNNER_TEMP/audit-venv/bin/python" scripts/test_audit_lookup.py
+      - name: Upload aggregate load evidence and JUnit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: audit-lookup-load
+          path: |
+            services/accounts-access/build/audit-lookup/load.json
+            services/accounts-access/build/audit-lookup/load-junit.xml
+          if-no-files-found: error
+          retention-days: 7

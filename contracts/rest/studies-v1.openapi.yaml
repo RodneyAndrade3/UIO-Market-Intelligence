@@ -8,6 +8,53 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /api/v1/audit/access:
+    get:
+      operationId: auditAccess
+      summary: Check for a current event grant without enumerating event IDs
+      responses:
+        '200':
+          description: At least one explicit local grant is available
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [available]
+                properties:
+                  available: {type: boolean, const: true}
+        '401': {description: Missing or invalid session}
+        '404': {description: No current permission or audit disabled}
+        '503': {description: Permission lookup unavailable}
+  /api/v1/audit/events/{eventId}:
+    get:
+      operationId: readAuditEvent
+      summary: Look up one permitted local audit event
+      description: Requires a current server-side grant for the exact account, event, resource and environment. Responses are never cached.
+      parameters:
+        - {name: eventId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Authorized event metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [eventId, actorId, action, resourceKind, resourceId, environment, result, occurredAt, correlationId]
+                properties:
+                  eventId: {type: string, format: uuid}
+                  actorId: {type: string, format: uuid}
+                  action: {type: string, enum: [CREATE, READ, UPDATE, EXPORT, RESTRICT, SUPPRESS, RESTORE, PROVIDER_CALL, MODEL_CALL]}
+                  resourceKind: {type: string, enum: [STUDY, EVIDENCE, SURVEY, REPORT, BACKUP]}
+                  resourceId: {type: string, format: uuid}
+                  environment: {type: string, const: LOCAL}
+                  result: {type: string, enum: [SUCCESS, DENIED, FAILED]}
+                  occurredAt: {type: string, format: date-time}
+                  correlationId: {type: string, format: uuid}
+        '401': {description: Missing or invalid session}
+        '404': {description: Event missing or unavailable}
+        '503': {description: Lookup temporarily unavailable}
   /api/v1/account/enrollment:
     post:
       operationId: enrollVerifiedOwner

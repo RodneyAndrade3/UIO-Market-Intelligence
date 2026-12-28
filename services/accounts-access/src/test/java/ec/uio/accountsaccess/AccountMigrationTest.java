@@ -46,8 +46,9 @@ class AccountMigrationTest {
         jdbc.execute("CREATE TABLE accounts.migration_sentinel (value TEXT PRIMARY KEY)");
         jdbc.update("INSERT INTO accounts.migration_sentinel VALUES ('synthetic-v1-data')");
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
         flyway.validate();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.audit_read_grant", Long.class)).isZero();
         UUID accountId = UUID.randomUUID();
         UUID subject = UUID.randomUUID();
         var identity = new ExternalIdentity("https://provider.example.test/auth/v1", subject);
@@ -86,8 +87,18 @@ class AccountMigrationTest {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update("INSERT INTO accounts.account_role VALUES (?, 'STUDY_OWNER')", UUID.randomUUID()))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.audit_read_grant", Long.class)).isZero();
+        UUID eventId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO accounts.audit_read_grant
+                (account_id, environment, event_id, resource_kind, resource_id, valid_from, valid_until, revoked_at)
+                VALUES (?, 'LOCAL', ?, 'STUDY', ?, now(), now() + interval '1 minute', now())
+                """, accountId, eventId, UUID.randomUUID());
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
+        assertThat(jdbc.queryForObject("SELECT event_id FROM accounts.audit_read_grant WHERE account_id = ? AND revoked_at IS NOT NULL",
+                UUID.class, accountId)).isEqualTo(eventId);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.audit_read_grant", Long.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT value FROM accounts.migration_sentinel", String.class)).isEqualTo("synthetic-v1-data");
         assertThat(repository.findByIdentity(identity).orElseThrow().id()).isEqualTo(accountId);
         jdbc.update("UPDATE accounts.account SET active = FALSE WHERE id = ?", accountId);
