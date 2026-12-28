@@ -186,6 +186,7 @@ class StudyFlowTest {
         verifyScope(access, owner, "suppliers", StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE);
         verifyScope(access, owner, "surveys", StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE);
         verifyScope(access, owner, "analysis", StudyOperation.ANALYSIS_READ, StudyOperation.ANALYSIS_WRITE);
+        verifyScope(access, owner, "reports", StudyOperation.REPORT_READ, StudyOperation.REPORT_WRITE);
     }
 
     private void verifyScope(StudyAccess access, UUID owner, String service, StudyOperation readOperation,
