@@ -5,7 +5,7 @@ the Java domain rules for RF-021 through RF-024 and RF-045 in the
 [requirements](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/5799937).
 
 Owners can save an incomplete draft. Approval requires an explicit audience
-confirmation, a recruitment plan with a population and method, and 1â€“20 questions.
+confirmation, a recruitment plan with a population and method, and 1 to 20 questions.
 An optional response target must be between 1 and 500 and requires a sampling rationale.
 The response store must independently enforce the quota at submission time. Each question includes
 its purpose, rationale, answer type and requiredness. The initial answer types
@@ -140,6 +140,24 @@ as PUBLISHED before opening. The token only works during its active window.
 return Form, while `submit=true` takes a Submission and returns a Receipt.
 This path intentionally omits personal account context. Serve the approved
 v1 notice at the facade, require consent and enforce edge limits separately.
+
+## Optional MS-01 facade
+
+Set `UIO_SURVEYS_ENABLED=true` and `UIO_SURVEYS_HOST` on MS-01. The port
+defaults to 9091 and can be overridden with `UIO_SURVEYS_PORT`. The client
+uses the existing MS-01 workload certificate and trust chain.
+
+The [REST contract](../../contracts/rest/studies-v1.openapi.yaml) documents
+the owner routes, revision headers and two public POST operations. Send the
+publication token in the request body only. Keep the token and response data
+out of URLs and logs. The client must present the v1 notice before submission.
+
+Run `python scripts/test_surveys.py --output .local/ci/surveys` from the
+repository root with Java 25 and Docker. This starts seven local services,
+two synthetic owners and disposable databases. The test checks approval,
+private summaries, explicit consent, replay and closing. A 20-second load
+exercise sends 100 requests at five per second, including reads, denied
+cross-owner access and retries. JSON and JUnit results go to the output path.
 
 ## Remaining integration
 

@@ -30,7 +30,7 @@ abstract class StudyQueryController {
             case INVALID_ARGUMENT -> error(400, "INVALID_REQUEST");
             case PERMISSION_DENIED -> error(403, "STUDY_OWNER_REQUIRED");
             case NOT_FOUND -> error(404, "PRIVATE_RESOURCE_NOT_FOUND");
-            case FAILED_PRECONDITION -> error(409, "CONFLICT");
+            case FAILED_PRECONDITION, ALREADY_EXISTS -> error(409, "CONFLICT");
             case RESOURCE_EXHAUSTED -> error(429, "QUERY_LIMIT");
             case DEADLINE_EXCEEDED -> error(504, "QUERY_TIMEOUT");
             case UNAVAILABLE -> error(503, "QUERY_UNAVAILABLE");
