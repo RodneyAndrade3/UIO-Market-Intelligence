@@ -1,14 +1,15 @@
-"""Run MS-08 journal tests with disposable PostgreSQL."""
+"""Run MS-08 with disposable PostgreSQL and synthetic mTLS peers."""
 import argparse
 import os
 from pathlib import Path
 import secrets
 import subprocess
+import tempfile
 import time
-
 from xml.etree import ElementTree
 
 import ci_retry
+from study_tls import generate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
-    env = dict(os.environ, POSTGRES_PASSWORD=secrets.token_hex(20))
+    for module, name in (("analysis", "analysis"), ("studies", "studies"),
+                         ("studies", "study_authorization"), ("evidence", "source_rights")):
+        canonical = ROOT / f"contracts/protobuf/uio/{module}/v1/{name}.proto"
+        local = ROOT / f"services/analysis/src/main/proto/{name}.proto"
+        if canonical.read_text(encoding="utf-8") != local.read_text(encoding="utf-8"):
+            raise RuntimeError(f"Outdated protobuf copy: {name}")
+    with tempfile.TemporaryDirectory(prefix="analysis-") as temp:
+        tls = generate(Path(temp) / "tls")
+        run(args.offline, tls)
+
+
+def run(offline, tls):
+    env = dict(os.environ, ANALYSIS_TEST_TLS=str(tls), POSTGRES_PASSWORD=secrets.token_hex(20))
     cid = docker("run", "--rm", "-d", "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=analysis_db",
                  "-p", "127.0.0.1::5432", "postgres:17.7-alpine", env=env, text=True,
                  stdout=subprocess.PIPE).stdout.strip()
@@ -39,8 +52,11 @@ def main():
         env["ANALYSIS_TEST_PORT"] = port
         gradle = str(ROOT / "services" / "studies" / ("gradlew.bat" if os.name == "nt" else "gradlew"))
         ci_retry.run([gradle, "-p", "services/analysis", "--console=plain", "--max-workers=1",
-                      *(["--offline"] if args.offline else []), "check", "postgresTest"], cwd=ROOT, env=env)
+                      *(["--offline"] if offline else []), "check", "bootJar", "postgresTest", "postgresLoad"],
+                     cwd=ROOT, env=env)
         verify("postgresTest", "AnalysisJournalTest")
+        verify("postgresTest", "AnalysisPostgresTest")
+        verify("postgresLoad", "AnalysisPostgresTest")
     finally:
         docker("stop", "-t", "2", cid, stdout=subprocess.DEVNULL)
 
