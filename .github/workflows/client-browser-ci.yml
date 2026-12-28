@@ -1,0 +1,58 @@
+name: Client Browser CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'clients/web/**'
+      - 'clients/mobile/**'
+      - 'clients/desktop/**'
+      - 'scripts/dashboard_browser.cjs'
+      - 'scripts/commercial_browser.cjs'
+      - '.github/workflows/client-browser-ci.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'clients/web/**'
+      - 'clients/mobile/**'
+      - 'clients/desktop/**'
+      - 'scripts/dashboard_browser.cjs'
+      - 'scripts/commercial_browser.cjs'
+      - '.github/workflows/client-browser-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    name: Dashboard and commercial flows in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - name: Install locked dependencies and Chromium
+        working-directory: clients/web
+        run: |
+          npm ci --no-audit --no-fund
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Build isolated synthetic web and native clients
+        working-directory: clients/web
+        env:
+          VITE_API_ORIGIN: https://gateway.example.test
+          VITE_SUPABASE_URL: https://auth.example.test
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_dashboard_fixture
+          VITE_OWNER_LOCATIONS: 'false'
+          VITE_MENU_CATALOG_URL: ''
+        run: |
+          npm run build
+          npm run build:native
+      - name: Verify the dashboard and study navigation
+        run: node scripts/dashboard_browser.cjs
+      - name: Verify local OCR, comparisons, forms and service failures
+        run: node scripts/commercial_browser.cjs

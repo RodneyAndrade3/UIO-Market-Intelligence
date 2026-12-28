@@ -10,6 +10,8 @@ import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
 import { NewStudy } from './NewStudy.jsx';
 
+const Suppliers = lazy(() => import('./Suppliers.jsx'));
+const PricePanel = lazy(() => import('./PricePanel.jsx'));
 const Competition = lazy(() => import('./Competition.jsx'));
 
 const links = [['home', 'Inicio'], ['studies', 'Mis estudios'], ['pin', 'Mapa'], ['chart', 'Informes']];
@@ -70,9 +72,18 @@ export function Dashboard({ client, owner, signOut }) {
     setView('home');
     last.current?.scrollIntoView?.({ block: 'nearest' });
   }
+  const commercial = modal === 'prices' || modal === 'suppliers';
+  const pilot = owner && study?.synthetic && study.state === 'Draft' && info.scope?.maxRadiusM === 500 &&
+    info.scope.synthetic === true && info.scope.studyId === id && info.scope.activityCode === 'cafeteria' &&
+    info.scope.revision?.scopeReference === 'synthetic:quito-pilot' && info.scope.revision.scopeVersion === 1;
+  async function updateEvidence() {
+    const { evidence } = await client.summary(id);
+    setData(prev => prev?.id === id && prev.version === version
+      ? { ...prev, summary: { ...prev.summary, evidence } } : prev);
+  }
   function navigate(where) {
     // Restore the dashboard before scrolling to one of its sections.
-    if (modal === 'new' || modal === 'competition') flushSync(() => setModal(''));
+    if (modal === 'new' || modal === 'competition' || commercial) flushSync(() => setModal(''));
     if (where === 'home') top.current.scrollIntoView();
     else if (where === 'studies') list.current.scrollIntoView();
     else if (where === 'bell') pending.current.scrollIntoView({ block: 'center' });
@@ -80,7 +91,7 @@ export function Dashboard({ client, owner, signOut }) {
     setView(where);
   }
 
-  const active = modal === 'new' || modal === 'competition' ? 'studies' : view;
+  const active = modal === 'new' || modal === 'competition' || commercial ? 'studies' : view;
   const header = <header className="dash-bar">
         <span className="dash-logo"><img src={logo} alt="UIO Market Intelligence" />
           <img src={logo} className="sign-in__brand-lettering" alt="" /></span>
@@ -98,9 +109,20 @@ export function Dashboard({ client, owner, signOut }) {
         </div>
       </header>;
 
+  if (commercial && pilot) {
+    const Panel = modal === 'prices' ? PricePanel : Suppliers;
+    return <Suspense fallback={<p role="status">Cargando datos…</p>}>
+      <Panel key={id} {...{ client, header, study, summary }} scope={info.scope} onPublished={updateEvidence} back={() => {
+        flushSync(() => setModal(''));
+        last.current?.focus();
+      }} />
+    </Suspense>;
+  }
+
   if (modal === 'competition' && study && info.scope) {
     return <Suspense fallback={<p role="status">Cargando análisis…</p>}>
       <Competition key={id} {...{ client, header, study, summary }}
+        pricesEnabled={pilot} onPublished={updateEvidence}
         discovery={analysis?.studyId === id ? analysis : null}
         onDiscovery={setAnalysis}
         onPlaces={locations => setData({ id, version, summary: { ...summary, locations } })}
@@ -170,6 +192,10 @@ export function Dashboard({ client, owner, signOut }) {
                 <Icon name="store" />Buscar competidores <Icon name="arrow" /></button>}
               {info.scope && <button onClick={() => setModal('competition')}>
                 <Icon name="store" />Análisis de competencia <Icon name="arrow" /></button>}
+              {pilot && <button onClick={() => setModal('prices')}>
+                <Icon name="tag" />Comparar precios<Icon name="arrow" /></button>}
+              {pilot && <button onClick={() => setModal('suppliers')}>
+                <Icon name="truck" />Proveedores y cotizaciones<Icon name="arrow" /></button>}
             </div>
             {!info.partial && !info.truncated && !info.tasks.length && info.places.length > 0 && <p>No tienes revisiones pendientes en esta vista.</p>}
           </>}
