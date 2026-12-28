@@ -85,11 +85,15 @@ restoration flows, 128 concurrent plan and receipt submissions, and 2,048
 audit deliveries over 512 events on eight threads. These bounded checks
 exercise correctness only.
 
-## Integration still needed
+## Durable journal
 
-All state disappears on restart. Production needs authenticated adapters,
-durable PostgreSQL `retention_db`, an independently protected journal and
-checkpoint verifier, cross-instance concurrency control, atomic admission
-fencing, policy approval, actual service and backup evidence, reconciliation,
-and isolated backup and recovery drills. MQTT TLS, topic ACLs, n8n delivery,
-end-to-end testing, production load testing and deployment remain pending.
+Run `python scripts/test_audit.py` using Java 25 and local Docker. Add
+`--offline` when Gradle dependencies are cached. The script checks the
+canonical protobuf copy and runs the journal tests on disposable PostgreSQL.
+
+Provision a new stream only once. Each transaction verifies the existing
+stream before accepting a command. A restarted projection restores the
+authenticated producer, timestamp and resource identity for deduplication.
+Reads require a fresh grant for the exact resource and environment, even
+after replay. The current integration uses LOCAL only. Independent protected
+checkpoints, external service delivery and deployment remain separate work.
