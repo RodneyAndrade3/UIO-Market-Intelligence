@@ -20,6 +20,14 @@ def commercial_command(docker_command):
             expansion.host.require(config["survey_gateway"] == {"hostname": hostname})
             args[-1:-1] = ["--env", "UIO_SURVEYS_ENABLED=true", "--env", "UIO_SURVEYS_HOST=" + hostname,
                            "--env", "UIO_SURVEYS_PORT=9091"]
+        if "ten_gateway" in config:
+            peers = {"analysis": "ANALYSIS", "reports": "REPORTS", "audit-retention": "AUDIT"}
+            expansion.host.require(domain == "uio-qa.internal" and "survey_gateway" in config
+                                   and config["ten_gateway"] == {owner: owner + "." + domain for owner in peers})
+            for owner, service in peers.items():
+                key = "UIO_" + service
+                args[-1:-1] = ["--env", key + "_ENABLED=true", "--env", key + "_HOST=" + config["ten_gateway"][owner],
+                               "--env", key + "_PORT=9091"]
         return args
     return launch
 

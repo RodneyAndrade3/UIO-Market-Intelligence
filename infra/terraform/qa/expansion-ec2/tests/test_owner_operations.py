@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT.parent / "runtime-ec2"), str(ROOT.parents[1] / "modules")]
+sys.path[:0] = [str(ROOT), str(ROOT.parent / "runtime-ec2")]
 spec = importlib.util.spec_from_file_location("support", ROOT.parent / "runtime-ec2" / "host_service.py")
 sys.modules["support"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sys.modules["support"])

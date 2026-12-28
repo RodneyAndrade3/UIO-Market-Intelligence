@@ -5,7 +5,7 @@ resource "aws_db_subnet_group" "expansion" {
 }
 
 resource "aws_security_group" "database" {
-  for_each    = local.services
+  for_each    = local.databases
   name_prefix = "uio-qa-db-${each.key}-"
   vpc_id      = var.attachment.vpc_id
   tags        = { Service = each.key }
@@ -13,17 +13,17 @@ resource "aws_security_group" "database" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "postgres" {
-  for_each                     = local.services
+  for_each                     = local.databases
   security_group_id            = aws_security_group.database[each.key].id
-  referenced_security_group_id = aws_security_group.application[each.key].id
+  referenced_security_group_id = aws_security_group.application[local.database_owners[each.key]].id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
 }
 
 resource "aws_vpc_security_group_egress_rule" "postgres" {
-  for_each                     = local.services
-  security_group_id            = aws_security_group.application[each.key].id
+  for_each                     = local.databases
+  security_group_id            = aws_security_group.application[local.database_owners[each.key]].id
   referenced_security_group_id = aws_security_group.database[each.key].id
   ip_protocol                  = "tcp"
   from_port                    = 5432
@@ -31,7 +31,7 @@ resource "aws_vpc_security_group_egress_rule" "postgres" {
 }
 
 resource "aws_db_instance" "owned" {
-  for_each                      = local.services
+  for_each                      = local.databases
   identifier                    = "uio-qa-${each.key}"
   engine                        = "postgres"
   engine_version                = "17.7"
@@ -92,4 +92,25 @@ resource "aws_secretsmanager_secret" "application" {
   tags                    = { Service = each.key }
   lifecycle { prevent_destroy = true }
   depends_on = [terraform_data.approved_attachment]
+}
+
+# Retain private PDFs across releases and host replacements. Never format a disk on boot.
+resource "aws_ebs_volume" "reports" {
+  count             = var.enable_ten_services ? 1 : 0
+  availability_zone = local.ten_services.reports.az
+  encrypted         = true
+  kms_key_id        = var.data_key_arn
+  type              = "gp3"
+  size              = 10
+  tags              = { Service = "reports", Name = "uio-qa-reports-private" }
+  lifecycle { prevent_destroy = true }
+  depends_on = [terraform_data.approved_attachment]
+}
+
+resource "aws_volume_attachment" "reports" {
+  count                          = var.enable_ten_services ? 1 : 0
+  device_name                    = "/dev/sdf"
+  volume_id                      = aws_ebs_volume.reports[0].id
+  instance_id                    = aws_instance.application["reports"].id
+  stop_instance_before_detaching = true
 }

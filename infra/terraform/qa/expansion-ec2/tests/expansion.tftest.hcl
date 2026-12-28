@@ -375,3 +375,62 @@ run "seven_service_expansion" {
     error_message = "Pin the private MS-07 data store and the only two allowed gRPC routes."
   }
 }
+
+run "reject_ten_without_surveys" {
+  command = plan
+  variables { enable_ten_services = true }
+  expect_failures = [var.enable_ten_services]
+}
+
+run "ten_service_expansion" {
+  override_resource {
+    target          = aws_security_group.application["audit-retention"]
+    override_during = plan
+    values          = { id = "sg-00000010" }
+  }
+  override_resource {
+    target          = aws_ebs_volume.reports[0]
+    override_during = plan
+    values          = { id = "vol-00000000000000009" }
+  }
+  command = plan
+  variables {
+    enable_commercial_services = true
+    enable_surveys             = true
+    enable_ten_services        = true
+    instance_profiles          = { for service in ["geography-competition", "sources-evidence", "products-prices", "suppliers-quotes", "surveys", "analysis", "reports", "audit-retention"] : service => "LabInstanceProfile" }
+    final_snapshot_names       = { for name in ["geography-competition", "sources-evidence", "products-prices", "suppliers-quotes", "surveys", "analysis", "reports", "audit-retention", "suppression"] : name => "uio-qa-${name}-fixture" }
+  }
+  assert {
+    condition = (
+      length(aws_instance.application) == 8 && length(aws_db_instance.owned) == 9 &&
+      output.qa_expansion.enable_ten_services && output.qa_seven == null &&
+      toset(keys(output.qa_ten.owners)) == toset(["products-prices", "suppliers-quotes", "surveys", "analysis", "reports", "audit-retention"]) &&
+      output.qa_ten.owners.audit-retention.journal_db_name == "suppression_db" && output.qa_ten.owners.audit-retention.journal_db_port == 5432 &&
+      output.qa_ten.owners.audit-retention.db_name == "audit_db" &&
+      output.qa_ten.owners.analysis.db_name == "analysis_db" && output.qa_ten.owners.reports.db_name == "reports_db" &&
+      alltrue([for db in values(aws_db_instance.owned) : db.storage_encrypted && !db.publicly_accessible && db.deletion_protection && !db.skip_final_snapshot && db.multi_az]) &&
+      aws_ebs_volume.reports[0].encrypted && aws_ebs_volume.reports[0].kms_key_id == var.data_key_arn &&
+      aws_volume_attachment.reports[0].instance_id == aws_instance.application["reports"].id &&
+      alltrue([for host in values(aws_instance.application) : !host.associate_public_ip_address && host.metadata_options[0].http_tokens == "required"])
+    )
+    error_message = "Keep all service stores private with a separately retained suppression journal and encrypted archive."
+  }
+  assert {
+    condition = (
+      length(local.grpc_routes) == 23 && toset([for edge in values(local.ten_grpc_routes) : "${edge.source}>${edge.target}"]) == toset([
+        "accounts-access>analysis", "accounts-access>reports", "accounts-access>audit-retention",
+        "analysis>studies", "analysis>sources-evidence", "reports>studies", "reports>analysis"
+      ]) &&
+      local.database_owners.suppression == "audit-retention" &&
+      aws_vpc_security_group_ingress_rule.postgres["suppression"].referenced_security_group_id == aws_security_group.application["audit-retention"].id &&
+      aws_vpc_security_group_egress_rule.postgres["suppression"].security_group_id == aws_security_group.application["audit-retention"].id &&
+      length(aws_ssm_document.operation) == 17 &&
+      alltrue([for d in values(aws_ssm_document.operation) : length(d.content) < 60000]) &&
+      output.qa_audit_provision.document == "uio-qa-audit-retention-provision" &&
+      contains(keys(jsondecode(aws_ssm_document.operation["audit-retention/provision"].content).parameters), "ImageDigest") &&
+      !strcontains(aws_ssm_document.operation["audit-retention/release"].content, "audit_operation.py")
+    )
+    error_message = "Review the explicit gRPC allow-list, isolated SQL connections and separate provisioning command."
+  }
+}

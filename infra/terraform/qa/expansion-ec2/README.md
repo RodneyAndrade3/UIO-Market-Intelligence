@@ -107,3 +107,29 @@ Review both opt-in flags, the protected stores and
 the extra private MS-07 pair of network routes before planning. The seven-service
 release uses the separate `qa_seven` inventory for MS-05 through MS-07. The
 two-owner `qa_commercial` inventory above cannot authorize a survey release.
+
+## Ten-service QA preparation (SCRUM-74)
+
+Keep `enable_commercial_services`, `enable_surveys` and `enable_ten_services` false unless the corresponding expansion has been approved. The existing four-service topology is the starting point. The ten-service configuration requires all three flags on both roots and the existing four-service gateway on runtime-ec2. Plan each root separately. The runtime gateway is an application release through an SSM association and must be reviewed separately before applying anything. The expansion root creates manual commands without automatic release.
+
+### Capacity and account checks
+
+1. Confirm the **complete** expected ID against the authorized STS session, private state and KMS ARN. A suffix of 2681 is necessary but insufficient. Do not reuse the former QA state. Authenticate the provider package against the committed lock file in CI.
+2. Check quotas, remaining lab credit, private subnet addresses, NAT, AMI and PostgreSQL version orderability before approval. Relative to four services, this topology adds six private t3.medium hosts (12 vCPUs), seven encrypted Multi-AZ db.t3.micro instances and a retained 10 GiB report volume. The application total is ten t3.medium hosts (20 vCPUs) and eleven Multi-AZ RDS instances, before independent messaging resources. This is not an estimate of affordability. Do not provision when a quota or budget cannot cover it.
+3. Supply instance profiles for the eight expansion hosts and unique final snapshot names for all nine expansion databases, including `suppression`. Keep the reviewed QA domain `uio-qa.internal`. Prefer scoped roles. Shared LabRole requires explicit permission and synthetic records. Check individual SG paths on TCP 9091, SQL ownership on 5432 and host-only readiness on 8080. Never enable public audit gRPC.
+4. Reject a plan that would replace or destroy protected hosts, databases, keys, secrets or archives. Do not clear opt-ins after provisioning. Stop the service, verify restorable backups and obtain separate authorization before any storage migration or teardown. Preserve the independent journal when restoring the primary audit database.
+
+### Additional owners
+
+| Service | Database | Application role | URI SAN |
+| --- | --- | --- | --- |
+| analysis | analysis_db | uio_analysis_app | spiffe://uio/ms-08 |
+| reports | reports_db | uio_reports_app | spiffe://uio/ms-09 |
+| audit-retention | audit_db | uio_audit_app | spiffe://uio/ms-10 |
+| audit-retention journal | suppression_db | uio_suppression_app | Same MS-10 host |
+
+Supply one reviewed bundle per service with the existing mTLS envelope. Use the normal datasource for each owner. The MS-10 application JSON additionally requires `journal` with the same three datasource fields, its own password, and URL `jdbc:postgresql://${UIO_JOURNAL_DB_HOST}/suppression_db?sslmode=verify-full&sslrootcert=/run/uio-tls/rds-ca.crt`. Add an independent `auditKey` containing 32 random bytes in canonical padded Base64. Keep all key material in the protected, versioned bundle. Neither Terraform nor the CI logs should contain credentials.
+
+Before the first MS-09 release verify the exact encrypted EBS volume from `qa_reports_volume_id`. Have an authorized operator prepare a filesystem on a verified blank volume only. Mount it persistently as the root of `/var/lib/uio-reports` with owner 10001, group 10001 and mode 0700. Check that the mount survives reboot. The launcher checks the Nitro device serial and refuses a replacement disk, missing mount or broader permissions. Never format an existing volume. Back up PDFs and report revisions consistently.
+
+Use `qa_ten_gateway` for the three gateway flags, `qa_expansion` for MS-03/MS-04 and `qa_ten` for MS-05 to MS-10. Check the pinned documents, secret versions and host identities before producing the private `qa/ec2/ten/approved-runtime.json`. Never infer acceptance from Terraform outputs. Verify first-seed operations with each exact bundle version. MS-10's seed command checks two separate admin secret references and application roles. After approved image staging and the two seeds, an authorized operator must run the versioned `qa_audit_provision` SSM document once with the approved ImageDigest and BundleVersion. Retain its success evidence. Never provision on ordinary service startup. If either journal is incomplete, stop for an independent recovery review. Enable only a separately approved release using the staged digests after all prerequisites pass. Live readiness, application authorization, bounded load and restore checks remain pending.

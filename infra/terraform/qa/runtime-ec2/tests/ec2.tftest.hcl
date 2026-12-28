@@ -353,3 +353,34 @@ run "seven_service_https_facade" {
     error_message = "Only allow the reviewed API routes and expose the survey gateway on MS-01."
   }
 }
+
+run "reject_ten_without_surveys" {
+  command = plan
+  variables { enable_ten_services = true }
+  expect_failures = [var.enable_ten_services]
+}
+
+run "ten_service_https_facade" {
+  command = plan
+  variables {
+    enable_qa_four_service_gateway = true
+    enable_commercial_services     = true
+    enable_surveys                 = true
+    enable_ten_services            = true
+  }
+  assert {
+    condition = (
+      output.qa_ten_gateway.expected_account_id == "000000002681" &&
+      local.boot_config.accounts-access.ten_gateway == {
+        analysis = "analysis.uio-qa.internal", reports = "reports.uio-qa.internal", audit-retention = "audit-retention.uio-qa.internal"
+      } &&
+      !contains(keys(local.boot_config.studies), "ten_gateway") &&
+      length(aws_lb_listener_rule.api) == 51 &&
+      length(distinct([for spec in values(local.api_routes) : spec.priority])) == 51 &&
+      toset([for spec in values(local.api_routes) : "${spec.method} ${spec.path}" if startswith(spec.path, "/api/v1/audit")]) ==
+      toset(["GET /api/v1/audit/access", "GET /api/v1/audit/events/*"]) &&
+      alltrue([for spec in values(local.api_routes) : !strcontains(spec.path, "actuator") && !strcontains(spec.path, "notification")])
+    )
+    error_message = "Restrict access to MS-01 and allow only audit access checks and individual event reads."
+  }
+}

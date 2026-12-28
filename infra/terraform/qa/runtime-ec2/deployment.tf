@@ -88,3 +88,14 @@ variable "enable_surveys" {
     error_message = "Surveys require the approved commercial QA environment ending in 2681."
   }
 }
+
+variable "enable_ten_services" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Enable MS-08 through MS-10 on the protected MS-01 gateway."
+  validation {
+    condition     = !var.enable_ten_services || (var.enable_surveys && var.private_domain == "uio-qa.internal")
+    error_message = "The ten-service facade requires all seven earlier services in uio-qa.internal."
+  }
+}
