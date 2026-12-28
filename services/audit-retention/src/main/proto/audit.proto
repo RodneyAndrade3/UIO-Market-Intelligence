@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package uio.audit.v1;
+option java_package = "ec.uio.contracts.audit.v1";
+option java_multiple_files = true;
+
+// Trusted private messages only. UUIDs are canonical lowercase, times are UTC Instant strings.
+service AuditRetention {
+  rpc Append (Fact) returns (Ack);
+  rpc Read (Grant) returns (Fact);
+  rpc Plan (Restriction) returns (Ack);
+  rpc Acknowledge (Receipt) returns (Ack);
+  rpc ConfirmExpiry (Expiry) returns (Ack);
+  rpc Status (Scope) returns (Progress);
+}
+
+message Ack {}
+message Fact {
+  string event_id = 1;
+  string actor_id = 2;
+  string action = 3;
+  string resource_kind = 4;
+  string resource_id = 5;
+  string environment = 6;
+  string result = 7;
+  string occurred_at = 8;
+  string correlation_id = 9;
+}
+
+// MS-01 asserts a fresh, exact grant after checking account state and permissions.
+message Grant {
+  string event_id = 1;
+  string reader_id = 2;
+  string resource_kind = 3;
+  string resource_id = 4;
+  string environment = 5;
+  bool active = 6;
+  bool verified = 7;
+  bool audit_read = 8;
+  string valid_from = 9;
+  string valid_until = 10;
+}
+
+message Scope {
+  string request_id = 1;
+  string study_ref = 2;
+  string environment = 3;
+  int64 epoch = 4;
+}
+
+message Restriction {
+  Scope scope = 1;
+  string deadline = 2;
+  repeated string owners = 3;
+  bool restricted = 4;
+  bool fenced = 5;
+  string confirmed_at = 6;
+  string valid_until = 7;
+  string backups_expire = 8;
+  string suppression_expires = 9;
+}
+
+message Receipt {
+  Scope scope = 1;
+  string owner = 2;
+  string completed_at = 3;
+}
+
+message Expiry {
+  Scope scope = 1;
+  string verified_at = 2;
+}
+
+message Progress {
+  repeated string pending = 1;
+  bool backups_expired = 2;
+  bool overdue = 3;
+  bool complete = 4;
+}
+
+// Internal durable event format. Never accepted directly on the wire.
+message RecordEntry {
+  string recorded_at = 1;
+  string authenticated_producer = 2;
+  oneof payload {
+    Fact fact = 3;
+    Restriction plan = 4;
+    Receipt receipt = 5;
+    Expiry expiry = 6;
+  }
+}

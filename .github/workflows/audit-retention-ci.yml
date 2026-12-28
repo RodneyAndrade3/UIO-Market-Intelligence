@@ -10,6 +10,8 @@ on:
       - 'scripts/ci_dependencies.gradle'
       - 'scripts/ci_retry.py'
       - 'scripts/ci_tests.py'
+      - 'scripts/test_audit.py'
+      - 'contracts/protobuf/uio/audit/v1/audit.proto'
       - '.github/workflows/audit-retention-ci.yml'
   push:
     branches: [dev]
@@ -39,7 +41,7 @@ jobs:
       - name: Run audit-retention checks
         env:
           UIO_CI_GRADLE_MIRROR: '1'
-        run: python3 scripts/ci_retry.py -- bash services/studies/gradlew -p services/audit-retention --console=plain check
+        run: python3 scripts/test_audit.py
       - name: Verify executed JUnit cases
         if: always()
         run: python3 scripts/ci_tests.py java services/audit-retention
@@ -51,7 +53,7 @@ jobs:
           name: audit-retention-checks
           path: |
             services/audit-retention/build/reports/
-            services/audit-retention/build/test-results/test/*.xml
+            services/audit-retention/build/test-results/*/*.xml
           if-no-files-found: error
           retention-days: 7
       - name: Link test results
