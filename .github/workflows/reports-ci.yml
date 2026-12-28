@@ -10,6 +10,7 @@ on:
       - 'scripts/ci_dependencies.gradle'
       - 'scripts/ci_retry.py'
       - 'scripts/ci_tests.py'
+      - 'scripts/test_reports_database.py'
       - '.github/workflows/reports-ci.yml'
   push:
     branches: [dev]
@@ -20,7 +21,7 @@ permissions:
 
 jobs:
   verify:
-    name: MS-09 Reports / Java tests and Checkstyle
+    name: MS-09 Reports / Java, PostgreSQL and Checkstyle
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -39,7 +40,7 @@ jobs:
       - name: Run reports checks
         env:
           UIO_CI_GRADLE_MIRROR: '1'
-        run: python3 scripts/ci_retry.py -- bash services/studies/gradlew -p services/reports --console=plain check
+        run: python3 scripts/test_reports_database.py
       - name: Verify executed JUnit cases
         if: always()
         run: python3 scripts/ci_tests.py java services/reports
@@ -51,7 +52,7 @@ jobs:
           name: reports-checks
           path: |
             services/reports/build/reports/
-            services/reports/build/test-results/test/*.xml
+            services/reports/build/test-results/*/*.xml
           if-no-files-found: error
           retention-days: 7
       - name: Link test results

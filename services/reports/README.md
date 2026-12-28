@@ -62,11 +62,19 @@ JUnit exercises domain validation, full review flows and 64 attempts to
 approve a single draft on eight threads. This checks correctness under
 contention. Checkstyle runs for production and test code.
 
-## Integration still needed
+## Durable revisions and private PDF
 
-This increment has no server or UI. MS-01 authentication, MS-02 lifecycle and
-cut resolution, and MS-08 snapshot transport remain pending. Operations are
-serialized within one instance. Restarting it discards all state. Durable
-history, snapshot uniqueness and atomic writes across instances require
-`reports_db` persistence. Private PDF rendering, S3 storage, deployment and
-production load testing are also pending.
+Run `python scripts/test_reports_database.py` with Docker and Java 25.
+Add `--offline` when dependencies are cached. The script creates disposable
+PostgreSQL on loopback and exercises the Flyway migration and persistence rules.
+
+`ReportStore` locks writes per study, validates the exact snapshot and checks
+the current owner. Every write requires a trusted final authorization callback.
+Reads require the same current cut, including historical versions. The last
+report lookup selects the most recently created report on that cut, even when
+an older report was subsequently edited. The caller supplies the current
+authorized snapshot and must recheck access before returning private data.
+
+PDF rendering requires a review of the exact revision. A local archive writes
+private files atomically and requires mode 0700 on POSIX. The archive never
+exposes a public storage URL. Network transport and UI are separate work.
