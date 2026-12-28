@@ -45,6 +45,7 @@ async function run(browser, width, height, native) {
     if (req.method() === 'OPTIONS') return reply({});
     if (origin === 'https://auth.example.test') return reply(p.endsWith('/token') ? session : {});
     if (origin === (native ? 'https://gateway.example.test' : base) && req.headers().authorization === 'Bearer synthetic-access') {
+      if (p === '/api/v1/audit/access') return route.fulfill({ status: 404, headers, json: {} });
       if (p.endsWith('/account')) return reply({ accountId: uuid(9), roles: ['STUDY_OWNER'] });
       if (p.endsWith('/studies')) return reply({ studies, hasMore: false });
       if (p.endsWith('/scope')) return reply(scope);

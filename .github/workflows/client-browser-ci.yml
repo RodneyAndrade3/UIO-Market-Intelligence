@@ -8,6 +8,7 @@ on:
       - 'clients/mobile/**'
       - 'clients/desktop/**'
       - 'scripts/dashboard_browser.cjs'
+      - 'scripts/audit_browser.cjs'
       - 'scripts/commercial_browser.cjs'
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
@@ -22,6 +23,7 @@ on:
       - 'clients/mobile/**'
       - 'clients/desktop/**'
       - 'scripts/dashboard_browser.cjs'
+      - 'scripts/audit_browser.cjs'
       - 'scripts/commercial_browser.cjs'
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
@@ -65,6 +67,8 @@ jobs:
           npm run build:native
       - name: Verify the dashboard and study navigation
         run: node scripts/dashboard_browser.cjs
+      - name: Verify explicit audit access, revocation and private lookup
+        run: node scripts/audit_browser.cjs
       - name: Verify local OCR, comparisons, forms and service failures
         run: node scripts/commercial_browser.cjs
       - name: Verify survey sharing, privacy and retry after a lost response

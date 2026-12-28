@@ -52,7 +52,10 @@ it('allows a verified non-owner to sign out without requesting private studies',
   const request = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ accountId: 'operator', roles: ['OPERATOR'] }) }));
   render(<AccessView model={createAuthModel(auth, request)} registrationEnabled register={vi.fn()} />);
   await screen.findByText(/Esta cuenta no tiene el rol/);
-  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    expect.stringMatching(/\/account$/), expect.stringMatching(/\/audit\/access$/),
+  ]);
+  expect(screen.queryByRole('button', { name: 'Consultar auditoría' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Nuevo estudio' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Ver pendientes' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));

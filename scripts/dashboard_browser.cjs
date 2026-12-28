@@ -67,6 +67,7 @@ async function run(browser, width, height, native) {
       issues.push('Unexpected request ' + p);
       return route.abort();
     }
+    if (p === '/api/v1/audit/access') return route.fulfill({ status: 404, headers, json: {} });
     if (p.endsWith('/account')) return reply({ accountId: uuid(9), roles: ['STUDY_OWNER'] });
     if (p.endsWith('/studies')) {
       if (req.method() === 'POST') {
