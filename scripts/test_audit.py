@@ -13,6 +13,7 @@ import time
 from xml.etree import ElementTree
 
 import ci_retry
+from audit_mqtt import mqtt
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "services/audit-retention"
@@ -101,7 +102,7 @@ def server(env, tasks):
         process.wait(timeout=10)
 
 
-def run(offline):
+def run(offline, with_mqtt):
     gradle = [str(GRADLE) + ".bat"] if os.name == "nt" else ["sh", str(GRADLE)]
     gradle += ["-p", str(MODULE), "--max-workers=1", "--console=plain"]
     if offline:
@@ -146,6 +147,8 @@ def run(offline):
 
             server(env, check_recovery)
             print("PASS isolated backup restored to a clean third database and independent suppression retained")
+            if with_mqtt:
+                mqtt(env, tls, CLI.parents[1])
         finally:
             for instance in reversed(containers):
                 subprocess.run(["docker", "stop", "-t", "2", instance], timeout=20, stdout=subprocess.DEVNULL, check=True)
@@ -154,5 +157,6 @@ def run(offline):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--mqtt", action="store_true")
     args = parser.parse_args()
-    run(args.offline)
+    run(args.offline, args.mqtt)
