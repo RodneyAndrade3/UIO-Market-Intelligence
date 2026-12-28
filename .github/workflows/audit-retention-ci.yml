@@ -11,6 +11,7 @@ on:
       - 'scripts/ci_retry.py'
       - 'scripts/ci_tests.py'
       - 'scripts/test_audit.py'
+      - 'scripts/audit_mqtt.py'
       - 'scripts/study_tls.py'
       - 'contracts/protobuf/uio/audit/v1/audit.proto'
       - '.github/workflows/audit-retention-ci.yml'
@@ -23,7 +24,7 @@ permissions:
 
 jobs:
   verify:
-    name: MS-10 Audit and Retention / mTLS, PostgreSQL, load and recovery
+    name: MS-10 Audit and Retention / mTLS, PostgreSQL, load, recovery and MQTT
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -42,7 +43,7 @@ jobs:
       - name: Run audit-retention checks
         env:
           UIO_CI_GRADLE_MIRROR: '1'
-        run: python3 scripts/test_audit.py
+        run: python3 scripts/test_audit.py --mqtt
       - name: Verify executed JUnit cases
         if: always()
         run: python3 scripts/ci_tests.py java services/audit-retention

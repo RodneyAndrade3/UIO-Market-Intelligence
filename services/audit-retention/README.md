@@ -92,7 +92,7 @@ exercise correctness only.
 ## Local integration, recovery and load
 
 Use Python 3.11+, Java 25 on PATH and JAVA_HOME, Docker Linux containers and
-OpenSSL. From the root, run `python scripts/test_audit.py --offline`.
+OpenSSL. From the root, run `python scripts/test_audit.py --offline --mqtt`.
 Omit `--offline` on a cold Gradle cache. The fixture runs the following steps.
 
 1. Check the [contract](../../contracts/protobuf/uio/audit/v1/audit.proto),
@@ -113,6 +113,11 @@ Omit `--offline` on a cold Gradle cache. The fixture runs the following steps.
    Restart against this older cut and verify the independent suppression stream
    still contains the newer plan, completion receipt and expiry evidence.
    This drill does not admit user traffic.
+6. With `--mqtt`, verify stream integrity and relay a minimal HEALTHY signal
+   through an isolated Mosquitto MQTT 5 broker, TLS client authentication and
+   an exact topic ACL. A test subscriber stands in for n8n. The broker has no
+   external network. Retry at most once with the same event ID and reduced TTL.
+
 ## Private local service
 
 Build with `services/studies/gradlew -p services/audit-retention installDist`.
