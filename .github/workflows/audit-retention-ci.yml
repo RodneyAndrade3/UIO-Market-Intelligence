@@ -1,0 +1,61 @@
+name: Audit and Retention CI
+
+on:
+  pull_request:
+    branches: [dev, qa]
+    paths: &inputs
+      - 'services/audit-retention/**'
+      - 'services/studies/gradlew'
+      - 'services/studies/gradle/wrapper/**'
+      - 'scripts/ci_dependencies.gradle'
+      - 'scripts/ci_retry.py'
+      - 'scripts/ci_tests.py'
+      - '.github/workflows/audit-retention-ci.yml'
+  push:
+    branches: [dev]
+    paths: *inputs
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: MS-10 Audit and Retention / Java tests and Checkstyle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: |
+            services/studies/gradle/wrapper/gradle-wrapper.properties
+            services/audit-retention/gradle.lockfile
+            scripts/ci_dependencies.gradle
+      - name: Run audit-retention checks
+        env:
+          UIO_CI_GRADLE_MIRROR: '1'
+        run: python3 scripts/ci_retry.py -- bash services/studies/gradlew -p services/audit-retention --console=plain check
+      - name: Verify executed JUnit cases
+        if: always()
+        run: python3 scripts/ci_tests.py java services/audit-retention
+      - name: Upload audit-retention test and style reports
+        id: reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: audit-retention-checks
+          path: |
+            services/audit-retention/build/reports/
+            services/audit-retention/build/test-results/test/*.xml
+          if-no-files-found: error
+          retention-days: 7
+      - name: Link test results
+        if: always() && steps.reports.outputs.artifact-url != ''
+        env:
+          REPORT_URL: ${{ steps.reports.outputs.artifact-url }}
+        run: printf '[MS-10 test and style reports](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
