@@ -10,7 +10,7 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     return '/' + id;
   };
 
-  async function call(path, { body, revision, key, signal, method } = {}) {
+  async function call(path, { body, revision, key, signal, method, binary } = {}) {
     if (!valid()) throw new Error('La sesión ha cambiado.');
     const headers = { Authorization: 'Bearer ' + session.access_token };
     if (body) headers['Content-Type'] = typeof body === 'string' ? 'text/csv' : 'application/json';
@@ -27,6 +27,13 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     });
     if (!valid()) throw new Error('La sesión ha cambiado.');
     if (response.status === 401) expire();
+    if (!response.ok && path.includes('/reports')) throw new Error({
+      400: 'Revisa las notas y la versión del informe.',
+      404: 'No hay un informe disponible para este corte. Verifica el acceso y actualiza el análisis de brechas.',
+      409: 'Cambió la revisión o el análisis. Consulta la versión vigente antes de continuar.',
+      413: 'Reduce la cantidad de notas o su extensión.',
+      429: 'Hay demasiadas descargas pendientes. Espera unos minutos y vuelve a intentar.',
+    }[response.status] || 'No se pudo confirmar la operación. Consulta el informe antes de reintentar.');
     if (!response.ok && path.includes('/analysis/gaps')) throw new Error({
       400: 'Revisa la decisión y los datos de la acción.',
       404: 'El análisis no está disponible para este estudio.',
@@ -44,7 +51,11 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     }[response.status] || 'No se pudo confirmar la operación. Actualiza las encuestas antes de continuar.');
     if (!response.ok) throw new Error(response.status === 409 ? 'Actualiza el estudio antes de volver a intentarlo.'
       : response.status === 429 ? 'Se alcanzó el límite de consultas de hoy.' : 'No se pudo completar la operación.');
-    const result = await response.json();
+    if (response.status === 204 && path.endsWith('/revoke')) return;
+    if (binary && response.headers.get('content-type')?.split(';')[0] !== 'application/octet-stream') {
+      throw new Error('La descarga no se pudo verificar.');
+    }
+    const result = binary ? await response.arrayBuffer() : await response.json();
     if (!valid()) throw new Error('La sesión ha cambiado.');
     return result;
   }
@@ -65,6 +76,21 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     compare: (id, product, page, signal) => call(root(id) + '/prices/compare?' + new URLSearchParams({
       productId: product.productId, unit: product.unit, currency: 'USD', size: 50, page,
     }), { signal }),
+    reports: (id, revision) => {
+      const path = root(id) + '/reports';
+      const post = (route, body, signal, binary) => call(path + route, { revision, body, signal, binary });
+      return {
+        active: valid,
+        create: () => post('', {}),
+        last: () => call(path + '/last', { revision }),
+        read: (report, version) => call(path + root(report) + '/versions/' + version, { revision }),
+        edit: ({ reportId, current }, notes) => post(root(reportId) + '/edit', { expected: current, notes }),
+        review: ({ reportId, current }) => post(root(reportId) + '/review', { expected: current, confirmed: true }),
+        issue: ({ reportId, current }) => post(root(reportId) + '/export', { expected: current }),
+        block: (report, ticket, offset, signal) => post(root(report) + '/download', { ticket, offset }, signal, true),
+        revoke: (report, ticket) => post(root(report) + '/revoke', { ticket }),
+      };
+    },
     gaps: (id, revision) => {
       const path = root(id) + '/analysis/gaps';
       return {

@@ -209,7 +209,8 @@ async function run(browser, native, width) {
   const gateway = native ? 'https://gateway.example.test' : app;
   const folder = native ? '../.local/native-client/dist' : '../clients/web/dist';
   const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
-  page.setDefaultTimeout(process.argv.includes('--gaps') ? 25000 : 12000);
+  const reports = process.argv.includes('--reports');
+  page.setDefaultTimeout(reports || process.argv.includes('--gaps') ? 25000 : 12000);
   const button = name => page.getByRole('button', { name, exact: true });
   const gaps = process.argv.includes('--gaps');
   let unavailable = true;
@@ -241,7 +242,8 @@ async function run(browser, native, width) {
     await page.getByLabel('Correo electrónico').fill('owner0@example.test');
     await page.getByLabel('Contraseña', { exact: true }).fill(fixture ? 'synthetic-only' : process.env.SYNTHETIC_PASSWORD);
     await button('Iniciar sesión').click();
-    if (gaps) await checkGaps(page, button, Boolean(fixture));
+    if (reports) await require('./dashboard_reports.cjs')(page, button, Boolean(fixture));
+    else if (gaps) await checkGaps(page, button, Boolean(fixture));
     else await module.exports(page, button, fixture);
     await button('Cerrar sesión').click();
     await button('Iniciar sesión').waitFor();
@@ -256,7 +258,7 @@ if (require.main === module) (async () => {
   } finally { await browser.close(); }
 })().catch(error => {
   // Browser errors can include navigation fragments or form values.
-  const location = error.stack?.match(/dashboard_surveys\.cjs:\d+:\d+/)?.[0];
-  console.error('Survey browser test failed', error.name, location || '');
+  const location = error.stack?.match(/dashboard_(?:surveys|reports)\.cjs:\d+:\d+/)?.[0];
+  console.error('Dashboard browser test failed', error.name, location || '');
   process.exitCode = 1;
 });

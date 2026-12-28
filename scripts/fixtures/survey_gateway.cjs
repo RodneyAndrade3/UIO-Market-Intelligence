@@ -11,6 +11,7 @@ module.exports = function surveyGateway() {
   const surveys = root + '/surveys';
   const revision = { studyVersion: 1, controlEpoch: 1, scopeReference: 'synthetic:quito-pilot', scopeVersion: 1 };
   const gaps = require('./gap_gateway.cjs')(study.id, owner, revision);
+  const reports = require('./report_gateway.cjs')(study.id, owner);
   let draft, state, submission, receipt;
   const result = (json, status = 200) => ({ json, status });
 
@@ -44,6 +45,7 @@ module.exports = function surveyGateway() {
       user: { id: owner, user_metadata: { full_name: 'Prueba local' } },
     } : {});
     assert.equal(headers.authorization, 'Bearer synthetic-access');
+    if (path.startsWith(root + '/reports')) return reports(req, path, body);
     if (req.method() === 'GET') {
       if (path === root + '/analysis/gaps') return gaps(req, body);
       if (path === '/api/v1/account') return result({ accountId: owner, roles: ['STUDY_OWNER'] });
