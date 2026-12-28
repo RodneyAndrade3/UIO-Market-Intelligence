@@ -53,6 +53,10 @@ jobs:
           path: .local/ci/qa-images/sources-evidence
       - name: Configure temporary Academy credentials
         env:
+          QA_RELEASE_SCOPE: four
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_QA_SHA: ${{ inputs.qa_sha }}
+          UIO_QA_EXPANSION_RELEASE_SHA: ${{ secrets.UIO_QA_EXPANSION_RELEASE_SHA }}
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}

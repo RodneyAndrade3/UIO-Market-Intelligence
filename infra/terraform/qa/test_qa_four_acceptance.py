@@ -160,7 +160,7 @@ class FourServiceAcceptanceTest(unittest.TestCase):
         self.assertFalse(acceptance.within_load_limits(report))
 
     def test_live_acceptance_checks_the_running_baseline_digests(self):
-        account = "000000004171"
+        account = "000000002681"
         digests = {owner: "sha256:" + str(i) * 64 for i, owner in enumerate(acceptance.OWNERS, start=1)}
         active = {"environment": "qa", "expected_account_id": account, "enable_application_release": True,
                   "enable_qa_four_service_gateway": True, "qa_auth": {"issuer": "https://fixture.invalid/auth/v1"},
