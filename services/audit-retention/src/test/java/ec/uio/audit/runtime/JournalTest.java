@@ -1,5 +1,6 @@
 package ec.uio.audit.runtime;
 
+import ec.uio.audit.domain.Environment;
 import ec.uio.contracts.audit.v1.Fact;
 import ec.uio.contracts.audit.v1.Grant;
 import ec.uio.contracts.audit.v1.RecordEntry;
@@ -64,6 +65,12 @@ class JournalTest {
 
     private static Fact read(Grant grant) {
         return journal().execute((view, at) -> view.read(grant));
+    }
+
+    @Test
+    void localJournalCannotBeReusedAsQaEvenWithTheSameKey() {
+        var qa = new Journal(Journal.Stream.AUDIT, DB, KEY, CLOCK, Environment.QA);
+        assertThrows(Journal.Unavailable.class, () -> qa.execute((view, at) -> null));
     }
 
     @Test

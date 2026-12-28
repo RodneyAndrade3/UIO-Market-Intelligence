@@ -17,6 +17,7 @@ dependencies {
     implementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'org.flywaydb:flyway-core'
+    implementation 'tools.jackson.core:jackson-databind'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'
     implementation platform('io.grpc:grpc-bom:1.86.0')
     implementation 'io.grpc:grpc-netty-shaded'

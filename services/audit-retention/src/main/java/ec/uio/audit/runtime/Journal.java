@@ -1,5 +1,6 @@
 package ec.uio.audit.runtime;
 
+import ec.uio.audit.domain.Environment;
 import ec.uio.contracts.audit.v1.RecordEntry;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -18,12 +19,19 @@ import javax.sql.DataSource;
 /** One serializable command at a time per stream. Verify every entry before delegating. */
 final class Journal {
     enum Stream { AUDIT, SUPPRESSION }
+    private final Environment environment;
     private final Stream stream;
     private final DataSource database;
     private final SecretKeySpec secret;
     private final Clock clock;
 
     Journal(Stream stream, DataSource database, byte[] key, Clock clock) {
+        this(stream, database, key, clock, Environment.LOCAL);
+    }
+
+    Journal(Stream stream, DataSource database, byte[] key, Clock clock, Environment environment) {
+        if (environment != Environment.QA && environment != Environment.LOCAL) throw new IllegalArgumentException();
+        this.environment = environment;
         if (key.length != 32) throw new IllegalArgumentException("Expected a 32-byte integrity key");
         this.stream = stream;
         this.database = database;
@@ -47,7 +55,7 @@ final class Journal {
         try {
             Mac mac = Mac.getInstance(secret.getAlgorithm());
             mac.init(secret);
-            mac.update(("MS10/LOCAL/v1/" + stream + "/" + id).getBytes(StandardCharsets.US_ASCII));
+            mac.update(("MS10/" + environment + "/v1/" + stream + "/" + id).getBytes(StandardCharsets.US_ASCII));
             mac.update(ByteBuffer.allocate(Long.BYTES).putLong(revision).array());
             mac.update(prior);
             return mac.doFinal(payload);
@@ -86,7 +94,7 @@ final class Journal {
             try (var current = head.executeQuery()) {
                 if (!current.next()) throw new Unavailable();
                 UUID id = current.getObject("journal_id", UUID.class);
-                var projection = new Projection(id, stream);
+                var projection = new Projection(id, stream, environment);
                 long revision = 0;
                 byte[] prior = tag(id, 0, new byte[0], new byte[0]);
                 try (var query = c.prepareStatement("SELECT * FROM ms10_entry WHERE stream = ? ORDER BY revision")) {

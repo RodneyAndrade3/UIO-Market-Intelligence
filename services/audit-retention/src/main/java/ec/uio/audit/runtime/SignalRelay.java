@@ -10,6 +10,7 @@ public final class SignalRelay {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 0) throw new IllegalArgumentException();
+        if (QaSettings.enabled(System.getenv())) throw new IllegalArgumentException("Local relay only");
         AuditServer.stores(false);
         var signal = new OperationalSignal(Environment.LOCAL, OperationalSignal.Status.HEALTHY,
                 Clock.systemUTC(), 60);

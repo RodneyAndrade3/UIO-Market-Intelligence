@@ -15,6 +15,14 @@ import java.util.Locale;
 final class Workload implements ServerInterceptor {
     static final Context.Key<String> ID = Context.key("workload");
 
+    private final boolean qa;
+
+    Workload(boolean qa) { this.qa = qa; }
+
+    boolean permits(String identity, String method) {
+        return !qa || ("MS_01".equals(identity) && ("Read".equals(method) || "Append".equals(method)));
+    }
+
     @Override
     public <Q, S> ServerCall.Listener<Q> interceptCall(ServerCall<Q, S> call, Metadata headers,
                                                       ServerCallHandler<Q, S> next) {
@@ -38,7 +46,7 @@ final class Workload implements ServerInterceptor {
                  | IllegalArgumentException invalid) {
             identity = null;
         }
-        if (identity != null) {
+        if (identity != null && permits(identity, call.getMethodDescriptor().getBareMethodName())) {
             return Contexts.interceptCall(Context.current().withValue(ID, identity), call, headers, next);
         }
         call.close(Status.UNAUTHENTICATED, new Metadata());
