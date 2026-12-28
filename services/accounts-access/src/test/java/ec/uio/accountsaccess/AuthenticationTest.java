@@ -281,6 +281,22 @@ class AuthenticationTest {
             mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
         }
     }
+    @Test void reportsAreRestrictedToAuthenticatedStudyOwners() throws Exception {
+        var root = "/api/v1/studies/" + UUID.randomUUID() + "/reports";
+        var id = UUID.randomUUID();
+        var identity = new ExternalIdentity(ISSUER, SUBJECT);
+        ACCOUNTS.put(identity, new Account(ACCOUNT, identity, true, true, Set.of(Account.Role.ADMIN)));
+        for (var path : List.of(root, root + "/" + id + "/edit", root + "/" + id + "/review",
+                root + "/" + id + "/export", root + "/" + id + "/download", root + "/" + id + "/revoke")) {
+            mvc.perform(post(path)).andExpect(status().isUnauthorized());
+            mvc.perform(post(path).header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+        }
+        for (var path : List.of(root + "/last", root + "/" + id + "/versions/1")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+        }
+    }
+
     @Test void analysisRoutesRequireAnAuthenticatedOwner() throws Exception {
         var path = "/api/v1/studies/" + UUID.randomUUID() + "/analysis/gaps";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());

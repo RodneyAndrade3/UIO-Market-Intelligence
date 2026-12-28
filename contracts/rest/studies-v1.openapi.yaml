@@ -279,6 +279,247 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Study owner required}
         '404': {description: Unknown or inaccessible study}
+  /api/v1/studies/{studyId}/reports:
+    post:
+      operationId: createPrivateReport
+      summary: Create an owner report from the current authorized analysis
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivateReport'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/last:
+    get:
+      operationId: lastPrivateReport
+      summary: Read the latest report for this authorized cut
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivateReport'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/versions/{version}:
+    get:
+      operationId: readPrivateReport
+      summary: Read the specified revision for this authorized cut
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivateReport'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/edit:
+    post:
+      operationId: editPrivateReport
+      summary: Replace all owner notes and create a new draft
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportEdit'}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivateReport'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/review:
+    post:
+      operationId: reviewPrivateReport
+      summary: Approve the exact displayed revision and content digest
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportReview'}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PrivateReport'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/export:
+    post:
+      operationId: exportPrivateReport
+      summary: Issue a private transfer for an approved revision, valid for at most five minutes
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportExport'}
+      responses:
+        '200':
+          description: Private no-store response
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReportTicket'}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/download:
+    post:
+      operationId: downloadPrivateReport
+      summary: Read the next block once, up to 1048576 bytes, after fresh authorization
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportDownload'}
+      responses:
+        '200':
+          description: Single-use sequential PDF block starting at the requested offset. Never cached.
+          content: {application/octet-stream: {schema: {type: string, format: binary}}}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
+  /api/v1/studies/{studyId}/reports/{reportId}/revoke:
+    post:
+      operationId: revokePrivateReport
+      summary: Cancel a transfer without disclosing ticket existence
+      description: Optional study owner route. Never log transfer bodies or ticket values. No query parameters.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: reportId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        description: Strict JSON, up to 1 MiB.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportRevoke'}
+      responses:
+        '204': {description: Cancellation processed}
+        '400': {$ref: '#/components/responses/Report400'}
+        '401': {$ref: '#/components/responses/Report401'}
+        '403': {$ref: '#/components/responses/Report403'}
+        '404': {$ref: '#/components/responses/Report404'}
+        '409': {$ref: '#/components/responses/Report409'}
+        '413': {$ref: '#/components/responses/Report413'}
+        '429': {$ref: '#/components/responses/Report429'}
+        '503': {$ref: '#/components/responses/Report503'}
+        '504': {$ref: '#/components/responses/Report504'}
   /api/v1/studies/{studyId}/analysis/gaps:
     get:
       operationId: readGapPlan
@@ -619,6 +860,16 @@ paths:
         '413': {description: Payload too large.}
         '429': {description: Rate or capacity limit reached.}
 components:
+  responses:
+    Report400: {description: Invalid report command}
+    Report401: {description: Authentication required}
+    Report403: {description: Owner role required}
+    Report404: {description: Private resource unavailable or expired}
+    Report409: {description: Stale analysis or incorrect revision or offset}
+    Report413: {description: Request too large}
+    Report429: {description: Transfer capacity reached}
+    Report503: {description: Report service unavailable}
+    Report504: {description: Request timed out}
   parameters:
     SurveyVersion: {in: header, name: X-Study-Version, required: true, schema: {type: integer}}
     SurveyControlEpoch: {in: header, name: X-Study-Control-Epoch, required: true, schema: {type: integer}}
@@ -627,6 +878,144 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    ReportExpected:
+      type: object
+      required: [revisionId, version, digest]
+      additionalProperties: false
+      properties:
+        revisionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        digest: {type: string, pattern: '^[a-f0-9]{64}$', description: Approved report content SHA-256}
+    ReportTopic:
+      enum: [BUSINESS, GEOGRAPHY, COMPETITION, PRODUCTS, PRICES, SUPPLIERS, SURVEYS, OPPORTUNITIES, RISKS, GAPS, PRELIMINARY_CONCLUSIONS]
+    ReportNotes:
+      type: array
+      maxItems: 100
+      items:
+        type: object
+        required: [topic, text]
+        additionalProperties: false
+        properties:
+          topic: {$ref: '#/components/schemas/ReportTopic'}
+          text: {type: string, minLength: 1, maxLength: 2048}
+    ReportEdit:
+      type: object
+      required: [expected, notes]
+      additionalProperties: false
+      properties:
+        expected: {$ref: '#/components/schemas/ReportExpected'}
+        notes: {$ref: '#/components/schemas/ReportNotes'}
+    ReportReview:
+      type: object
+      required: [expected, confirmed]
+      additionalProperties: false
+      properties:
+        expected: {$ref: '#/components/schemas/ReportExpected'}
+        confirmed: {const: true}
+    ReportExport:
+      type: object
+      required: [expected]
+      additionalProperties: false
+      properties:
+        expected: {$ref: '#/components/schemas/ReportExpected'}
+    ReportSecret:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{43}$'
+      description: Private transfer identifier. Only send it inside the download or revoke request body.
+    ReportTicket:
+      type: object
+      required: [ticket, size, sha256, expiresAt]
+      properties:
+        ticket: {$ref: '#/components/schemas/ReportSecret'}
+        size: {type: integer, minimum: 1, maximum: 20000000}
+        sha256: {type: string, pattern: '^[a-f0-9]{64}$', description: SHA-256 of all PDF bytes}
+        expiresAt: {type: string, format: date-time}
+    ReportDownload:
+      type: object
+      required: [ticket, offset]
+      additionalProperties: false
+      properties:
+        ticket: {$ref: '#/components/schemas/ReportSecret'}
+        offset: {type: integer, minimum: 0, description: Start at zero and advance by the exact number of bytes received}
+    ReportRevoke:
+      type: object
+      required: [ticket]
+      additionalProperties: false
+      properties:
+        ticket: {$ref: '#/components/schemas/ReportSecret'}
+    PrivateReport:
+      type: object
+      required: [reportId, status, current, revision]
+      properties:
+        reportId: {type: string, format: uuid}
+        status: {enum: [DRAFT, REVIEWED]}
+        current: {$ref: '#/components/schemas/ReportExpected'}
+        revision:
+          type: object
+          required: [content, digest, review]
+          properties:
+            digest: {type: string, pattern: '^[a-f0-9]{64}$'}
+            review:
+              type: [object, 'null']
+              required: [approved, reviewerId, reviewedAt]
+              properties:
+                approved: {$ref: '#/components/schemas/ReportExpected'}
+                reviewerId: {type: string, format: uuid}
+                reviewedAt: {type: string, format: date-time}
+            content:
+              type: object
+              required: [reportId, revisionId, version, study, geographicCoverage, geographicCaution, limitations, sections, humanEdits]
+              properties:
+                reportId: {type: string, format: uuid}
+                revisionId: {type: string, format: uuid}
+                version: {type: integer, minimum: 1}
+                geographicCoverage: {type: string}
+                geographicCaution: {type: string}
+                limitations: {type: array, items: {type: string}}
+                humanEdits: {$ref: '#/components/schemas/ReportNotes'}
+                study:
+                  type: object
+                  required: [id, ownerAccountId, cut]
+                  properties:
+                    id: {type: string, format: uuid}
+                    ownerAccountId: {type: string, format: uuid}
+                    cut:
+                      type: object
+                      required: [snapshotId, studyVersion, evidenceVersion, cutoff]
+                      properties:
+                        snapshotId: {type: string, format: uuid}
+                        studyVersion: {type: integer, minimum: 1}
+                        evidenceVersion: {type: integer, minimum: 0}
+                        cutoff: {type: string, format: date-time}
+                sections:
+                  type: array
+                  items:
+                    type: object
+                    required: [topic, missing, findings]
+                    properties:
+                      topic: {$ref: '#/components/schemas/ReportTopic'}
+                      missing: {type: boolean}
+                      findings:
+                        type: array
+                        items:
+                          type: object
+                          required: [kind, text, source]
+                          properties:
+                            kind: {enum: [OBSERVATION, INTERPRETATION, AUDIENCE_HYPOTHESIS, SURVEY_RESULT, MISSING_COMMERCIAL_VALUE, CONFLICT]}
+                            text: {type: string}
+                            source:
+                              type: object
+                              required: [reference, version, observedOn, rights]
+                              properties:
+                                reference: {type: string}
+                                version: {type: string}
+                                observedOn: {type: string, format: date}
+                                rights: {type: string}
+                            sample:
+                              type: [object, 'null']
+                              properties:
+                                size: {type: integer, minimum: 1}
+                                limitations: {type: string}
     GapTopic:
       type: string
       enum: [CUSTOMERS, COMPETITION, PRODUCTS, PRICES, SUPPLIERS]
