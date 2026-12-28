@@ -296,6 +296,12 @@ class AuthenticationTest {
             mvc.perform(get(path).header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
         }
     }
+    @Test void auditLookupsNeedAuthenticationAndNeverAcceptWriteCommands() throws Exception {
+        String event = "/api/v1/audit/events/" + UUID.randomUUID();
+        mvc.perform(get(event)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/audit/access")).andExpect(status().isUnauthorized());
+        mvc.perform(post(event).header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+    }
 
     @Test void analysisRoutesRequireAnAuthenticatedOwner() throws Exception {
         var path = "/api/v1/studies/" + UUID.randomUUID() + "/analysis/gaps";
