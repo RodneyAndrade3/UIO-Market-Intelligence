@@ -25,7 +25,17 @@ locals {
     accounts_surveys = { source = "accounts-access", target = "surveys" }
     surveys_studies  = { source = "surveys", target = "studies" }
   }
-  grpc_routes = merge(local.base_grpc_routes, var.enable_commercial_services ? local.commercial_grpc_routes : {}, var.enable_surveys ? local.survey_grpc_routes : {})
+  ten_grpc_routes = {
+    accounts_analysis = { source = "accounts-access", target = "analysis" }
+    accounts_reports  = { source = "accounts-access", target = "reports" }
+    accounts_audit    = { source = "accounts-access", target = "audit-retention" }
+    analysis_studies  = { source = "analysis", target = "studies" }
+    analysis_evidence = { source = "analysis", target = "sources-evidence" }
+    reports_studies   = { source = "reports", target = "studies" }
+    reports_analysis  = { source = "reports", target = "analysis" }
+  }
+  grpc_routes = merge(local.base_grpc_routes, var.enable_commercial_services ? local.commercial_grpc_routes : {},
+  var.enable_surveys ? local.survey_grpc_routes : {}, var.enable_ten_services ? local.ten_grpc_routes : {})
   service_security_groups = merge(
     var.attachment.service_security_group_ids,
     { for owner, group in aws_security_group.application : owner => group.id },

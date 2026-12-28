@@ -28,3 +28,15 @@ output "future_messaging_attachment" {
 }
 output "iam_mode" { value = var.iam_mode }
 output "application_release_enabled" { value = var.enable_application_release }
+
+output "qa_ten_gateway" {
+  description = "Nonsecret opt-ins to verify against the approved QA baseline. No deployment authorization."
+  value = var.enable_ten_services ? {
+    environment                = var.environment
+    expected_account_id        = var.expected_account_id
+    private_domain             = var.private_domain
+    enable_commercial_services = var.enable_commercial_services
+    enable_surveys             = var.enable_surveys
+    enable_ten_services        = var.enable_ten_services
+  } : null
+}

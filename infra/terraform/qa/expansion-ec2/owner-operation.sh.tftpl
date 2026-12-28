@@ -11,11 +11,16 @@ trap 'rm -rf -- "$workdir"' EXIT
 cd "$workdir"
 printf '%s' '${config}' | base64 --decode > config.json
 printf '%s' '${runner}' | base64 --decode > owner_operation.py
-printf '%s' '${runtime}' | base64 --decode > owner_runtime.py
+printf '%s' '${runtime}' | base64 --decode${compression} > owner_runtime.py
 printf '%s' '${support}' | base64 --decode > support.py
 printf '%s' '${systemd}' | base64 --decode > uio-qa.service
 %{ if action == "first-seed" ~}
 printf '%s' '${database}' | base64 --decode > first_seed.py
 printf '%s' '${seed_guard}' | base64 --decode > bootstrap_database.py
 %{ endif ~}
+%{ if audit_runner != "" ~}
+printf '%s' '${audit_runner}' | base64 --decode > audit_operation.py
+python3 audit_operation.py '${action}'
+%{ else ~}
 python3 owner_operation.py '${action}'
+%{ endif ~}

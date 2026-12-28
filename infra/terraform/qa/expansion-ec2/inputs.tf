@@ -114,7 +114,7 @@ variable "final_snapshot_names" {
   type     = map(string)
   nullable = false
   validation {
-    condition = toset(keys(var.final_snapshot_names)) == toset(keys(local.services)) && alltrue([
+    condition = toset(keys(var.final_snapshot_names)) == toset(keys(local.databases)) && alltrue([
       for service, name in var.final_snapshot_names :
       length(name) <= 63 && can(regex("^uio-qa-${service}-[a-z0-9]+(-[a-z0-9]+)*$", name))
     ])
@@ -145,7 +145,25 @@ locals {
       az = "us-east-1a", db_name = "surveys_db", db_user = "uio_surveys_app", identity = "spiffe://uio/ms-07"
     }
   }
-  services = merge(local.expansion_services, var.enable_commercial_services ? local.commercial_services : {}, var.enable_surveys ? local.survey_services : {})
+  ten_services = {
+    analysis = {
+      az = "us-east-1b", db_name = "analysis_db", db_user = "uio_analysis_app", identity = "spiffe://uio/ms-08"
+    }
+    reports = {
+      az = "us-east-1a", db_name = "reports_db", db_user = "uio_reports_app", identity = "spiffe://uio/ms-09"
+    }
+    audit-retention = {
+      az = "us-east-1b", db_name = "audit_db", db_user = "uio_audit_app", identity = "spiffe://uio/ms-10"
+    }
+  }
+  services = merge(local.expansion_services, var.enable_commercial_services ? local.commercial_services : {},
+  var.enable_surveys ? local.survey_services : {}, var.enable_ten_services ? local.ten_services : {})
+  # The journal has an independent RDS lifecycle and backup stream, but no host or workload identity.
+  databases = merge(local.services, var.enable_ten_services ? {
+    suppression = { db_name = "suppression_db", db_user = "uio_suppression_app" }
+  } : {})
+  database_owners = { for key in keys(local.databases) : key => key == "suppression" ? "audit-retention" : key }
+
 }
 
 variable "enable_commercial_services" {
@@ -163,5 +181,16 @@ variable "enable_surveys" {
   validation {
     condition     = !var.enable_surveys || (var.enable_commercial_services && can(regex("^[0-9]{8}2681$", var.expected_account_id)))
     error_message = "Surveys require the approved commercial QA environment ending in 2681."
+  }
+}
+
+variable "enable_ten_services" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Provision protected MS-08, MS-09 and MS-10 stores and private hosts. Keep enabled after provisioning."
+  validation {
+    condition     = !var.enable_ten_services || (var.enable_surveys && var.attachment.private_domain == "uio-qa.internal")
+    error_message = "Enable all seven earlier services in the approved private QA domain first."
   }
 }

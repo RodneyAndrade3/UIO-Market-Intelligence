@@ -129,6 +129,21 @@ locals {
       public_form     = { priority = 300, method = "POST", path = "/api/v1/public/surveys/form" }
       public_response = { priority = 310, method = "POST", path = "/api/v1/public/surveys/responses" }
     } : {},
+    var.enable_ten_services ? {
+      gap_assess      = { priority = 390, method = "POST", path = "/api/v1/studies/*/analysis/gaps/assess" }
+      gap_read        = { priority = 400, method = "GET", path = "/api/v1/studies/*/analysis/gaps" }
+      gap_decisions   = { priority = 410, method = "POST", path = "/api/v1/studies/*/analysis/gaps/decisions" }
+      report_create   = { priority = 420, method = "POST", path = "/api/v1/studies/*/reports" }
+      report_last     = { priority = 430, method = "GET", path = "/api/v1/studies/*/reports/last" }
+      report_version  = { priority = 440, method = "GET", path = "/api/v1/studies/*/reports/*/versions/*" }
+      report_edit     = { priority = 450, method = "POST", path = "/api/v1/studies/*/reports/*/edit" }
+      report_review   = { priority = 460, method = "POST", path = "/api/v1/studies/*/reports/*/review" }
+      report_export   = { priority = 470, method = "POST", path = "/api/v1/studies/*/reports/*/export" }
+      report_download = { priority = 480, method = "POST", path = "/api/v1/studies/*/reports/*/download" }
+      report_revoke   = { priority = 490, method = "POST", path = "/api/v1/studies/*/reports/*/revoke" }
+      audit_access    = { priority = 500, method = "GET", path = "/api/v1/audit/access" }
+      audit_event     = { priority = 510, method = "GET", path = "/api/v1/audit/events/*" }
+    } : {},
   )
 }
 resource "aws_lb_listener_rule" "api" {
