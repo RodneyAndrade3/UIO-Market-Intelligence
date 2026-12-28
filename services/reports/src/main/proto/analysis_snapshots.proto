@@ -1,0 +1,16 @@
+syntax = "proto3";
+package uio.analysis.v1;
+option java_package = "ec.uio.contracts.analysis.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// MS-09 supplies delegated actor access and receives only the current authorized snapshot.
+service AnalysisSnapshots {
+  rpc GetSnapshot(uio.studies.v1.StudyAccess) returns (AnalysisSnapshot);
+}
+
+message AnalysisSnapshot {
+  // UTF-8 JSON matching MS-09 StudySnapshot. UTC instants and UUIDs are strings.
+  string snapshot_json = 1;
+}

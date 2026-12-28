@@ -77,4 +77,29 @@ authorized snapshot and must recheck access before returning private data.
 
 PDF rendering requires a review of the exact revision. A local archive writes
 private files atomically and requires mode 0700 on POSIX. The archive never
-exposes a public storage URL. Network transport and UI are separate work.
+exposes a public storage URL. The client UI is separate work.
+
+## Private gRPC
+
+MS-09 accepts the authenticated MS-01 workload only. MS-01 delegates a
+verified active study owner, checks the latest authorized evidence version
+and supplies the study revision on writes. MS-09 resolves the Draft scope
+from MS-02 and receives the current gap snapshot directly from MS-08.
+The server repeats the lookup before committing a write or returning a
+private read. A changed analysis cut requires composing a new report.
+
+`Create` starts a draft. `Last` returns the latest revision of the newest
+report for the authorized cut. `Read` takes an exact report UUID and version
+for that cut. `Edit` and `Review` require the exact displayed revision and
+digest. `Export` returns private bytes only for a reviewed revision.
+
+Configure `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and
+`SPRING_DATASOURCE_PASSWORD` for the reports database. The server uses
+`UIO_REPORTS_PORT`, `UIO_REPORTS_STUDIES_HOST`, `UIO_REPORTS_STUDIES_PORT`,
+`UIO_REPORTS_ANALYSIS_HOST` and `UIO_REPORTS_ANALYSIS_PORT`. Use an isolated
+`UIO_REPORTS_TLS_DIR` containing only `ca.crt`, `reports.crt` and `reports.key`
+and a private `UIO_REPORTS_OBJECT_DIR` for PDF files.
+
+The local verification script also checks canonical protobuf copies, builds
+the JAR and tests mTLS with synthetic MS-02 and MS-08 peers. It races eight
+approvals across two servers and checks 100 reads. CI builds a local image.
