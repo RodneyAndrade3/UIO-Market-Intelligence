@@ -5,7 +5,7 @@ option java_multiple_files = true;
 
 import "study_authorization.proto";
 
-// MS-05 and MS-06 only. Decisions apply to this read and must never be cached.
+// MS-05, MS-06 and MS-08 only. Decisions apply to this read and must never be cached.
 service SourceRights {
   rpc VisibleSources(VisibleSourcesRequest) returns (VisibleSourcesReply);
 }

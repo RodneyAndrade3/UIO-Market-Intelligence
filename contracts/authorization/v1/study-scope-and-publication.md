@@ -14,9 +14,9 @@ copies with their dependencies on the proto include path.
 | `spiffe://uio/ms-08` | `ANALYSIS_READ`, `ANALYSIS_WRITE` |
 
 MS-02 checks the client certificate against the requested operation. Every
-write requires the current study revision. Only MS-05 and MS-06 can query
+write requires the current study revision. Only MS-05, MS-06 and MS-08 can query
 `SourceRights.VisibleSources` on MS-04 over mutual TLS. This permission does
-not grant either workload access to the MS-01 evidence command interface.
+not grant these workloads access to the MS-01 evidence command interface.
 
 A verified active STUDY_OWNER actor comes from MS-01. The receiving service
 revalidates actor eligibility, authoritative study owner, Draft state, revision
