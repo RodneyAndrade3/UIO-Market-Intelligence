@@ -1,0 +1,6 @@
+.private-reports .survey-card { overflow-wrap: anywhere; }
+.private-reports .survey-card :is(h3, h4) { margin: 0; }
+.private-reports .report-finding { border-top: 1px solid var(--line); padding: .9rem 0; line-height: 1.55; }
+.private-reports .report-finding small { display: block; margin-top: .45rem; }
+.private-reports progress { width: 100%; accent-color: #1b4ca8; }
+.private-reports .survey-card :is(textarea, select, input:not([type=checkbox])) { width: 100%; min-width: 0; }

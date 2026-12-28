@@ -12,6 +12,8 @@ on:
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
       - 'scripts/fixtures/gap_gateway.cjs'
+      - 'scripts/fixtures/report_gateway.cjs'
+      - 'scripts/dashboard_reports.cjs'
       - '.github/workflows/client-browser-ci.yml'
   push:
     branches: [dev]
@@ -24,6 +26,8 @@ on:
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
       - 'scripts/fixtures/gap_gateway.cjs'
+      - 'scripts/fixtures/report_gateway.cjs'
+      - 'scripts/dashboard_reports.cjs'
       - '.github/workflows/client-browser-ci.yml'
 
 permissions:
@@ -67,3 +71,5 @@ jobs:
         run: node scripts/dashboard_surveys.cjs --synthetic
       - name: Verify gap decisions and the optional questionnaire draft
         run: node scripts/dashboard_surveys.cjs --synthetic --gaps
+      - name: Verify owner report revisions and private PDF delivery
+        run: node scripts/dashboard_surveys.cjs --synthetic --reports

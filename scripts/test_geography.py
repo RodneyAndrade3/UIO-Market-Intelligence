@@ -31,7 +31,7 @@ def run(args, **kwargs):
 
 def gradle(service, *tasks, offline=False, env=None):
     project = ROOT / 'services' / service
-    wrapper_root = ROOT / 'services' / 'studies' if service == 'analysis' else project
+    wrapper_root = ROOT / 'services' / 'studies' if service in ('analysis', 'reports') else project
     wrapper = wrapper_root / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
     command = [str(wrapper), '-p', str(project), '--console=plain']
     if offline:
@@ -219,6 +219,9 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
             def ready():
                 if process.poll() is not None:
                     raise RuntimeError(f'{name} exited with {process.returncode}. See {folder}.')
+                if identity == 'reports':
+                    with socket.create_connection(('127.0.0.1', int(extra['UIO_REPORTS_PORT'])), timeout=1):
+                        return True
                 return http(http_port, '/actuator/health/readiness', 200)[0]['status'] == 'UP'
             wait(ready, name)
             return process
@@ -239,6 +242,18 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
                 _, db_port = db(database)
                 grpc = str(port())
                 key = identity.upper()
+                if identity == 'reports':
+                    service(name, database, db_port, identity, 0, {
+                        'SPRING_DATASOURCE_URL': f'jdbc:postgresql://127.0.0.1:{db_port}/{database}',
+                        'SPRING_DATASOURCE_USERNAME': 'test_owner', 'SPRING_DATASOURCE_PASSWORD': password,
+                        'UIO_REPORTS_TLS_DIR': str(tls), 'UIO_REPORTS_PORT': grpc,
+                        'UIO_REPORTS_OBJECT_DIR': str(folder / 'private-pdf'),
+                        'UIO_REPORTS_STUDIES_HOST': 'localhost', 'UIO_REPORTS_STUDIES_PORT': str(studies_grpc),
+                        'UIO_REPORTS_ANALYSIS_HOST': 'localhost',
+                        'UIO_REPORTS_ANALYSIS_PORT': evidence_settings['UIO_ANALYSIS_PORT']})
+                    evidence_settings.update({'UIO_REPORTS_ENABLED': 'true', 'UIO_REPORTS_HOST': 'localhost',
+                                              'UIO_REPORTS_PORT': grpc})
+                    continue
                 service(name, database, db_port, identity, port(), {
                     'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
                     'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
