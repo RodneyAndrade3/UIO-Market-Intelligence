@@ -34,7 +34,7 @@ function AuditForm({ api, close, deny }) {
 
   return <section className="audit-lookup" aria-label="Consulta de auditoría">
     <h2>Consulta de auditoría</h2>
-    <p>Consulta un evento autorizado del entorno local. Los identificadores son privados.</p>
+    <p>Consulta un evento autorizado de este entorno. Los identificadores son privados.</p>
     <form onSubmit={lookup} autoComplete="off">
       <label>Identificador del evento
         <input name="eventId" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={36}
