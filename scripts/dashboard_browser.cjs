@@ -97,10 +97,32 @@ async function run(browser, width, height, native) {
       await button('Cerrar').click();
     }
     await button('Nuevo estudio').click();
-    await page.getByLabel('Idea de negocio').fill('Café nuevo');
-    await page.getByLabel('Objetivo').fill('Conocer el mercado');
+    await button('Cancelar').click();
+    await button('Nuevo estudio').click();
+    const tip = page.locator('.new-advice');
+    const pose = async (name, title) => {
+      await tip.getByRole('heading', { name: title }).waitFor();
+      await tip.locator('img').evaluate(img => img.decode());
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      return tip.locator('img').screenshot({ path: path.join(output, name + '-' + width + '.png') });
+    };
+    const poses = [];
+    await page.getByLabel('Idea de negocio').fill('Cafetería de especialidad');
+    poses.push(await pose('idea', 'Tu idea de negocio'));
+    await page.getByLabel('Público propuesto').fill('Estudiantes y profesionales de la zona');
+    poses.push(await pose('audience', '¿Para quién es?'));
+    await button('Datos sintéticos de cafeterías').click();
+    poses.push(await pose('zone', 'Una zona fija'));
+    await page.mouse.move(0, 0);
+    await page.getByLabel('Objetivo').fill('Comparar los precios y la oferta de las cafeterías cercanas.');
+    poses.push(await pose('objective', 'Un buen objetivo'));
+    assert.equal(new Set(poses.map(buffer => buffer.toString('base64'))).size, 4);
+    await page.screenshot({ path: path.join(output, 'new-study-' + width + '.png'), fullPage: true });
     await button('Crear estudio').click();
     await button('Buscar competidores').waitFor();
+    assert.equal(created.geographicReference, scope.revision.scopeReference);
+    assert.equal(created.geographicVersion, 1);
+    assert.equal(created.proposedAudience, 'Estudiantes y profesionales de la zona');
     await button('Cerrar sesión').click();
     await button('Iniciar sesión').waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Mis estudios' }).count(), 0);
