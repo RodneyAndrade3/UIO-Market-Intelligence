@@ -27,6 +27,13 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     });
     if (!valid()) throw new Error('La sesión ha cambiado.');
     if (response.status === 401) expire();
+    if (!response.ok && path.includes('/analysis/gaps')) throw new Error({
+      400: 'Revisa la decisión y los datos de la acción.',
+      404: 'El análisis no está disponible para este estudio.',
+      409: 'El estudio, las evidencias o la decisión cambiaron. Actualiza el análisis.',
+      413: 'El texto de la decisión es demasiado largo.',
+      429: 'Se alcanzó el límite de consultas. Espera antes de volver a intentar.',
+    }[response.status] || 'No se pudo confirmar el análisis. Actualízalo antes de continuar.');
     if (!response.ok && path.includes('/surveys')) throw new Error({
       400: 'Revisa los datos de la encuesta.',
       404: 'Las encuestas no están disponibles para este estudio.',
@@ -58,6 +65,15 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     compare: (id, product, page, signal) => call(root(id) + '/prices/compare?' + new URLSearchParams({
       productId: product.productId, unit: product.unit, currency: 'USD', size: 50, page,
     }), { signal }),
+    gaps: (id, revision) => {
+      const path = root(id) + '/analysis/gaps';
+      return {
+        assess: () => call(path + '/assess', { revision, body: {} }),
+        read: ({ studyVersion, evidenceVersion }, signal) =>
+          call(path + '?' + new URLSearchParams({ studyVersion, evidenceVersion }), { signal }),
+        decide: body => call(path + '/decisions', { revision, body }),
+      };
+    },
     surveys: (id, revision) => {
       const path = root(id) + '/surveys';
       const post = (route, body) => call(path + route, { revision, body });

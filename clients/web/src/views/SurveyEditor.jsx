@@ -4,8 +4,8 @@ import { surveyContent } from '../models/surveys.js';
 
 export const types = { TEXT: 'Texto libre', SINGLE_CHOICE: 'Una opción', MULTIPLE_CHOICE: 'Varias opciones' };
 
-export default function SurveyEditor({ revision, save, cancel, busy }) {
-  const original = revision?.content;
+export default function SurveyEditor({ revision, save, cancel, busy, template }) {
+  const original = revision?.content ?? template;
   const plan = original?.recruitment;
   const [questions, setQuestions] = useState(() => original?.questions.map((q, key) => ({ ...q, key })) || []);
   const [error, setError] = useState('');
@@ -56,5 +56,5 @@ export default function SurveyEditor({ revision, save, cancel, busy }) {
     </div>
   </form>;
 }
-SurveyEditor.propTypes = { revision: PropTypes.object, save: PropTypes.func.isRequired, cancel: PropTypes.func.isRequired,
+SurveyEditor.propTypes = { template: PropTypes.object, revision: PropTypes.object, save: PropTypes.func.isRequired, cancel: PropTypes.func.isRequired,
   busy: PropTypes.bool.isRequired };

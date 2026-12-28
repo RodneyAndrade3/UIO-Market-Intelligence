@@ -31,7 +31,8 @@ def run(args, **kwargs):
 
 def gradle(service, *tasks, offline=False, env=None):
     project = ROOT / 'services' / service
-    wrapper = project / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
+    wrapper_root = ROOT / 'services' / 'studies' if service == 'analysis' else project
+    wrapper = wrapper_root / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
     command = [str(wrapper), '-p', str(project), '--console=plain']
     if offline:
         command.append('--offline')
@@ -243,8 +244,8 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
                     'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
                     'EVIDENCE_GRPC_HOST': 'localhost', 'EVIDENCE_GRPC_PORT': str(evidence_grpc),
                     f'{key}_GRPC_PORT': grpc})
-                if identity == 'surveys':
-                    evidence_settings['UIO_SURVEYS_ENABLED'] = 'true'
+                if identity in ('surveys', 'analysis'):
+                    evidence_settings[f'UIO_{key}_ENABLED'] = 'true'
                 else:
                     destinations.update({f'{key}_GRPC_HOST': 'localhost', f'{key}_GRPC_PORT': grpc})
                 evidence_settings.update({f'UIO_{key}_HOST': 'localhost', f'UIO_{key}_PORT': grpc})

@@ -10,6 +10,7 @@ import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
 import { NewStudy } from './NewStudy.jsx';
 
+const Gaps = lazy(() => import('./Gaps.jsx'));
 const Surveys = lazy(() => import('./Surveys.jsx'));
 const Suppliers = lazy(() => import('./Suppliers.jsx'));
 const PricePanel = lazy(() => import('./PricePanel.jsx'));
@@ -74,7 +75,7 @@ export function Dashboard({ client, owner, signOut }) {
     last.current?.scrollIntoView?.({ block: 'nearest' });
   }
   const commercial = modal === 'prices' || modal === 'suppliers';
-  const studyView = modal === 'new' || modal === 'competition' || modal === 'surveys' || commercial;
+  const studyView = modal === 'new' || modal === 'competition' || modal === 'surveys' || modal === 'gaps' || commercial;
   const pilot = owner && study?.synthetic && study.state === 'Draft' && info.scope?.maxRadiusM === 500 &&
     info.scope.synthetic === true && info.scope.studyId === id && info.scope.activityCode === 'cafeteria' &&
     info.scope.revision?.scopeReference === 'synthetic:quito-pilot' && info.scope.revision.scopeVersion === 1;
@@ -110,6 +111,15 @@ export function Dashboard({ client, owner, signOut }) {
           <button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={signOut}><Icon name="exit" /></button>
         </div>
       </header>;
+
+  if (modal === 'gaps' && pilot) {
+    return <Suspense fallback={<p role="status">Cargando análisis…</p>}>
+      <Gaps key={id} {...{ client, header, study }} scope={info.scope} back={() => {
+        flushSync(() => setModal(''));
+        last.current?.focus();
+      }} />
+    </Suspense>;
+  }
 
   if (modal === 'surveys' && pilot) {
     return <Suspense fallback={<p role="status">Cargando encuestas…</p>}>
@@ -209,6 +219,8 @@ export function Dashboard({ client, owner, signOut }) {
                 <Icon name="truck" />Proveedores y cotizaciones<Icon name="arrow" /></button>}
               {pilot && <button onClick={() => setModal('surveys')}>
                 <Icon name="audience" />Encuestas<Icon name="arrow" /></button>}
+              {pilot && <button onClick={() => setModal('gaps')}>
+                <Icon name="chart" />Brechas de información<Icon name="arrow" /></button>}
             </div>
             {!info.partial && !info.truncated && !info.tasks.length && info.places.length > 0 && <p>No tienes revisiones pendientes en esta vista.</p>}
           </>}
