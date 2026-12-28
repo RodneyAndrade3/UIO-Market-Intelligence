@@ -5,11 +5,13 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/surveys/**'
+      - 'scripts/test_survey_database.py'
       - '.github/workflows/surveys-ci.yml'
   push:
     branches: [dev, qa, main]
     paths:
       - 'services/surveys/**'
+      - 'scripts/test_survey_database.py'
       - '.github/workflows/surveys-ci.yml'
 
 permissions:
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   surveys:
-    name: MS-07 questionnaire and response unit tests and Checkstyle
+    name: MS-07 unit tests, Checkstyle, PostgreSQL and concurrent response limit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -33,10 +35,12 @@ jobs:
       - name: Build and check questionnaire and response rules
         working-directory: services/surveys
         run: ./gradlew --no-daemon build
+      - name: Verify migrations, concurrent writes and the 500-response limit
+        run: python3 scripts/test_survey_database.py
       - name: Publish JUnit test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ms07-survey-domain-junit
-          path: services/surveys/build/test-results/test/TEST-*.xml
+          name: ms07-survey-junit
+          path: services/surveys/build/test-results/*/TEST-*.xml
           if-no-files-found: error
