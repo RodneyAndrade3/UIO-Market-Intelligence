@@ -27,6 +27,14 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     });
     if (!valid()) throw new Error('La sesión ha cambiado.');
     if (response.status === 401) expire();
+    if (!response.ok && path.includes('/surveys')) throw new Error({
+      400: 'Revisa los datos de la encuesta.',
+      404: 'Las encuestas no están disponibles para este estudio.',
+      413: 'El formulario es demasiado largo. Reduce el texto o las opciones.',
+      409: 'Actualiza las encuestas y revisa el estado, la versión y el límite de cinco encuestas.',
+      429: 'Se alcanzó un límite de encuestas o solicitudes. Actualiza la lista antes de continuar.',
+      503: 'El servicio de encuestas no está disponible. Actualiza la lista en unos minutos.',
+    }[response.status] || 'No se pudo confirmar la operación. Actualiza las encuestas antes de continuar.');
     if (!response.ok) throw new Error(response.status === 409 ? 'Actualiza el estudio antes de volver a intentarlo.'
       : response.status === 429 ? 'Se alcanzó el límite de consultas de hoy.' : 'No se pudo completar la operación.');
     const result = await response.json();
@@ -50,6 +58,27 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     compare: (id, product, page, signal) => call(root(id) + '/prices/compare?' + new URLSearchParams({
       productId: product.productId, unit: product.unit, currency: 'USD', size: 50, page,
     }), { signal }),
+    surveys: (id, revision) => {
+      const path = root(id) + '/surveys';
+      const post = (route, body) => call(path + route, { revision, body });
+      // Only LIST carries the publication state. A successful draft mutation
+      // returns a Revision whose approval records whether it is still editable.
+      const mutateDraft = async (route, body) => {
+        const row = await post(route, body);
+        return { ...row, status: row.approval ? 'APPROVED' : 'DRAFT' };
+      };
+      return {
+        list: signal => call(path, { signal }),
+        create: content => mutateDraft('', { content }),
+        edit: ({ id, version }, content) => mutateDraft(root(id) + '/edit', { version, content }),
+        approve: ({ id, version }) => mutateDraft(root(id) + '/approve', { version, audienceConfirmed: true }),
+        publish: ({ id, version }, closesAt) => post(root(id) + '/publish',
+          { version, opensAt: new Date().toISOString(), closesAt, noticeVersion: 'v1' }),
+        close: id => post(root(id) + '/close', {}),
+        revoke: id => post(root(id) + '/revoke', {}),
+        summary: (id, signal) => call(path + root(id) + '/summary', { signal }),
+      };
+    },
     async list(offset, signal) {
       const page = await call('?offset=' + offset, { signal });
       if (!Array.isArray(page.studies)) throw new Error('No se pudo consultar la lista de estudios.');

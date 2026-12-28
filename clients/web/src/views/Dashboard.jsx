@@ -10,6 +10,7 @@ import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
 import { NewStudy } from './NewStudy.jsx';
 
+const Surveys = lazy(() => import('./Surveys.jsx'));
 const Suppliers = lazy(() => import('./Suppliers.jsx'));
 const PricePanel = lazy(() => import('./PricePanel.jsx'));
 const Competition = lazy(() => import('./Competition.jsx'));
@@ -73,6 +74,7 @@ export function Dashboard({ client, owner, signOut }) {
     last.current?.scrollIntoView?.({ block: 'nearest' });
   }
   const commercial = modal === 'prices' || modal === 'suppliers';
+  const studyView = modal === 'new' || modal === 'competition' || modal === 'surveys' || commercial;
   const pilot = owner && study?.synthetic && study.state === 'Draft' && info.scope?.maxRadiusM === 500 &&
     info.scope.synthetic === true && info.scope.studyId === id && info.scope.activityCode === 'cafeteria' &&
     info.scope.revision?.scopeReference === 'synthetic:quito-pilot' && info.scope.revision.scopeVersion === 1;
@@ -83,7 +85,7 @@ export function Dashboard({ client, owner, signOut }) {
   }
   function navigate(where) {
     // Restore the dashboard before scrolling to one of its sections.
-    if (modal === 'new' || modal === 'competition' || commercial) flushSync(() => setModal(''));
+    if (studyView) flushSync(() => setModal(''));
     if (where === 'home') top.current.scrollIntoView();
     else if (where === 'studies') list.current.scrollIntoView();
     else if (where === 'bell') pending.current.scrollIntoView({ block: 'center' });
@@ -91,7 +93,7 @@ export function Dashboard({ client, owner, signOut }) {
     setView(where);
   }
 
-  const active = modal === 'new' || modal === 'competition' || commercial ? 'studies' : view;
+  const active = studyView ? 'studies' : view;
   const header = <header className="dash-bar">
         <span className="dash-logo"><img src={logo} alt="UIO Market Intelligence" />
           <img src={logo} className="sign-in__brand-lettering" alt="" /></span>
@@ -108,6 +110,15 @@ export function Dashboard({ client, owner, signOut }) {
           <button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={signOut}><Icon name="exit" /></button>
         </div>
       </header>;
+
+  if (modal === 'surveys' && pilot) {
+    return <Suspense fallback={<p role="status">Cargando encuestas…</p>}>
+      <Surveys key={id} {...{ client, header, study }} scope={info.scope} back={() => {
+        flushSync(() => setModal(''));
+        last.current?.focus();
+      }} />
+    </Suspense>;
+  }
 
   if (commercial && pilot) {
     const Panel = modal === 'prices' ? PricePanel : Suppliers;
@@ -196,6 +207,8 @@ export function Dashboard({ client, owner, signOut }) {
                 <Icon name="tag" />Comparar precios<Icon name="arrow" /></button>}
               {pilot && <button onClick={() => setModal('suppliers')}>
                 <Icon name="truck" />Proveedores y cotizaciones<Icon name="arrow" /></button>}
+              {pilot && <button onClick={() => setModal('surveys')}>
+                <Icon name="audience" />Encuestas<Icon name="arrow" /></button>}
             </div>
             {!info.partial && !info.truncated && !info.tasks.length && info.places.length > 0 && <p>No tienes revisiones pendientes en esta vista.</p>}
           </>}
