@@ -9,6 +9,8 @@ on:
       - 'clients/desktop/**'
       - 'scripts/dashboard_browser.cjs'
       - 'scripts/commercial_browser.cjs'
+      - 'scripts/dashboard_surveys.cjs'
+      - 'scripts/fixtures/survey_gateway.cjs'
       - '.github/workflows/client-browser-ci.yml'
   push:
     branches: [dev]
@@ -18,6 +20,8 @@ on:
       - 'clients/desktop/**'
       - 'scripts/dashboard_browser.cjs'
       - 'scripts/commercial_browser.cjs'
+      - 'scripts/dashboard_surveys.cjs'
+      - 'scripts/fixtures/survey_gateway.cjs'
       - '.github/workflows/client-browser-ci.yml'
 
 permissions:
@@ -45,6 +49,7 @@ jobs:
         working-directory: clients/web
         env:
           VITE_API_ORIGIN: https://gateway.example.test
+          VITE_SURVEY_WEB_ORIGIN: https://web.example.test
           VITE_SUPABASE_URL: https://auth.example.test
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_dashboard_fixture
           VITE_OWNER_LOCATIONS: 'false'
@@ -56,3 +61,5 @@ jobs:
         run: node scripts/dashboard_browser.cjs
       - name: Verify local OCR, comparisons, forms and service failures
         run: node scripts/commercial_browser.cjs
+      - name: Verify survey sharing, privacy and retry after a lost response
+        run: node scripts/dashboard_surveys.cjs --synthetic
