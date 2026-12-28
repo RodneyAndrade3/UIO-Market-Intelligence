@@ -6,6 +6,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.UUID;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 
 /** Write-only archive. The owner receives bytes through the authenticated RPC, never a storage URL. */
 @FunctionalInterface
@@ -38,5 +41,13 @@ interface PrivateObjects {
                 Files.deleteIfExists(temp);
             }
         };
+    }
+
+    static PrivateObjects s3(S3Client client, String bucket, String owner) {
+        if (!owner.matches("[0-9]{12}") || bucket.isBlank()) throw new IllegalArgumentException("INVALID_BUCKET");
+        return (revision, pdf) -> client.putObject(request -> request.bucket(bucket).expectedBucketOwner(owner)
+                .key("private/reports/" + key(revision)).contentType("application/pdf")
+                .cacheControl("private, no-store").serverSideEncryption(ServerSideEncryption.AES256),
+                RequestBody.fromBytes(pdf));
     }
 }

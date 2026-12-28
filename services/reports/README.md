@@ -103,3 +103,16 @@ and a private `UIO_REPORTS_OBJECT_DIR` for PDF files.
 The local verification script also checks canonical protobuf copies, builds
 the JAR and tests mTLS with synthetic MS-02 and MS-08 peers. It races eight
 approvals across two servers and checks 100 reads. CI builds a local image.
+
+## Optional private object archive
+
+The default `UIO_REPORTS_ARCHIVE=disk` uses the local directory only. An
+explicit `s3` value enables the optional write-only adapter. It requires
+`UIO_REPORTS_REGION`, `UIO_REPORTS_BUCKET` and a twelve-digit
+`UIO_REPORTS_BUCKET_OWNER`. The application requests server-side encryption,
+sets private no-store caching, checks the expected bucket owner and returns no
+object URL. Restrict the deployment identity to writes under the configured
+private prefix and block public bucket access.
+
+The adapter test uses synthetic credentials and a loopback HTTP listener.
+No external account or bucket is required for the test suite.

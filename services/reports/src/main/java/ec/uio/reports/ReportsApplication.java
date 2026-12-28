@@ -12,12 +12,16 @@ import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
 
 @SpringBootApplication
 public class ReportsApplication {
@@ -54,11 +58,33 @@ public class ReportsApplication {
         return channel(Path.of(env("TLS_DIR")), "reports", env("ANALYSIS_HOST"), Integer.parseInt(env("ANALYSIS_PORT")));
     }
 
+    @Bean
+    PrivateObjects archive() throws IOException {
+        return switch (System.getenv().getOrDefault("UIO_REPORTS_ARCHIVE", "disk")) {
+            case "disk" -> PrivateObjects.disk(Path.of(env("OBJECT_DIR")));
+            case "s3" -> PrivateObjects.s3(archiveClient(), env("BUCKET"), env("BUCKET_OWNER"));
+            default -> throw new IllegalArgumentException("Unknown archive mode");
+        };
+    }
+
+    private S3Client s3;
+
+    private S3Client archiveClient() {
+        s3 = S3Client.builder().region(Region.of(env("REGION")))
+                .httpClientBuilder(UrlConnectionHttpClient.builder())
+                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(5))).build();
+        return s3;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void closeArchiveClient() {
+        if (s3 != null) s3.close();
+    }
+
     @Bean(destroyMethod = "shutdown")
     @DependsOnDatabaseInitialization
-    Server reportsServer(JdbcTemplate jdbc, TransactionTemplate transaction) throws IOException {
+    Server reportsServer(JdbcTemplate jdbc, TransactionTemplate transaction, PrivateObjects archive) throws IOException {
         var clock = Clock.systemUTC();
-        var archive = PrivateObjects.disk(Path.of(env("OBJECT_DIR")));
         var rpc = new ReportRpc(studiesChannel(), analysisChannel(), new ReportStore(jdbc, transaction, clock),
                 archive, clock);
         return server(Path.of(env("TLS_DIR")), "reports", Integer.parseInt(env("PORT")), "spiffe://uio/ms-01", rpc);
