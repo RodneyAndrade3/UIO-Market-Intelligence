@@ -1,8 +1,10 @@
 # MS-10 Audit and Retention
 
 [SCRUM-69](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-69) provides
-local Java use cases for RF-034, RF-038, RO-018 and RI-012. They run in memory,
-without a server, database or broker. No method deletes or restores real data.
+local Java use cases for RF-034, RF-038, RO-018 and RI-012. The Spring Boot
+process exposes private gRPC on loopback with mutual TLS. PostgreSQL 17 stores
+the audit and suppression streams on separate local servers. All fixtures
+are synthetic and disposable. No operation executes an actual business purge.
 
 ## Audit projection
 
@@ -21,7 +23,9 @@ for the exact environment and resource during the supplied validity window.
 Missing and unauthorized events return the same error. An administrative role,
 study ownership or knowledge of an event UUID alone grants no audit access.
 Follow the [identity trust boundary](../../contracts/authorization/v1/README.md).
-The module cannot authenticate callers or verify grants by itself.
+The transport authenticates the service and requires MS-01 to attest to a
+current grant of at most 60 seconds. Account and permission resolution remain
+the responsibility of MS-01.
 
 ## Retention and recovery
 
@@ -85,15 +89,60 @@ restoration flows, 128 concurrent plan and receipt submissions, and 2,048
 audit deliveries over 512 events on eight threads. These bounded checks
 exercise correctness only.
 
-## Durable journal
+## Local integration, recovery and load
 
-Run `python scripts/test_audit.py` using Java 25 and local Docker. Add
-`--offline` when Gradle dependencies are cached. The script checks the
-canonical protobuf copy and runs the journal tests on disposable PostgreSQL.
+Use Python 3.11+, Java 25 on PATH and JAVA_HOME, Docker Linux containers and
+OpenSSL. From the root, run `python scripts/test_audit.py --offline`.
+Omit `--offline` on a cold Gradle cache. The fixture runs the following steps.
 
-Provision a new stream only once. Each transaction verifies the existing
-stream before accepting a command. A restarted projection restores the
-authenticated producer, timestamp and resource identity for deduplication.
-Reads require a fresh grant for the exact resource and environment, even
-after replay. The current integration uses LOCAL only. Independent protected
-checkpoints, external service delivery and deployment remain separate work.
+1. Check the [contract](../../contracts/protobuf/uio/audit/v1/audit.proto),
+   run unit tests and Checkstyle, build the distribution and create a short-lived
+   test CA. Only loopback ports assigned by Docker and gRPC are used.
+2. Provision two fresh databases and take an isolated custom-format backup of
+   the initial audit database. Start the launcher and a second gRPC instance.
+3. Reject unknown identities, wrong permissions, stale grants, unknown protobuf
+   fields, conflicting redelivery and attempts to change stored records.
+   Exercise plan admission, receipts and retention expiry from separate
+   authenticated identities. Rebuild suppression state from PostgreSQL and
+   require fresh reapplication receipts before a synthetic restore proof passes.
+4. Dispatch 100 requests covering 25 event IDs over four workers across both
+   instances and check exactly 25 additions. Inspect `build/reports/dispatch.json`
+   and `build/test-results/postgresTest` under this module. These are bounded
+   local correctness checks, not capacity estimates.
+5. Restore the earlier audit backup into a third empty database with pg_restore.
+   Restart against this older cut and verify the independent suppression stream
+   still contains the newer plan, completion receipt and expiry evidence.
+   This drill does not admit user traffic.
+## Private local service
+
+Build with `services/studies/gradlew -p services/audit-retention installDist`.
+Use the executable in `build/install/audit-retention/bin` (Windows uses .bat).
+Run once with `--provision` for fresh disposable databases. Run without arguments
+for service startup. Missing journal heads or invalid MACs block startup.
+Never reprovision to bypass a failed integrity check.
+
+* Set `UIO_AUDIT_DB_URL` and `UIO_JOURNAL_DB_URL` to loopback JDBC PostgreSQL
+  URLs using 127.0.0.1 and explicit ports. The databases must be named
+  `retention_db` and `suppression_db` respectively. Use the corresponding
+  `_DB_USER` and `_DB_PASSWORD` variables. Keep credentials private.
+* Set `UIO_AUDIT_KEY_FILE` to an independently stored random 32-byte key,
+  `UIO_AUDIT_TLS_DIR` to the private directory containing audit.crt, audit.key
+  and ca.crt, and `UIO_AUDIT_PORT` to a free port or 0.
+* Accept only LOCAL facts, canonical UUIDs and Java Instant UTC strings.
+  Require exactly one workload URI SAN under `spiffe://uio/`. Services
+  ms-01 through ms-10 can append audit facts and acknowledge only their own
+  work. MS-01 reads with a grant, MS-02 authorizes plans and reads progress,
+  and backup-custodian alone confirms expiry. Callers must never forward
+  unverified claims from a public client.
+
+## Limits before deployment
+
+Each command locks the stream head and verifies its entire HMAC-SHA256 chain
+before replay. The MAC covers the stream, journal ID, revision, previous tag
+and exact event bytes. This simple local strategy scales linearly per request.
+A complete rollback to an earlier valid database is detectable only with an
+independent external checkpoint. Keep recovery closed until the production
+verifier, least-privilege roles, key lifecycle, protected checkpoints and
+atomic admission fencing are approved. Actual producer, Kafka and n8n wiring,
+approved retention intervals, real owner and backup evidence, deployment,
+reconciliation and production load testing remain pending.

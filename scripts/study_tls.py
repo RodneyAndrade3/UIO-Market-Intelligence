@@ -30,6 +30,7 @@ def generate(folder, openssl=None):
         ('surveys', 'DNS:surveys,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-07', 'serverAuth,clientAuth'),
         ('analysis', 'DNS:analysis,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-08', 'serverAuth,clientAuth'),
         ('reports', 'DNS:reports,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-09', 'serverAuth,clientAuth'),
+        ('audit', 'DNS:audit-retention,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-10', 'serverAuth,clientAuth'),
         ('other', 'URI:spiffe://uio/ms-99', 'clientAuth'),
     ):
         run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', name + '.key', '-out', name + '.csr',
