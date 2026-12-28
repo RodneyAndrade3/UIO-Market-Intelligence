@@ -7,9 +7,10 @@ import { CompetitionDialog } from './CompetitionDialog.jsx';
 import { Icon } from './StudyMap.jsx';
 import './competition.css';
 
+const PricePanel = lazy(() => import('./PricePanel.jsx'));
 const StreetMap = lazy(() => import('./StreetMap.jsx'));
 
-export default function Competition({ client, header, study, summary, discovery, onDiscovery, onPlaces, back }) {
+export default function Competition({ client, header, study, summary, discovery, onDiscovery, onPlaces, back, pricesEnabled, onPublished }) {
   const { scope, locations } = summary;
   const [context, setContext] = useState(false);
   const [filtering, setFiltering] = useState(false);
@@ -69,6 +70,11 @@ export default function Competition({ client, header, study, summary, discovery,
     setStatus(removed ? 'Local descartado.' : place.decision === 'PENDING' ? 'Local agregado. Pendiente de revisión.' : 'Revisión guardada.');
     setDialog(null);
   }
+
+  if (pricesEnabled && dialog === 'prices') return <Suspense fallback={<p role="status">Cargando precios…</p>}>
+    <PricePanel {...{ client, header, study, summary, onPublished }} backLabel="Volver a competencia"
+      back={() => setDialog(null)} />
+  </Suspense>;
 
   const count = visible.length;
   const title = context ? (count === 1 ? 'lugar de interés' : 'lugares de interés')
@@ -144,6 +150,8 @@ export default function Competition({ client, header, study, summary, discovery,
           <button className="navy" disabled={busy} aria-describedby="query-limit" onClick={discover}>
             Buscar competidores</button>
           <button disabled={busy} onClick={() => setDialog('add')}><Icon name="plus" />Agregar local</button>
+          {pricesEnabled && <button className="gold" disabled={busy} onClick={() => setDialog('prices')}>
+            Comparar precios <Icon name="arrow" /></button>}
         </div>
         <small id="query-limit">Cada búsqueda consume una consulta del cupo diario.</small>
       </section>
@@ -159,5 +167,6 @@ export default function Competition({ client, header, study, summary, discovery,
 Competition.propTypes = {
   client: PropTypes.object.isRequired, header: PropTypes.node, study: PropTypes.object.isRequired,
   summary: PropTypes.object.isRequired, discovery: PropTypes.object, onDiscovery: PropTypes.func.isRequired,
+  pricesEnabled: PropTypes.bool, onPublished: PropTypes.func,
   onPlaces: PropTypes.func.isRequired, back: PropTypes.func.isRequired,
 };
