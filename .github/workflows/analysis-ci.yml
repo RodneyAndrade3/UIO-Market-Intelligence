@@ -5,6 +5,11 @@ on:
     branches: [dev, qa]
     paths: &inputs
       - 'services/analysis/**'
+      - 'contracts/protobuf/uio/analysis/v1/analysis.proto'
+      - 'contracts/protobuf/uio/studies/v1/studies.proto'
+      - 'contracts/protobuf/uio/studies/v1/study_authorization.proto'
+      - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
+      - 'scripts/study_tls.py'
       - 'services/studies/gradlew'
       - 'services/studies/gradle/wrapper/**'
       - 'scripts/ci_dependencies.gradle'
@@ -21,7 +26,7 @@ permissions:
 
 jobs:
   verify:
-    name: MS-08 Analysis / Java, PostgreSQL and Checkstyle
+    name: MS-08 Analysis / mTLS gRPC, PostgreSQL and Checkstyle
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,6 +46,8 @@ jobs:
         env:
           UIO_CI_GRADLE_MIRROR: '1'
         run: python3 scripts/test_analysis.py
+      - name: Build local analysis image
+        run: docker build -t analysis:ci services/analysis
       - name: Verify executed JUnit cases
         if: always()
         run: python3 scripts/ci_tests.py java services/analysis

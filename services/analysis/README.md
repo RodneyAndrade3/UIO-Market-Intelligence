@@ -18,7 +18,10 @@ They do not measure production throughput.
 With Docker available, run `python scripts/test_analysis.py` for all checks.
 Add `--offline` to use Gradle's dependency cache. The script starts a disposable
 PostgreSQL 17.7 database on loopback and verifies migration, concurrent writes,
-rollback, historical reads and durability across journal instances.
+rollback, historical reads and durability across journal instances. It also
+checks local protobuf copies against their canonical files, builds the runnable
+JAR and runs mTLS tests using synthetic MS-02 and MS-04 peers. The bounded
+load check covers 100 owner reads with four workers. CI builds a local image.
 
 ## Trusted input
 
@@ -91,5 +94,18 @@ Historical reads require the same study version. Each transaction invokes the
 trusted adapter's authorization and rights check on the returned cut before
 commit. A failed check rolls back mutations, including supersession.
 
-The authenticated transport, trusted cut assembly and upstream authorization
-clients still need integration. This module exposes no network endpoint.
+## Private transport
+
+Only the MS-01 workload identity can invoke the private `GapAnalysis` RPCs
+`Assess`, `GetPlan` and `Decide`. MS-08 resolves the Draft owner and revision
+through MS-02. Before commit it validates visible source IDs with MS-04 and
+checks the pinned MS-02 scope again. Source visibility alone does not verify
+individual evidence revisions. MS-01 must assemble trusted inputs from the
+upstream services and must never forward a client-supplied cut.
+
+The service reads `DB_URL`, `DB_USER`, `DB_PASSWORD`, `SERVICE_CERTIFICATE`,
+`SERVICE_PRIVATE_KEY` and `SERVICE_TRUST_CERTIFICATE`. The private port
+defaults to 9091 (`ANALYSIS_GRPC_PORT`). Set `STUDIES_GRPC_HOST`,
+`STUDIES_GRPC_PORT`, `EVIDENCE_GRPC_HOST` and `EVIDENCE_GRPC_PORT` to
+override the peer addresses. HTTP on port 8080 serves health probes.
+The public gateway and its projection are separate integration work.
