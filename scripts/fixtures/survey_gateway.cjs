@@ -48,6 +48,7 @@ module.exports = function surveyGateway() {
     if (path.startsWith(root + '/reports')) return reports(req, path, body);
     if (req.method() === 'GET') {
       if (path === root + '/analysis/gaps') return gaps(req, body);
+      if (path === '/api/v1/audit/access') return result({}, 404);
       if (path === '/api/v1/account') return result({ accountId: owner, roles: ['STUDY_OWNER'] });
       if (path === '/api/v1/studies') return result({ studies: [study], hasMore: false });
       if (path === root + '/geography/scope') return result({ studyId: study.id, activityCode: 'cafeteria',

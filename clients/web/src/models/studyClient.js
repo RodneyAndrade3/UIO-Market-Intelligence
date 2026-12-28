@@ -1,3 +1,4 @@
+import { auditClient } from './audit.js';
 import { inQuito } from './location.js';
 
 // The bearer and the verified origin stay in this session-scoped adapter.
@@ -63,6 +64,7 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
   const ownerLocations = import.meta.env.VITE_OWNER_LOCATIONS === 'true';
   return {
     displayName, ownerLocations,
+    audit: auditClient(request, endpoint, session, valid, expire),
     suppliers: (id, offset, signal) => call(root(id) + '/suppliers?limit=50&offset=' + offset, { signal }),
     async publishSupplier(id, scope, attempt) {
       const { publish } = await import('./publication.js');

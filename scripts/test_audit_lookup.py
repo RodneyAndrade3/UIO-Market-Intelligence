@@ -21,7 +21,7 @@ def uid():
     return str(uuid4())
 
 
-def exercise(folder, stack):
+def exercise(folder, stack, browser=None):
     tls = generate(folder / 'tls')
     password = secrets.token_hex(24)
     db_user = 'synthetic_owner'
@@ -122,6 +122,9 @@ def exercise(folder, stack):
     assert 'no-store' in headers['Cache-Control']
     get(path, 404, 1)
     get('events/' + uid(), 404)
+
+    if browser:
+        browser(api_port, auth_port, event, password)
 
     def lookup(_, operation):
         if operation == 'granted':

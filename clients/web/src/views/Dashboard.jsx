@@ -8,6 +8,7 @@ import { dashboardData } from '../models/studyClient.js';
 import { Icon, StudyMap } from './StudyMap.jsx';
 import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
+import { AuditLookup } from './AuditLookup.jsx';
 import { NewStudy } from './NewStudy.jsx';
 
 const Reports = lazy(() => import('./Reports.jsx'));
@@ -188,6 +189,7 @@ export function Dashboard({ client, owner, signOut }) {
       </div>
     </div>
     <div className="dash-content">
+      <AuditLookup api={client.audit} />
       {page.error && <div className="notice" role="alert">No se pudieron actualizar tus estudios.
         <button onClick={() => refresh()}>Reintentar</button></div>}
       {study && <section className="current-study" ref={last} tabIndex={-1} aria-label="Estudio seleccionado">
