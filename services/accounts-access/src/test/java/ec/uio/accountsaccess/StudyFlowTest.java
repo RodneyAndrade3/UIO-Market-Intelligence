@@ -183,15 +183,13 @@ class StudyFlowTest {
         var actor = Actor.newBuilder().setAccountId(owner.toString()).setIssuer(issuer).setSubject(subject.toString())
                 .setActive(true).setVerified(true).addRoles("STUDY_OWNER").build();
         var access = StudyAccess.newBuilder().setStudyId(studyId).setActor(actor).build();
-        verifyScope(access, owner, "suppliers", StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE,
-                StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE);
-        verifyScope(access, owner, "surveys", StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE,
-                StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE);
+        verifyScope(access, owner, "suppliers", StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE);
+        verifyScope(access, owner, "surveys", StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE);
+        verifyScope(access, owner, "analysis", StudyOperation.ANALYSIS_READ, StudyOperation.ANALYSIS_WRITE);
     }
 
     private void verifyScope(StudyAccess access, UUID owner, String service, StudyOperation readOperation,
-                             StudyOperation writeOperation, StudyOperation otherRead, StudyOperation otherWrite)
-            throws Exception {
+                             StudyOperation writeOperation) throws Exception {
         var actor = access.getActor();
         var read = ResolveStudyScopeRequest.newBuilder().setAccess(access).setOperation(readOperation).build();
         var write = read.toBuilder().setOperation(writeOperation).build();
@@ -214,8 +212,11 @@ class StudyFlowTest {
                 rejectScope(stub, write.toBuilder().setAccess(stale).build(), Status.Code.FAILED_PRECONDITION);
                 var foreign = access.toBuilder().setActor(actor.toBuilder().setAccountId(UUID.randomUUID().toString()));
                 rejectScope(stub, read.toBuilder().setAccess(foreign).build(), Status.Code.NOT_FOUND);
-                for (var op : List.of(StudyOperation.PRICE_READ, StudyOperation.PRICE_WRITE,
-                        StudyOperation.GEOGRAPHIC_READ, StudyOperation.EVIDENCE_WRITE, otherRead, otherWrite)) {
+                var inactive = access.toBuilder().setActor(actor.toBuilder().setActive(false));
+                rejectScope(stub, read.toBuilder().setAccess(inactive).build(), Status.Code.PERMISSION_DENIED);
+                for (var op : StudyOperation.values()) {
+                    if (op == StudyOperation.UNRECOGNIZED || op == StudyOperation.STUDY_OPERATION_UNSPECIFIED
+                            || op == readOperation || op == writeOperation) continue;
                     rejectScope(stub, read.toBuilder().setOperation(op).build(), Status.Code.PERMISSION_DENIED);
                 }
             } finally {

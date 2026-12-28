@@ -11,9 +11,10 @@ copies with their dependencies on the proto include path.
 | `spiffe://uio/ms-05` | `PRICE_READ`, `PRICE_WRITE` |
 | `spiffe://uio/ms-06` | `SUPPLIER_READ`, `SUPPLIER_WRITE` |
 | `spiffe://uio/ms-07` | `SURVEY_READ`, `SURVEY_WRITE` |
+| `spiffe://uio/ms-08` | `ANALYSIS_READ`, `ANALYSIS_WRITE` |
 
-MS-02 checks the client certificate against the requested operation. Supplier and
-survey writes must carry the current study revision. Only MS-05 and MS-06 can query
+MS-02 checks the client certificate against the requested operation. Every
+write requires the current study revision. Only MS-05 and MS-06 can query
 `SourceRights.VisibleSources` on MS-04 over mutual TLS. This permission does
 not grant either workload access to the MS-01 evidence command interface.
 

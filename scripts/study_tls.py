@@ -28,6 +28,7 @@ def generate(folder, openssl=None):
         ('prices', 'DNS:products-prices,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-05', 'serverAuth,clientAuth'),
         ('suppliers', 'DNS:suppliers-quotes,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-06', 'serverAuth,clientAuth'),
         ('surveys', 'DNS:surveys,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-07', 'serverAuth,clientAuth'),
+        ('analysis', 'DNS:analysis,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-08', 'serverAuth,clientAuth'),
         ('other', 'URI:spiffe://uio/ms-99', 'clientAuth'),
     ):
         run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', name + '.key', '-out', name + '.csr',
