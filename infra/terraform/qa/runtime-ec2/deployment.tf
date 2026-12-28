@@ -18,9 +18,20 @@ variable "enable_qa_four_service_gateway" {
   }
 }
 
+variable "enable_commercial_services" {
+  description = "Opt the reviewed QA gateway into the two private commercial owners after provisioning."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition     = !var.enable_commercial_services || var.enable_qa_four_service_gateway
+    error_message = "Commercial access requires the reviewed four-service MS-01 gateway."
+  }
+}
+
 locals {
   owner_runners = {
-    accounts-access = var.enable_qa_four_service_gateway ? "accounts_expansion.py" : (var.enable_qa_notification_callback ? "accounts_callback.py" : "host_service.py")
+    accounts-access = var.enable_commercial_services ? "accounts_commercial.py" : var.enable_qa_four_service_gateway ? "accounts_expansion.py" : (var.enable_qa_notification_callback ? "accounts_callback.py" : "host_service.py")
     studies         = var.enable_studies_broker_delivery ? "studies_messaging.py" : "host_service.py"
   }
 }
@@ -40,6 +51,8 @@ resource "aws_ssm_document" "application" {
       inputs = {
         timeoutSeconds = "180"
         runCommand = concat(local.owner_runners[each.key] != "host_service.py" ? [
+          each.key == "accounts-access" && var.enable_commercial_services ?
+          "set -eu; install -d -m 0700 /opt/uio-qa; umask 077; printf '%s' '${filebase64("${path.module}/accounts_expansion.py")}' | base64 --decode > /opt/uio-qa/accounts_expansion.py" :
           "install -d -m 0700 /opt/uio-qa",
           "umask 077; printf '%s' '${filebase64("${path.module}/host_service.py")}' | base64 --decode > /opt/uio-qa/partial_host_service.py",
           ] : [], each.key == "accounts-access" && var.enable_qa_four_service_gateway && var.enable_qa_notification_callback ? [
@@ -63,4 +76,15 @@ resource "aws_ssm_association" "application" {
     values = [aws_instance.application[each.key].id]
   }
   depends_on = [aws_route53_record.application]
+}
+
+variable "enable_surveys" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Opt in to the protected MS-07 service in the approved seven-service QA account."
+  validation {
+    condition     = !var.enable_surveys || (var.enable_commercial_services && can(regex("^[0-9]{8}2681$", var.expected_account_id)))
+    error_message = "Surveys require the approved commercial QA environment ending in 2681."
+  }
 }

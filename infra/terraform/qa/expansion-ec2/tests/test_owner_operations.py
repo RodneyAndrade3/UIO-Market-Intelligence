@@ -10,11 +10,12 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT.parent / "runtime-ec2")]
+sys.path[:0] = [str(ROOT), str(ROOT.parent / "runtime-ec2"), str(ROOT.parents[1] / "modules")]
 spec = importlib.util.spec_from_file_location("support", ROOT.parent / "runtime-ec2" / "host_service.py")
 sys.modules["support"] = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sys.modules["support"])
 
+from commercial_runtime import commercial_command
 import first_seed
 import owner_operation
 import owner_runtime
@@ -63,6 +64,66 @@ class OwnerMaterial(unittest.TestCase):
         self.assertNotIn("SPRING_FLYWAY_BASELINE_VERSION=0", evidence)
         self.assertIn("GEOGRAPHY_GRPC_HOST=geography-competition.uio-qa.internal", evidence)
         self.assertIn("127.0.0.1:8080:8080", evidence)
+
+
+    @patch.object(owner_runtime.os, "uname", return_value=SimpleNamespace(nodename="mock"), create=True)
+    def test_commercial_launchers_restrict_peer_dns_and_preserve_database_ownership(self, _):
+        launch = commercial_command(owner_runtime.docker_command, owner_runtime.require)
+        targets = {
+            "STUDIES": "studies", "GEOGRAPHY": "geography-competition",
+            "EVIDENCE": "sources-evidence", "PRICES": "products-prices", "SUPPLIERS": "suppliers-quotes",
+        }
+        for owner, number, db, routes in (
+            ("sources-evidence", 4, "evidence", ["STUDIES", "GEOGRAPHY", "PRICES", "SUPPLIERS"]),
+            ("products-prices", 5, "prices", ["STUDIES", "GEOGRAPHY", "EVIDENCE"]),
+            ("suppliers-quotes", 6, "suppliers", ["STUDIES", "EVIDENCE"]),
+        ):
+            with self.subTest(owner=owner):
+                config = dict(self.config, owner=owner, hostname=owner + ".uio-qa.internal",
+                              identity=f"spiffe://uio/ms-0{number}", db_name=db + "_db", db_user=f"uio_{db}_app",
+                              db_host=f"uio-qa-{owner}.synthetic.us-east-1.rds.amazonaws.com")
+                args = launch(config, "/run/fixture", "pinned-image")
+                hosts = [item for item in args if "_GRPC_HOST=" in item]
+                self.assertCountEqual(hosts, [f"{key}_GRPC_HOST={targets[key]}.uio-qa.internal" for key in routes])
+                for key in routes:
+                    if number != 4 or key in {"PRICES", "SUPPLIERS"}:
+                        self.assertIn(f"{key}_GRPC_PORT=9091", args)
+                self.assertIn("SERVICE_PRIVATE_KEY=/run/uio-tls/tls.key", args)
+                self.assertIn("127.0.0.1:8080:8080", args)
+                self.assertEqual(args[-1], "pinned-image")
+                sql = first_seed.seed_sql(config, self.password)
+                self.assertIn(f"ALTER DATABASE {db}_db OWNER TO uio_{db}_app", sql)
+                self.assertNotIn("CREATE EXTENSION", sql)
+                self.assertNotIn(self.password, sql)
+                with self.assertRaises(ValueError):
+                    launch(dict(config, studies="other.internal"), "/run/fixture", "image")
+                if number > 4:
+                    with self.assertRaises(ValueError):
+                        launch(dict(config, identity="spiffe://uio/ms-01"), "/run/fixture", "image")
+                    with self.assertRaises(ValueError):
+                        launch(dict(config, db_user="uio_admin"), "/run/fixture", "image")
+
+
+    @patch.object(owner_runtime.os, "uname", return_value=SimpleNamespace(nodename="mock"), create=True)
+    def test_survey_launcher_binds_only_studies_and_dedicated_database(self, _):
+        template = (ROOT / "launcher.py.tftpl").read_text()
+        source = template.split("%{ if survey ~}", 1)[1].split("%{ endif ~}", 1)[0]
+        launch = commercial_command(owner_runtime.docker_command, owner_runtime.require)
+        namespace = {"docker_command": launch, "require": owner_runtime.require}
+        exec(compile(source, "<survey-launcher>", "exec"), namespace)
+        self.assertEqual(namespace["OWNERS"], {"surveys"})
+        config = dict(self.config, owner="surveys", db_name="surveys_db", db_user="uio_surveys_app",
+                      db_host="uio-qa-surveys.synthetic.us-east-1.rds.amazonaws.com", identity="spiffe://uio/ms-07",
+                      hostname="surveys.uio-qa.internal")
+        def render(**changes):
+            return namespace["docker_command"](dict(config, **changes), "/run/fixture", "pinned")
+        args = render()
+        self.assertEqual([item for item in args if "_GRPC_HOST=" in item], ["STUDIES_GRPC_HOST=studies.uio-qa.internal"])
+        for item in ("STUDIES_GRPC_PORT=9091", "SURVEYS_GRPC_PORT=9091", "SURVEYS_ATTEMPTS_PER_MINUTE=120"):
+            self.assertIn(item, args)
+        for changes in ({"identity": "spiffe://uio/ms-06"}, {"db_name": "prices_db"}, {"studies": "public.example"}):
+            with self.assertRaises(ValueError):
+                render(**changes)
 
 
 class ReleaseRollback(unittest.TestCase):

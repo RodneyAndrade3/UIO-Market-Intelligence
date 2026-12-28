@@ -12,10 +12,10 @@ variable "enable_qa_expansion" {
 variable "expected_account_id" {
   type        = string
   nullable    = false
-  description = "Verified 12-digit account ID for the approved AWS QA Learner Lab, ending in 4171."
+  description = "Verified 12-digit account ID for the approved AWS QA Learner Lab, ending in 2681."
   validation {
-    condition     = can(regex("^[0-9]{8}4171$", var.expected_account_id))
-    error_message = "Supply the full approved QA AWS account ID ending in 4171."
+    condition     = can(regex("^[0-9]{8}2681$", var.expected_account_id))
+    error_message = "Supply the full approved QA AWS account ID ending in 2681."
   }
 }
 
@@ -94,7 +94,7 @@ variable "instance_profiles" {
       toset(keys(var.instance_profiles)) == toset(keys(local.services)) &&
       alltrue([for profile in values(var.instance_profiles) : can(regex("^[A-Za-z0-9+=,.@_-]{1,128}$", profile))]) &&
       (var.iam_mode == "academy" ? toset(values(var.instance_profiles)) == toset(["LabInstanceProfile"]) :
-      length(distinct(values(var.instance_profiles))) == 2 && !contains(values(var.instance_profiles), "LabInstanceProfile"))
+      length(distinct(values(var.instance_profiles))) == length(local.services) && !contains(values(var.instance_profiles), "LabInstanceProfile"))
     )
     error_message = "Use separate approved profiles per service, or unmodified LabInstanceProfile in Academy mode."
   }
@@ -124,12 +124,44 @@ variable "final_snapshot_names" {
 
 locals {
   zones = toset(["us-east-1a", "us-east-1b"])
-  services = {
+  expansion_services = {
     geography-competition = {
       az = "us-east-1a", db_name = "geography_db", db_user = "uio_geography_app", identity = "spiffe://uio/ms-03"
     }
     sources-evidence = {
       az = "us-east-1b", db_name = "evidence_db", db_user = "uio_evidence_app", identity = "spiffe://uio/ms-04"
     }
+  }
+  commercial_services = {
+    products-prices = {
+      az = "us-east-1a", db_name = "prices_db", db_user = "uio_prices_app", identity = "spiffe://uio/ms-05"
+    }
+    suppliers-quotes = {
+      az = "us-east-1b", db_name = "suppliers_db", db_user = "uio_suppliers_app", identity = "spiffe://uio/ms-06"
+    }
+  }
+  survey_services = {
+    surveys = {
+      az = "us-east-1a", db_name = "surveys_db", db_user = "uio_surveys_app", identity = "spiffe://uio/ms-07"
+    }
+  }
+  services = merge(local.expansion_services, var.enable_commercial_services ? local.commercial_services : {}, var.enable_surveys ? local.survey_services : {})
+}
+
+variable "enable_commercial_services" {
+  description = "Add protected MS-05 and MS-06 resources. Keep enabled across closures once provisioned."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "enable_surveys" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Opt in to the protected MS-07 service in the approved seven-service QA account."
+  validation {
+    condition     = !var.enable_surveys || (var.enable_commercial_services && can(regex("^[0-9]{8}2681$", var.expected_account_id)))
+    error_message = "Surveys require the approved commercial QA environment ending in 2681."
   }
 }

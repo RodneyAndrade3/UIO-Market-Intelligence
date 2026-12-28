@@ -3,13 +3,29 @@ locals {
     { for zone, id in var.attachment.application_subnet_ids : "application/${zone}" => id },
     { for zone, id in var.attachment.database_subnet_ids : "database/${zone}" => id },
   )
-  grpc_routes = {
+  base_grpc_routes = {
     accounts_geography = { source = "accounts-access", target = "geography-competition" }
     accounts_evidence  = { source = "accounts-access", target = "sources-evidence" }
     geography_studies  = { source = "geography-competition", target = "studies" }
     evidence_studies   = { source = "sources-evidence", target = "studies" }
     evidence_geography = { source = "sources-evidence", target = "geography-competition" }
   }
+  commercial_grpc_routes = {
+    accounts_prices    = { source = "accounts-access", target = "products-prices" }
+    accounts_suppliers = { source = "accounts-access", target = "suppliers-quotes" }
+    evidence_prices    = { source = "sources-evidence", target = "products-prices" }
+    evidence_suppliers = { source = "sources-evidence", target = "suppliers-quotes" }
+    prices_studies     = { source = "products-prices", target = "studies" }
+    suppliers_studies  = { source = "suppliers-quotes", target = "studies" }
+    prices_evidence    = { source = "products-prices", target = "sources-evidence" }
+    suppliers_evidence = { source = "suppliers-quotes", target = "sources-evidence" }
+    prices_geography   = { source = "products-prices", target = "geography-competition" }
+  }
+  survey_grpc_routes = {
+    accounts_surveys = { source = "accounts-access", target = "surveys" }
+    surveys_studies  = { source = "surveys", target = "studies" }
+  }
+  grpc_routes = merge(local.base_grpc_routes, var.enable_commercial_services ? local.commercial_grpc_routes : {}, var.enable_surveys ? local.survey_grpc_routes : {})
   service_security_groups = merge(
     var.attachment.service_security_group_ids,
     { for owner, group in aws_security_group.application : owner => group.id },

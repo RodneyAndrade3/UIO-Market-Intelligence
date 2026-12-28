@@ -129,6 +129,13 @@ locals {
       evidence_hostname  = "sources-evidence.${var.private_domain}"
       callback_enabled   = var.enable_qa_notification_callback
     }
+    } : {}, service == "accounts-access" && var.enable_commercial_services ? {
+    commercial_gateway = {
+      prices_hostname    = "products-prices.${var.private_domain}"
+      suppliers_hostname = "suppliers-quotes.${var.private_domain}"
+    }
+    } : {}, service == "accounts-access" && var.enable_surveys ? {
+    survey_gateway = { hostname = "surveys.${var.private_domain}" }
   } : {}) if var.enable_application_release }
 }
 resource "aws_instance" "application" {

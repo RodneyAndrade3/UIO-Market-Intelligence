@@ -61,12 +61,13 @@ resource "aws_instance" "application" {
       condition = alltrue([
         for profile in values(data.aws_iam_instance_profile.application) :
         startswith(profile.arn, "arn:aws:iam::${var.expected_account_id}:instance-profile/") &&
-        startswith(profile.role_arn, "arn:aws:iam::${var.expected_account_id}:role/")
+        startswith(profile.role_arn, "arn:aws:iam::${var.expected_account_id}:role/") &&
+        (var.iam_mode == "academy" || !endswith(profile.role_arn, "/LabRole"))
         ]) && (var.iam_mode == "academy" ? alltrue([
           for profile in values(data.aws_iam_instance_profile.application) :
           profile.arn == "arn:aws:iam::${var.expected_account_id}:instance-profile/LabInstanceProfile" &&
           profile.role_arn == "arn:aws:iam::${var.expected_account_id}:role/LabRole"
-      ]) : length(distinct([for profile in values(data.aws_iam_instance_profile.application) : profile.role_arn])) == 2)
+      ]) : length(distinct([for profile in values(data.aws_iam_instance_profile.application) : profile.role_arn])) == length(local.services))
       error_message = "Use separate QA owner roles or the exact unmodified Academy LabRole."
     }
   }

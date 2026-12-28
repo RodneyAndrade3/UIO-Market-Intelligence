@@ -81,8 +81,58 @@ resource "aws_lb_listener" "https" {
 }
 # MS-01 still verifies JWT issuer/JWKS/audience/provider session and account roles.
 # Expose only the accepted partial API routes; health, callbacks and MS-02 stay private.
+locals {
+  api_routes = merge(
+    {
+      account = { priority = 10, method = "GET", path = "/api/v1/account" }
+      study   = { priority = 20, method = "POST", path = "/api/v1/studies" }
+    },
+    var.enable_commercial_services ? {
+      list_studies                        = { priority = 30, method = "GET", path = "/api/v1/studies" }
+      enroll                              = { priority = 40, method = "POST", path = "/api/v1/account/enrollment" }
+      geo_get_scope                       = { priority = 50, method = "GET", path = "/api/v1/studies/*/geography/scope" }
+      geo_post_discoveries                = { priority = 60, method = "POST", path = "/api/v1/studies/*/geography/discoveries" }
+      geo_get_discoveries_item            = { priority = 70, method = "GET", path = "/api/v1/studies/*/geography/discoveries/*" }
+      geo_get_establishments              = { priority = 80, method = "GET", path = "/api/v1/studies/*/geography/establishments" }
+      geo_get_establishments_item         = { priority = 90, method = "GET", path = "/api/v1/studies/*/geography/establishments/*" }
+      geo_post_establishments             = { priority = 100, method = "POST", path = "/api/v1/studies/*/geography/establishments" }
+      geo_post_establishments_reviews     = { priority = 110, method = "POST", path = "/api/v1/studies/*/geography/establishments/*/reviews" }
+      evidence_put_sources_item           = { priority = 120, method = "PUT", path = "/api/v1/studies/*/evidence/sources/*" }
+      evidence_put_sources_rights         = { priority = 130, method = "PUT", path = "/api/v1/studies/*/evidence/sources/*/rights" }
+      evidence_put_items_item             = { priority = 140, method = "PUT", path = "/api/v1/studies/*/evidence/items/*" }
+      evidence_get_items                  = { priority = 150, method = "GET", path = "/api/v1/studies/*/evidence/items" }
+      evidence_get_items_item             = { priority = 160, method = "GET", path = "/api/v1/studies/*/evidence/items/*" }
+      evidence_post_items_review          = { priority = 170, method = "POST", path = "/api/v1/studies/*/evidence/items/*/review" }
+      evidence_put_imports_item           = { priority = 180, method = "PUT", path = "/api/v1/studies/*/evidence/imports/*" }
+      evidence_get_imports_item           = { priority = 190, method = "GET", path = "/api/v1/studies/*/evidence/imports/*" }
+      evidence_post_imports_confirm       = { priority = 200, method = "POST", path = "/api/v1/studies/*/evidence/imports/*/confirm" }
+      evidence_put_publications_item      = { priority = 210, method = "PUT", path = "/api/v1/studies/*/evidence/publications/*" }
+      evidence_get_publications_item      = { priority = 220, method = "GET", path = "/api/v1/studies/*/evidence/publications/*" }
+      evidence_post_publications_dispatch = { priority = 230, method = "POST", path = "/api/v1/studies/*/evidence/publications/*/dispatch" }
+    } : {},
+    var.enable_commercial_services ? {
+      prices    = { priority = 240, method = "GET", path = "/api/v1/studies/*/prices" }
+      compare   = { priority = 250, method = "GET", path = "/api/v1/studies/*/prices/compare" }
+      suppliers = { priority = 260, method = "GET", path = "/api/v1/studies/*/suppliers" }
+      supplier  = { priority = 270, method = "GET", path = "/api/v1/studies/*/suppliers/*" }
+    } : {},
+    var.enable_surveys ? {
+      survey_list     = { priority = 280, method = "GET", path = "/api/v1/studies/*/surveys" }
+      survey_create   = { priority = 290, method = "POST", path = "/api/v1/studies/*/surveys" }
+      survey_detail   = { priority = 320, method = "GET", path = "/api/v1/studies/*/surveys/*" }
+      survey_summary  = { priority = 330, method = "GET", path = "/api/v1/studies/*/surveys/*/summary" }
+      survey_edit     = { priority = 340, method = "POST", path = "/api/v1/studies/*/surveys/*/edit" }
+      survey_approve  = { priority = 350, method = "POST", path = "/api/v1/studies/*/surveys/*/approve" }
+      survey_publish  = { priority = 360, method = "POST", path = "/api/v1/studies/*/surveys/*/publish" }
+      survey_close    = { priority = 370, method = "POST", path = "/api/v1/studies/*/surveys/*/close" }
+      survey_revoke   = { priority = 380, method = "POST", path = "/api/v1/studies/*/surveys/*/revoke" }
+      public_form     = { priority = 300, method = "POST", path = "/api/v1/public/surveys/form" }
+      public_response = { priority = 310, method = "POST", path = "/api/v1/public/surveys/responses" }
+    } : {},
+  )
+}
 resource "aws_lb_listener_rule" "api" {
-  for_each     = local.https_enabled ? { account = { priority = 10, method = "GET", path = "/api/v1/account" }, study = { priority = 20, method = "POST", path = "/api/v1/studies" } } : {}
+  for_each     = local.https_enabled ? local.api_routes : {}
   listener_arn = aws_lb_listener.https[0].arn
   priority     = each.value.priority
   action {
