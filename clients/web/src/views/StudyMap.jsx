@@ -1,6 +1,7 @@
 import PropTypes from 'prop-types';
 
 const paths = {
+  filter: 'M3 5h8m4 0h6M3 12h3m4 0h11M3 19h11m4 0h3M15 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   audience: 'M14 20v-2a6 5 0 0 0-12 0v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3a4 4 0 0 1 0 8m1 3q5 0 5 5v1',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6m0-10v.5',
   home: 'M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9',

@@ -15,12 +15,13 @@
         "height": 820,
         "minWidth": 480,
         "minHeight": 560,
+        "userAgent": "UIO-Market-Intelligence/0.1 (+https://github.com/RodneyAndrade3/UIO-Market-Intelligence)",
         "useHttpsScheme": true
       }
     ],
     "security": {
       "capabilities": [],
-      "csp": "default-src 'self'; connect-src 'self' https:; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; connect-src 'self' https:; style-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {

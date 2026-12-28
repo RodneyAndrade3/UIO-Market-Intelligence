@@ -1,6 +1,7 @@
 {
   "appId": "ec.uio.marketintelligence",
   "appName": "UIO Market Intelligence",
+  "appendUserAgent": " UIO-Market-Intelligence/0.1",
   "webDir": "../../.local/native-client/dist",
   "android": {
     "loggingBehavior": "none",
