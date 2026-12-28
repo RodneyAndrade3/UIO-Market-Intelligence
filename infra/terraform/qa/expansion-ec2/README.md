@@ -21,7 +21,7 @@ The GitHub Actions validation uses simulated AWS and `command = plan` for every 
 
 ## Review the first cloud plan
 
-After explicit approval to plan, verify the active STS session, the exactly reviewed QA account ending in `4171`, the existing versioned/private state bucket, the QA KMS keys and the current Learner Lab balance and quotas. The expansion adds two `t3.medium` EC2 instances, two Multi-AZ `db.t3.micro` RDS instances and retained storage. Confirm `db.t3.micro` and PostgreSQL 17.7 are orderable together in both QA availability zones. Validate the original app-subnet associations still route outbound HTTPS through the accepted NAT and that the RDS subnets have no public route. Carry over the network, private DNS and security group IDs from the accepted QA runtime and supply the two private RDS subnet IDs separately. The input guard rejects subnets assigned to the wrong VPC/AZ, groups with the wrong owner tags and a zone that does not match the attached VPC.
+After explicit approval to plan, verify the active STS session, the exactly reviewed QA account ending in `2681`, the existing versioned/private state bucket, the QA KMS keys and the current Learner Lab balance and quotas. The expansion adds two `t3.medium` EC2 instances, two Multi-AZ `db.t3.micro` RDS instances and retained storage. Confirm `db.t3.micro` and PostgreSQL 17.7 are orderable together in both QA availability zones. Validate the original app-subnet associations still route outbound HTTPS through the accepted NAT and that the RDS subnets have no public route. Carry over the network, private DNS and security group IDs from the accepted QA runtime and supply the two private RDS subnet IDs separately. The input guard rejects subnets assigned to the wrong VPC/AZ, groups with the wrong owner tags and a zone that does not match the attached VPC.
 
 Read the Amazon ECS-optimized AL2023 public SSM recommendation by name. Supply its reviewed AMI ID and the returned parameter version. The plan checks both pins against the current response and stops if Amazon has advanced the recommendation. Review a new AMI for the expansion only when the existing owner AMI is no longer the current recommendation. AWS Systems Manager Agent 3.3.2746.0 or newer is required for parameter environment interpolation. Use an approved account-scoped profile per owner or explicitly select `iam_mode = "academy"` with `LabInstanceProfile` for both owners. Confirm the unmodified Academy role permits SSM, ECR pulls, logs, RDS describe and Secrets Manager/KMS reads for the intended owners. The shared LabRole is a lab exception to owner-level IAM isolation. [SSM parameter handling](https://docs.aws.amazon.com/systems-manager/latest/userguide/documents-schemas-features.html)
 
@@ -40,3 +40,70 @@ The bundle uses the existing envelope `application`, `tlsCert`, `tlsKey`, `caCer
 ## Recovery and lab cost
 
 Record an owner snapshot reference, matching bundle version, source digest and the relevant release manifest before retirement. RDS uses seven-day backups, final snapshots, deletion protection and Terraform replacement protection. A separate reviewed operation must explicitly remove protection for a teardown and preserve the KMS and snapshots first. Restore a snapshot only to a separate reviewed private target and verify PostgreSQL role/extension, mTLS readiness and synthetic data receipts before routing to it. Use a separately reviewed import or migration to transfer management to a restored instance. Restoring a database is independent of restoring matching ECR and Secrets Manager references. A code rollback does not reverse applied Flyway migrations. RDS scheduled restart and storage/backup charges continue across stopping periods. [Stopping an RDS instance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)
+
+## Optional commercial expansion (SCRUM-48)
+
+The default `enable_commercial_services = false` preserves the two existing
+expansion owners, SSM launcher bytes, resource addresses and `qa_expansion`
+inventory. The [main lab](../../demo/session/README.md) has its own flag,
+state, account and release process. No cloud action is implied by these inputs.
+
+For a separately approved six-service plan, keep `enable_qa_expansion = true`
+and set `enable_commercial_services = true` in the private expansion inputs.
+Add both rows below to `instance_profiles` and `final_snapshot_names`. Use
+unique `uio-qa-<owner>-<suffix>` snapshot names. Keep the existing owners'
+inputs, private zone, subnet map, KMS key, reviewed AMI and expansion state.
+Stop on any removal, replacement, address move, broader ingress or unexpected
+change to a four-service resource. Reconcile an obsolete AMI pin separately.
+Review the cost, quota, RDS orderability, IP and NAT capacity for two more
+private t3.medium hosts and two more encrypted Multi-AZ db.t3.micro instances.
+Require distinct scoped owner roles or fresh explicit approval for shared
+Academy credentials with synthetic data only.
+
+| Owner | PostgreSQL database | App role | Required URI SAN |
+| --- | --- | --- | --- |
+| products-prices | prices_db | uio_prices_app | spiffe://uio/ms-05 |
+| suppliers-quotes | suppliers_db | uio_suppliers_app | spiffe://uio/ms-06 |
+
+Use the bundle envelope and verified JDBC URL above, with a separate private
+password, DNS SAN `<owner>.<private_domain>` and both server and client EKUs.
+Run the corresponding owner-bound first seed with its approved version after
+provisioning. These two databases start empty, use no PostGIS and migrate
+under the application role. Verify negative tests for a crossed certificate,
+another owner's database and a wrong bundle version. No app password,
+private key, certificate payload or secret version value belongs in Terraform.
+
+The added private TCP 9091 routes permit MS-01 and MS-04 to call each of
+MS-05 and MS-06, both new services to call MS-02 and MS-04, and MS-05 to call
+MS-03. Require the corresponding peer allowlists in all six reviewed binaries.
+The gateway uses `UIO_PRICES_HOST` and `UIO_SUPPLIERS_HOST`. MS-04 uses
+`PRICES_GRPC_HOST` and `SUPPLIERS_GRPC_HOST`. Both new launchers use
+`STUDIES_GRPC_HOST` and `EVIDENCE_GRPC_HOST`, with `GEOGRAPHY_GRPC_HOST`
+only for MS-05. The matching port variables are set to 9091. Health stays
+on private host loopback HTTP 8080.
+
+After an approved change, retain the previous accepted inventories and versions.
+Review the MS-04 release document change and pin its new version and SHA-256.
+Keep MS-03/MS-04 in `qa/ec2/expansion/approved-runtime.json` from
+`qa_expansion`. Build a distinct `qa/ec2/commercial/approved-runtime.json`
+from `qa_commercial` containing only MS-05/MS-06. Each output includes
+`enable_commercial_services = true` in this mode. Add each owner's own
+`bundle_version` to its entry after checking Secrets Manager metadata.
+The SSM release parameters remain `ImageDigest` and `BundleVersion`.
+Reconcile the separately gated MS-01 runtime, then release the reviewed
+MS-01 through MS-04 builds with commercial settings before the commercial
+release. Verify the same source SHA, successful Service CI, exact images,
+document hashes, private DNS, TLS and readiness for all six before acceptance.
+
+For a release rollback, use the previous approved image, bundle and document
+versions after checking Flyway compatibility. Keep the infrastructure flag
+enabled after provisioning. Clearing it would request removal of protected
+stores. Use the snapshot and recovery process above for any data rollback.
+
+## Seven services in QA
+
+Use both enable_commercial_services and enable_surveys on both QA roots.
+Review both opt-in flags, the protected stores and
+the extra private MS-07 pair of network routes before planning. The seven-service
+release uses the separate `qa_seven` inventory for MS-05 through MS-07. The
+two-owner `qa_commercial` inventory above cannot authorize a survey release.

@@ -10,37 +10,37 @@ override_data {
 override_data {
   target = data.aws_iam_instance_profile.application["accounts-access"]
   values = {
-    name     = "qa-accounts", arn = "arn:aws:iam::000000000000:instance-profile/qa-accounts"
-    role_arn = "arn:aws:iam::000000000000:role/qa-accounts"
+    name     = "qa-accounts", arn = "arn:aws:iam::000000002681:instance-profile/qa-accounts"
+    role_arn = "arn:aws:iam::000000002681:role/qa-accounts"
   }
 }
 override_data {
   target = data.aws_iam_instance_profile.application["studies"]
   values = {
-    name     = "qa-studies", arn = "arn:aws:iam::000000000000:instance-profile/qa-studies"
-    role_arn = "arn:aws:iam::000000000000:role/qa-studies"
+    name     = "qa-studies", arn = "arn:aws:iam::000000002681:instance-profile/qa-studies"
+    role_arn = "arn:aws:iam::000000002681:role/qa-studies"
   }
 }
 variables {
   environment         = "qa"
   qa_stage            = "partial"
-  expected_account_id = "000000000000"
+  expected_account_id = "000000002681"
   owner               = "fixture"
   network_cidr        = "10.42.0.0/16"
   private_domain      = "uio-qa.internal"
   host_ami            = "ami-00000000000000000"
-  data_key_arn        = "arn:aws:kms:us-east-1:000000000000:key/test"
+  data_key_arn        = "arn:aws:kms:us-east-1:000000002681:key/test"
   instance_profiles   = { accounts-access = "qa-accounts", studies = "qa-studies" }
   app_digests         = { for owner in ["accounts-access", "studies"] : owner => "sha256:${sha256(owner)}" }
   application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
-    arn        = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/${owner}-fixture"
+    arn        = "arn:aws:secretsmanager:us-east-1:000000002681:secret:uio/qa/${owner}-fixture"
     version_id = "00000000-0000-4000-8000-000000000001"
   } }
   recovery = { for owner in ["accounts-access", "studies"] : owner => {
     snapshot_arn = null, final_snapshot_name = "uio-qa-${owner}-fixture"
   } }
   qa_public_hostname       = "qa.example.invalid"
-  listener_certificate_arn = "arn:aws:acm:us-east-1:000000000000:certificate/fixture"
+  listener_certificate_arn = "arn:aws:acm:us-east-1:000000002681:certificate/fixture"
   qa_auth = {
     issuer   = "https://identity.example.invalid/auth/v1", jwks_uri = "https://identity.example.invalid/auth/v1/.well-known/jwks.json"
     audience = "authenticated", user_uri = "https://identity.example.invalid/auth/v1/user"
@@ -102,10 +102,35 @@ run "reviewed_expansion_gateway_is_private_and_preserves_callback" {
       local.boot_config.accounts-access.expansion_gateway.evidence_hostname == "sources-evidence.uio-qa.internal" &&
       local.boot_config.accounts-access.expansion_gateway.callback_enabled &&
       !contains(keys(local.boot_config.studies), "expansion_gateway") &&
+      !contains(keys(local.boot_config.accounts-access), "commercial_gateway") &&
       local.owner_runners.accounts-access == "accounts_expansion.py" &&
       local.owner_runners.studies == "host_service.py"
     )
     error_message = "The private QA gateway must preserve the callback and leave Studies unchanged."
+  }
+}
+run "commercial_gateway_requires_the_four_service_gateway" {
+  command = plan
+  variables { enable_commercial_services = true }
+  expect_failures = [var.enable_commercial_services]
+}
+run "commercial_gateway_targets_only_accounts" {
+  command = plan
+  variables {
+    enable_qa_four_service_gateway  = true
+    enable_qa_notification_callback = true
+    enable_commercial_services      = true
+  }
+  assert {
+    condition = (
+      local.boot_config.accounts-access.commercial_gateway.prices_hostname == "products-prices.uio-qa.internal" &&
+      local.boot_config.accounts-access.commercial_gateway.suppliers_hostname == "suppliers-quotes.uio-qa.internal" &&
+      local.boot_config.accounts-access.expansion_gateway.callback_enabled &&
+      local.owner_runners.accounts-access == "accounts_commercial.py" &&
+      local.owner_runners.studies == "host_service.py" &&
+      !contains(keys(local.boot_config.studies), "commercial_gateway")
+    )
+    error_message = "Keep the MS-01 commercial gateway private and leave MS-02 unchanged."
   }
 }
 run "dns_handoff_keeps_public_access_closed" {
@@ -185,7 +210,7 @@ run "reject_wrong_owner_secret" {
   command = plan
   variables {
     application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
-      arn        = "arn:aws:secretsmanager:us-east-1:000000000000:secret:uio/qa/studies-crossed"
+      arn        = "arn:aws:secretsmanager:us-east-1:000000002681:secret:uio/qa/studies-crossed"
       version_id = "00000000-0000-4000-8000-000000000001"
     } }
   }
@@ -219,15 +244,15 @@ run "academy_infrastructure_precedes_application_release" {
   override_data {
     target = data.aws_iam_instance_profile.application["accounts-access"]
     values = {
-      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000002681:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000002681:role/LabRole"
     }
   }
   override_data {
     target = data.aws_iam_instance_profile.application["studies"]
     values = {
-      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000000000:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000000000:role/LabRole"
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000002681:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000002681:role/LabRole"
     }
   }
   assert {
@@ -247,12 +272,12 @@ run "reject_arbitrary_shared_academy_identity" {
 run "only_studies_can_opt_in_to_private_broker_delivery" {
   command = plan
   variables {
-    studies_broker_security_group_id = "sg-00000000000000001"
+    studies_broker_security_group_id = "sg-00000000268100001"
     enable_studies_broker_delivery   = true
   }
   override_resource {
     target = aws_vpc.qa
-    values = { id = "vpc-00000000000000001" }
+    values = { id = "vpc-00000000268100001" }
   }
   override_resource {
     target          = aws_db_instance.owned["studies"]
@@ -267,8 +292,8 @@ run "only_studies_can_opt_in_to_private_broker_delivery" {
   override_data {
     target = data.aws_security_group.studies_brokers[0]
     values = {
-      id     = "sg-00000000000000001"
-      vpc_id = "vpc-00000000000000001"
+      id     = "sg-00000000268100001"
+      vpc_id = "vpc-00000000268100001"
       tags   = { Project = "UIO-Market-Intelligence", Environment = "qa", Service = "brokers" }
     }
   }
@@ -288,7 +313,7 @@ run "only_studies_can_opt_in_to_private_broker_delivery" {
       toset([for rule in aws_vpc_security_group_egress_rule.studies_brokers : rule.from_port]) == toset([9093, 5671]) &&
       alltrue([for rule in aws_vpc_security_group_egress_rule.studies_brokers :
         rule.from_port == rule.to_port && rule.ip_protocol == "tcp" &&
-        rule.referenced_security_group_id == "sg-00000000000000001"
+        rule.referenced_security_group_id == "sg-00000000268100001"
       ])
     )
     error_message = "MS-02 can connect only to the two approved private TLS listeners."
@@ -299,4 +324,32 @@ run "reject_delivery_without_broker_group" {
   command = plan
   variables { enable_studies_broker_delivery = true }
   expect_failures = [var.enable_studies_broker_delivery]
+}
+
+run "survey_gateway_is_opt_in" {
+  command = plan
+  variables { enable_surveys = true }
+  expect_failures = [var.enable_surveys]
+}
+
+run "seven_service_https_facade" {
+  command = plan
+  variables {
+    enable_qa_four_service_gateway = true
+    enable_commercial_services     = true
+    enable_surveys                 = true
+  }
+  assert {
+    condition = (
+      local.boot_config.accounts-access.survey_gateway.hostname == "surveys.uio-qa.internal" &&
+      !contains(keys(local.boot_config.studies), "survey_gateway") &&
+      length(aws_lb_listener_rule.api) == length(local.api_routes) &&
+      length(distinct([for spec in values(local.api_routes) : spec.priority])) == length(local.api_routes) &&
+      alltrue([for spec in values(local.api_routes) : startswith(spec.path, "/api/v1/") &&
+      !strcontains(spec.path, "notification") && !strcontains(spec.path, "actuator") && spec.path != "/api/v1/studies/*"]) &&
+      toset([for spec in values(local.api_routes) : "${spec.method} ${spec.path}" if startswith(spec.path, "/api/v1/public/")]) ==
+      toset(["POST /api/v1/public/surveys/form", "POST /api/v1/public/surveys/responses"])
+    )
+    error_message = "Only allow the reviewed API routes and expose the survey gateway on MS-01."
+  }
 }
