@@ -109,3 +109,16 @@ defaults to 9091 (`ANALYSIS_GRPC_PORT`). Set `STUDIES_GRPC_HOST`,
 `STUDIES_GRPC_PORT`, `EVIDENCE_GRPC_HOST` and `EVIDENCE_GRPC_PORT` to
 override the peer addresses. HTTP on port 8080 serves health probes.
 The public gateway and its projection are separate integration work.
+
+## Report snapshot
+
+The MS-09 identity alone may call `AnalysisSnapshots.GetSnapshot` for the
+current plan. It cannot invoke the MS-01 gap commands. MS-08 checks the
+delegated study owner and revalidates source visibility before returning
+the snapshot. The journal assigns a different snapshot identifier and a
+strictly increasing UTC cutoff to each accepted revision.
+
+Only gap interpretations and audience hypotheses are projected. The snapshot
+contains no survey responses or invented sample sizes. MS-01 must check the
+current evidence version before requesting a report. A visible source alone
+cannot guarantee that an observation remains current.

@@ -2,6 +2,7 @@ package ec.uio.analysis;
 
 import ec.uio.analysis.adapters.in.GapRpc;
 import ec.uio.analysis.adapters.in.ServiceIdentityInterceptor;
+import ec.uio.analysis.adapters.in.SnapshotRpc;
 import ec.uio.analysis.adapters.out.AnalysisJournal;
 import ec.uio.analysis.adapters.out.StudyChecks;
 import io.grpc.ManagedChannel;
@@ -65,6 +66,8 @@ class AnalysisConfiguration {
         return NettyServerBuilder.forPort(port).sslContext(tls).maxInboundMessageSize(512 * 1024)
                 .addService(ServerInterceptors.intercept(new GapRpc(checks, journal, clock),
                         new ServiceIdentityInterceptor("spiffe://uio/ms-01")))
+                .addService(ServerInterceptors.intercept(new SnapshotRpc(checks, journal),
+                        new ServiceIdentityInterceptor("spiffe://uio/ms-09")))
                 .build();
     }
 }
