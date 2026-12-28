@@ -174,3 +174,27 @@ channel through `RecordNotificationOutcome`; no automation process receives
 accounts or studies database credentials. See the exact
 [signed-byte and retry contract](../../contracts/commands/README.md#notification-outcome-and-callback)
 and [real workflow acceptance runner](../../workflows/n8n/README.md).
+
+## Private report gateway (SCRUM-72)
+
+MS-09 is disabled by default. For the local pilot enable the MS-04 and MS-08
+clients, then configure UIO_REPORTS_ENABLED=true, UIO_REPORTS_HOST and
+UIO_REPORTS_PORT (default 9091). The reports channel uses the MS-01 workload
+certificate and trusted CA. Only active verified study owners can use these
+routes. The pilot requires synthetic:quito-pilot@1 and an up-to-date analysis.
+The gateway checks the current owner, study revision, evidence version and
+analysis revision. MS-09 validates the snapshot and source permissions.
+
+See the [studies API](../../contracts/rest/studies-v1.openapi.yaml) for the
+request shapes. Review and export bind the exact revision UUID, version and
+content digest. Export issues a private 256-bit ticket for one transfer. Send it
+only in a POST body, never in a URL, header, log or browser store. Sequential
+1 MiB blocks require bearer authentication and a new authorization check on every request.
+The transfer ends on the last block, explicit revocation, failed reauthorization
+or expiry after five minutes. Check the separate PDF SHA-256 before saving.
+
+The pilot keeps transfers in a single gateway process. Restarting it invalidates
+all tickets. The limits are two transfers per owner and four globally, including
+pending renders, with at most 20,000,000 bytes per PDF. The local MS-09 archive
+is separate. No public links, distributed ticket store or S3 integration are
+configured. Revocation cannot remove files the owner has already saved.

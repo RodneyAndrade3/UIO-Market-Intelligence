@@ -1,0 +1,56 @@
+syntax = "proto3";
+package uio.reports.v1;
+option java_package = "ec.uio.contracts.reports.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Only the authenticated MS-01 workload may make these requests.
+// Snapshot data is always retrieved directly from MS-08.
+service Reports {
+  rpc Create(CreateReport) returns (ReportReply);
+  // Latest revision of the most recently created report for the current authorized snapshot.
+  rpc Last(uio.studies.v1.StudyAccess) returns (ReportReply);
+  rpc Read(ReportVersion) returns (ReportReply);
+  rpc Edit(EditReport) returns (ReportReply);
+  rpc Review(ReviewReport) returns (ReportReply);
+  rpc Export(ReportVersion) returns (PrivatePdf);
+}
+
+message CreateReport { uio.studies.v1.StudyAccess access = 1; }
+message ReportVersion {
+  uio.studies.v1.StudyAccess access = 1;
+  string report_id = 2;
+  int64 version = 3;
+}
+message ExpectedRevision {
+  string revision_id = 1;
+  int64 version = 2;
+  string digest = 3;
+}
+message OwnerNote {
+  string topic = 1;
+  string text = 2;
+}
+message EditReport {
+  uio.studies.v1.StudyAccess access = 1;
+  string report_id = 2;
+  ExpectedRevision expected = 3;
+  repeated OwnerNote notes = 4;
+}
+message ReviewReport {
+  uio.studies.v1.StudyAccess access = 1;
+  string report_id = 2;
+  ExpectedRevision expected = 3;
+  bool confirmed = 4;
+}
+message ReportReply {
+  string report_id = 1;
+  ExpectedRevision current = 2;
+  string status = 3;
+  string revision_json = 4;
+}
+message PrivatePdf {
+  bytes pdf = 1;
+  string digest = 2;
+}

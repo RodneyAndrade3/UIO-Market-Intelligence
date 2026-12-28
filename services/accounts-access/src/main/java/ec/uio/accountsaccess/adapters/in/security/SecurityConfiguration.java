@@ -119,6 +119,12 @@ public class SecurityConfiguration {
                                 "/api/v1/studies/*/surveys/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/surveys",
                                 "/api/v1/studies/*/surveys/**").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/reports/last",
+                                "/api/v1/studies/*/reports/*/versions/*").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/reports",
+                                "/api/v1/studies/*/reports/*/edit", "/api/v1/studies/*/reports/*/review",
+                                "/api/v1/studies/*/reports/*/export", "/api/v1/studies/*/reports/*/download",
+                                "/api/v1/studies/*/reports/*/revoke").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/analysis/gaps").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/analysis/gaps/assess",
                                 "/api/v1/studies/*/analysis/gaps/decisions").hasRole("STUDY_OWNER")

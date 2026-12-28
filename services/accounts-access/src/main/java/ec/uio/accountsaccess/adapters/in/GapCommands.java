@@ -37,10 +37,14 @@ final class GapCommands {
     }
 
     static JsonNode body(HttpServletRequest request) {
+        return body(request, MAX_BYTES);
+    }
+
+    static JsonNode body(HttpServletRequest request, int limit) {
         if (request.getQueryString() != null) throw new IllegalArgumentException();
         try {
-            byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
-            if (bytes.length > MAX_BYTES) throw new TooLarge();
+            byte[] bytes = request.getInputStream().readNBytes(limit + 1);
+            if (bytes.length > limit) throw new TooLarge();
             JsonNode value = JSON.readTree(bytes);
             if (!value.isObject()) throw new IllegalArgumentException();
             return value;
