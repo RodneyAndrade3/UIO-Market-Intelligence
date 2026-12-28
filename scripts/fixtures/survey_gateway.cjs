@@ -10,6 +10,7 @@ module.exports = function surveyGateway() {
   const root = '/api/v1/studies/' + study.id;
   const surveys = root + '/surveys';
   const revision = { studyVersion: 1, controlEpoch: 1, scopeReference: 'synthetic:quito-pilot', scopeVersion: 1 };
+  const gaps = require('./gap_gateway.cjs')(study.id, owner, revision);
   let draft, state, submission, receipt;
   const result = (json, status = 200) => ({ json, status });
 
@@ -44,6 +45,7 @@ module.exports = function surveyGateway() {
     } : {});
     assert.equal(headers.authorization, 'Bearer synthetic-access');
     if (req.method() === 'GET') {
+      if (path === root + '/analysis/gaps') return gaps(req, body);
       if (path === '/api/v1/account') return result({ accountId: owner, roles: ['STUDY_OWNER'] });
       if (path === '/api/v1/studies') return result({ studies: [study], hasMore: false });
       if (path === root + '/geography/scope') return result({ studyId: study.id, activityCode: 'cafeteria',
@@ -63,6 +65,7 @@ module.exports = function surveyGateway() {
     assert.equal(headers['x-study-control-epoch'], String(revision.controlEpoch));
     assert.equal(headers['x-study-scope'], revision.scopeReference);
     assert.equal(headers['x-study-scope-version'], String(revision.scopeVersion));
+    if (path.startsWith(root + '/analysis/gaps/')) return gaps(req, body);
     if (path === surveys && !draft) {
       state = 'DRAFT';
       draft = { id: randomUUID(), studyId: study.id, version: 1, content: body.content, approval: null };

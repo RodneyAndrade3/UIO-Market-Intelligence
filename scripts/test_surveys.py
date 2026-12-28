@@ -1,6 +1,7 @@
 """Exercise MS-07 through MS-01 with synthetic owners and seven disposable services."""
 import argparse
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ PUBLIC = '/api/v1/public/surveys/'
 OWNERS = [('prices', 'products-prices'), ('suppliers', 'suppliers-quotes'), ('surveys', 'surveys')]
 
 
-def acceptance(port, tokens, studies, _provider_port, _password):
+def acceptance(port, tokens, studies, _provider_port, _password, *, output, service_count=7):
     auth = [{'Authorization': 'Bearer ' + token} for token in tokens]
     root = '/api/v1/studies/' + studies[0]
     path = root + '/surveys'
@@ -99,8 +100,8 @@ def acceptance(port, tokens, studies, _provider_port, _password):
                 'denominator': summary['questions'][0]['denominator'] == 21,
                 'votes': summary['questions'][0]['options'][0]['votes'] == 21}
 
-    run_load(args.output, 'survey-network-local', ('response', 'replay', 'form', 'foreign', 'summary'),
-             invoke, verify, duration=20, rps=5, metadata={'services': 7, 'owners': 2})
+    run_load(output, 'survey-network-local', ('response', 'replay', 'form', 'foreign', 'summary'),
+             invoke, verify, duration=20, rps=5, metadata={'services': service_count, 'owners': 2})
     post(item + '/close', {})
     submit(dict(record, requestId=str(uuid4())), 404)
     public('form', {'token': token}, 404)
@@ -114,4 +115,4 @@ if __name__ == '__main__':
     parser.add_argument('--offline', action='store_true')
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
-    main(not args.no_build, args.offline, dashboard_workload=acceptance, owners=OWNERS)
+    main(not args.no_build, args.offline, dashboard_workload=partial(acceptance, output=args.output), owners=OWNERS)

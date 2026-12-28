@@ -11,6 +11,7 @@ on:
       - 'scripts/commercial_browser.cjs'
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
+      - 'scripts/fixtures/gap_gateway.cjs'
       - '.github/workflows/client-browser-ci.yml'
   push:
     branches: [dev]
@@ -22,6 +23,7 @@ on:
       - 'scripts/commercial_browser.cjs'
       - 'scripts/dashboard_surveys.cjs'
       - 'scripts/fixtures/survey_gateway.cjs'
+      - 'scripts/fixtures/gap_gateway.cjs'
       - '.github/workflows/client-browser-ci.yml'
 
 permissions:
@@ -63,3 +65,5 @@ jobs:
         run: node scripts/commercial_browser.cjs
       - name: Verify survey sharing, privacy and retry after a lost response
         run: node scripts/dashboard_surveys.cjs --synthetic
+      - name: Verify gap decisions and the optional questionnaire draft
+        run: node scripts/dashboard_surveys.cjs --synthetic --gaps

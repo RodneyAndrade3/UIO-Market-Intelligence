@@ -161,14 +161,57 @@ module.exports = async function checkSurveys(page, button, fixture) {
   } finally { await tab.close(); }
 };
 
+async function checkGaps(page, button, synthetic) {
+  if (!synthetic) {
+    // Separate studies avoid reusing decisions on the next viewport.
+    await button('Nuevo estudio').click();
+    await page.getByLabel('Idea de negocio').fill('Cafetería para análisis');
+    await page.getByLabel('Objetivo').fill('Conocer hábitos y preferencias de compra');
+    await button('Crear estudio').click();
+  }
+  await button('Brechas de información').click();
+  await button('Evaluar evidencias').click();
+  await page.getByRole('alert').filter({ hasText: /no está disponible/ }).waitFor();
+  assert.equal(await button('Aceptar acción').count(), 0);
+  await button('Actualizar análisis').click();
+  await page.getByText('Hipótesis de público').waitFor();
+  await page.getByText('Residentes de la zona', { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await button('Editar acción').click();
+  assert.ok(await button('Volver al estudio').isDisabled());
+  await page.getByLabel('Editar acción').fill('Consultar frecuencia de compra');
+  await button('Guardar acción').click();
+  await page.getByText('Consultar frecuencia de compra', { exact: true }).first().waitFor();
+  await button('Aceptar acción').click();
+  await button('Revisar propuesta de encuesta').click();
+  await button('Usar propuesta de análisis').click();
+  assert.equal(await page.getByLabel('Título de la encuesta').inputValue(), 'Hábitos de consumo en cafeterías');
+  assert.equal(await page.getByLabel('Pregunta', { exact: true }).count(), 2);
+  await button('Guardar borrador').click();
+  await page.getByText('Borrador · Versión 1', { exact: true }).waitFor();
+  assert.ok(await button('Aprobar versión').isDisabled());
+  await button('Volver al análisis').click();
+  await button('Iniciar acción').click();
+  await button('Completar acción').click();
+  await page.getByLabel('Resultado obtenido').fill('Cuestionario preparado, pendiente de aprobación.');
+  await button('Confirmar resultado').click();
+  await page.getByText(/Acción completada/).waitFor();
+  assert.equal(await button('Revisar propuesta de encuesta').count(), 0);
+  await button('Consultar esta versión').click();
+  await page.getByText(/Acción completada/).waitFor();
+  await button('Volver al estudio').click();
+  console.log('PASS gap assessment, edited decision, optional MS-07 draft, completion and plan lookup');
+}
+
 async function run(browser, native, width) {
   const fixture = process.argv.includes('--synthetic') ? require('./fixtures/survey_gateway.cjs')() : null;
   const app = native ? (width < 800 ? 'https://localhost' : 'https://tauri.localhost') : 'https://web.example.test';
   const gateway = native ? 'https://gateway.example.test' : app;
   const folder = native ? '../.local/native-client/dist' : '../clients/web/dist';
   const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
-  page.setDefaultTimeout(12000);
+  page.setDefaultTimeout(process.argv.includes('--gaps') ? 25000 : 12000);
   const button = name => page.getByRole('button', { name, exact: true });
+  const gaps = process.argv.includes('--gaps');
   let unavailable = true;
   await page.route('**/*', async route => {
     const req = route.request();
@@ -187,7 +230,7 @@ async function run(browser, native, width) {
       'access-control-allow-methods': 'GET, POST, OPTIONS' };
     if (req.method() === 'OPTIONS') return route.fulfill({ headers, status: 204 });
     // Exercise the unavailable gateway before allowing the owner to refresh.
-    if (unavailable && pathname.endsWith('/surveys')) {
+    if (unavailable && pathname.endsWith(gaps ? '/analysis/gaps/assess' : '/surveys')) {
       unavailable = false;
       return route.fulfill({ status: 404, headers, json: {} });
     }
@@ -198,7 +241,8 @@ async function run(browser, native, width) {
     await page.getByLabel('Correo electrónico').fill('owner0@example.test');
     await page.getByLabel('Contraseña', { exact: true }).fill(fixture ? 'synthetic-only' : process.env.SYNTHETIC_PASSWORD);
     await button('Iniciar sesión').click();
-    await module.exports(page, button, fixture);
+    if (gaps) await checkGaps(page, button, Boolean(fixture));
+    else await module.exports(page, button, fixture);
     await button('Cerrar sesión').click();
     await button('Iniciar sesión').waitFor();
     console.log('PASS', fixture ? 'synthetic' : 'services', native ? 'native' : 'web', width);

@@ -108,14 +108,14 @@ function Review({ item, edit, api, run, busy, link, summary }) {
 Review.propTypes = { item: PropTypes.object.isRequired, edit: PropTypes.func.isRequired, api: PropTypes.object.isRequired,
   run: PropTypes.func.isRequired, busy: PropTypes.bool.isRequired, link: PropTypes.string, summary: PropTypes.object };
 
-export default function Surveys({ client, study, header, scope, back }) {
+export default function Surveys({ client, study, header, scope, back, suggestion }) {
   const api = useMemo(() => client.surveys(study.id, scope.revision), [client, study.id, scope.revision]);
   const [items, setItems] = useState(null);
   const [load, refresh] = useState(0);
   const [current, select] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const { item, editing } = current;
+  const { item, editing, template } = current;
   const heading = useRef(null);
   useEffect(() => {
     heading.current.focus({ preventScroll: true });
@@ -157,13 +157,19 @@ export default function Surveys({ client, study, header, scope, back }) {
   }
   return <main className="dash new-study survey">
     <div className="dash-sky"><div inert={busy || editing}>{header}</div><div className="dash-hero new-hero">
-      <img src={skyline} alt="" /><button aria-label="Volver al estudio" disabled={busy || editing} onClick={back}><Icon name="arrow" /><span>Volver al estudio</span></button>
+      <img src={skyline} alt="" /><button aria-label={suggestion ? 'Volver al análisis' : 'Volver al estudio'} disabled={busy || editing} onClick={back}><Icon name="arrow" />
+        <span>{suggestion ? 'Volver al análisis' : 'Volver al estudio'}</span></button>
       <h1 tabIndex={-1} ref={heading}>Encuestas</h1>
     </div></div>
     <div className="survey-grid">
       <aside>
         <div className="survey-card">
           <h2>{study.businessIdea}</h2>
+          {suggestion && <>
+            <p>La propuesta de análisis es editable. Confirma el público y las preguntas antes de aprobarla.</p>
+            <button className="navy" disabled={!items || busy || editing || items.length >= 5}
+              onClick={() => show({ editing: true, template: suggestion })}>Usar propuesta de análisis</button>
+          </>}
           <button className="gold" disabled={!items || busy || editing || items.length >= 5}
             onClick={() => show({ editing: true })}>Nueva encuesta</button>
           {items?.map(row => <button className="survey-row" aria-pressed={item?.id === row.id} key={row.id}
@@ -177,7 +183,7 @@ export default function Surveys({ client, study, header, scope, back }) {
         </div>
       </aside>
       <div className="survey-work">
-        {editing ? <SurveyEditor revision={item} cancel={() => show({ item })} busy={busy}
+        {editing ? <SurveyEditor template={template} revision={item} cancel={() => show({ item })} busy={busy}
           save={content => run(async () => ({ item: item ? await api.edit(item, content) : await api.create(content) }))} />
           : item ? <Review key={item.id + '-' + item.version} {...{ ...current, api, busy, run }}
             edit={() => show({ item, editing: true })} />
@@ -190,4 +196,4 @@ export default function Surveys({ client, study, header, scope, back }) {
   </main>;
 }
 Surveys.propTypes = { client: PropTypes.object.isRequired, study: PropTypes.object.isRequired,
-  header: PropTypes.node, scope: PropTypes.object.isRequired, back: PropTypes.func.isRequired };
+  suggestion: PropTypes.object, header: PropTypes.node, scope: PropTypes.object.isRequired, back: PropTypes.func.isRequired };

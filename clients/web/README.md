@@ -284,6 +284,27 @@ If MS-01 has its optional survey routes disabled, the owner view shows the
 unavailable state and offers a refresh. It cannot save local drafts in that
 state. Public forms require the same gateway on the web origin.
 
+### Information gaps (SCRUM-71)
+
+Open **Brechas de información** on a synthetic Draft study in the 500 m Quito
+pilot. Select **Evaluar evidencias** to assess the authorized evidence through
+MS-01. A refresh evaluates a new cut only when versions change. The dashboard
+does not construct the evidence set or infer demand from nearby competitors.
+The screen distinguishes audience hypotheses from verified observations.
+
+The owner can edit, accept or dismiss a proposal, start an accepted action and
+complete it with an eligible evidence revision or an explicit outcome. Completion
+records the action. Only a new assessment can establish whether the gap closed.
+On a failed decision refresh before acting again. Superseded plans are read-only.
+An accepted or started customer action may provide an editable MS-07 suggestion.
+Review it under **Encuestas**. Saving a draft, approving and publishing are
+separate owner actions.
+
+The optional gateway uses the current authenticated study client. No additional
+frontend secrets or external origins are required. With the analysis gateway
+disabled the screen shows an unavailable state and a retry option. For the
+local eight-service exercise see [the gap journey](../../scripts/gap-journey.md).
+
 ### Local verification
 
 For isolated tests only, set the following environment variables before building
@@ -300,6 +321,7 @@ npm.cmd --prefix clients/web run build:native
 node scripts/dashboard_browser.cjs
 node scripts/commercial_browser.cjs
 node scripts/dashboard_surveys.cjs --synthetic
+node scripts/dashboard_surveys.cjs --synthetic --gaps
 python scripts/test_dashboard.py --commercial
 python scripts/test_survey_client.py
 ```
@@ -308,7 +330,8 @@ The first runner uses controlled HTTP responses at five browser sizes and saves
 screenshots under `.local/dashboard`. The second checks the price and supplier
 screens, OCR and Windows CSP with simulated responses. The synthetic survey check runs
 the owner and participant flows with in-memory responses and no services.
-All three run in Client Browser CI. Leave `VITE_MENU_CATALOG_URL` unset for these tests.
+The gap check covers a disabled route, owner decisions and optional survey
+draft creation. All four run in Client Browser CI. Leave `VITE_MENU_CATALOG_URL` unset for these tests.
 The Python dashboard runner routes the web client to six local services, disposable
 stores and a synthetic identity provider. Omit `--commercial` to use the
 original four-service flow. The survey runner starts MS-01 through MS-04
