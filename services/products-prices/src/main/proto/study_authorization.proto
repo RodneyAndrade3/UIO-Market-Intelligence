@@ -32,6 +32,8 @@ enum StudyOperation {
   SUPPLIER_WRITE = 8;
   SURVEY_READ = 9;
   SURVEY_WRITE = 10;
+  ANALYSIS_READ = 11;
+  ANALYSIS_WRITE = 12;
 }
 
 message ResolveStudyScopeRequest {
