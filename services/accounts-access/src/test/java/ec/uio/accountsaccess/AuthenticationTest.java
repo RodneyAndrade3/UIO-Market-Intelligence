@@ -281,6 +281,17 @@ class AuthenticationTest {
             mvc.perform(get("/api/v1/account").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
         }
     }
+    @Test void analysisRoutesRequireAnAuthenticatedOwner() throws Exception {
+        var path = "/api/v1/studies/" + UUID.randomUUID() + "/analysis/gaps";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(post(path + "/assess")).andExpect(status().isUnauthorized());
+        mvc.perform(post(path + "/decisions")).andExpect(status().isUnauthorized());
+        var identity = new ExternalIdentity(ISSUER, SUBJECT);
+        ACCOUNTS.put(identity, new Account(ACCOUNT, identity, true, true, Set.of(Account.Role.ADMIN)));
+        mvc.perform(get(path).header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/assess").header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/decisions").header("Authorization", "Bearer " + valid())).andExpect(status().isForbidden());
+    }
     @Test void studyCreationRequiresApprovedOwnerAndIgnoresSpoofedIdentityHeaders() throws Exception {
         String body = "{\"businessIdea\":\"Coffee\",\"objective\":\"Assess competition\",\"geographicReference\":\"synthetic:quito-pilot\",\"geographicVersion\":1}";
         mvc.perform(post("/api/v1/studies")).andExpect(status().isUnauthorized());
