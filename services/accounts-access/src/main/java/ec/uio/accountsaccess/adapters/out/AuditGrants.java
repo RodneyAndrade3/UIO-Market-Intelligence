@@ -18,14 +18,19 @@ public class AuditGrants {
             join accounts.external_identity i on i.account_id = a.id
             where a.id = ? and i.issuer = ? and i.subject = ? and a.active and i.email_verified
               and exists (select 1 from accounts.account_role r where r.account_id = a.id)
-              and g.environment = 'LOCAL' and g.revoked_at is null
+              and g.environment = ? and g.revoked_at is null
               and g.valid_from <= current_timestamp and current_timestamp < g.valid_until
             """;
     private final JdbcTemplate jdbc;
 
-    public record Permission(UUID event, String kind, UUID resource, Instant until) {}
+    private final AuditTarget target;
 
-    public AuditGrants(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public record Permission(UUID event, String kind, UUID resource, Instant until, AuditTarget target) {}
+
+    public AuditGrants(JdbcTemplate jdbc, AuditTarget target) {
+        this.jdbc = jdbc;
+        this.target = target;
+    }
 
     public Optional<Permission> lookup(Account account, UUID eventId) {
         if (account == null || !account.canSignIn()) return Optional.empty();
@@ -33,9 +38,9 @@ public class AuditGrants {
         // The optional, bounded availability query never returns the event ID to the client.
         var sql = QUERY + (eventId == null ? " limit 1" : " and g.event_id = ?");
         Object[] arguments = eventId == null
-                ? new Object[] {account.id(), identity.issuer(), identity.subject()}
-                : new Object[] {account.id(), identity.issuer(), identity.subject(), eventId};
+                ? new Object[] {account.id(), identity.issuer(), identity.subject(), target.name()}
+                : new Object[] {account.id(), identity.issuer(), identity.subject(), target.name(), eventId};
         return jdbc.query(sql, (rs, row) -> new Permission(rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getObject(3, UUID.class), rs.getTimestamp(4).toInstant()), arguments).stream().findFirst();
+                rs.getObject(3, UUID.class), rs.getTimestamp(4).toInstant(), target), arguments).stream().findFirst();
     }
 }

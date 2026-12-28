@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import ec.uio.accountsaccess.adapters.out.AuditGrants;
 import ec.uio.accountsaccess.adapters.out.AuditGrants.Permission;
+import ec.uio.accountsaccess.adapters.out.AuditTarget;
 import ec.uio.accountsaccess.domain.Account;
 import ec.uio.accountsaccess.domain.ExternalIdentity;
 import ec.uio.contracts.audit.v1.AuditRetentionGrpc.AuditRetentionBlockingStub;
@@ -27,7 +28,7 @@ class AuditControllerTest {
     private final Account account = new Account(UUID.randomUUID(), new ExternalIdentity("issuer", UUID.randomUUID()),
             true, true, Set.of(Account.Role.ADMIN, Account.Role.STUDY_OWNER));
     private final UUID id = UUID.randomUUID();
-    private final Permission allowed = new Permission(id, "STUDY", UUID.randomUUID(), Instant.now().plusSeconds(300));
+    private final Permission allowed = new Permission(id, "STUDY", UUID.randomUUID(), Instant.now().plusSeconds(300), AuditTarget.LOCAL);
     private final AuditGrants grants = mock(AuditGrants.class);
     private final AuditRetentionBlockingStub reader = mock(AuditRetentionBlockingStub.class);
     private final AuditController controller = new AuditController(grants, reader);
@@ -49,6 +50,22 @@ class AuditControllerTest {
         when(grants.lookup(account, id)).thenReturn(Optional.of(allowed));
         assertThat(controller.event(account, id.toString(), request).getStatusCode().value()).isEqualTo(404);
         verifyNoInteractions(reader);
+    }
+
+    @Test void qaReadsNeverReturnLocalFacts() {
+        var qa = new Permission(id, allowed.kind(), allowed.resource(), allowed.until(), AuditTarget.QA);
+        when(grants.lookup(account, id)).thenReturn(Optional.of(qa));
+        doReturn(reader).when(reader).withDeadlineAfter(3, TimeUnit.SECONDS);
+        when(reader.read(any())).thenReturn(fact);
+        assertThat(controller.event(account, id.toString(), request).getStatusCode().value()).isEqualTo(404);
+        when(reader.read(any())).thenAnswer(call -> {
+            Grant input = call.getArgument(0);
+            assertThat(input.getEnvironment()).isEqualTo("QA");
+            return fact.toBuilder().setEnvironment("QA").build();
+        });
+        var result = controller.event(account, id.toString(), request);
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(((java.util.Map<?, ?>) result.getBody()).get("environment")).isEqualTo("QA");
     }
 
     @Test void exactGrantHasShortLifetimeAndResponseContainsOnlyTypedMetadata() {
@@ -91,7 +108,7 @@ class AuditControllerTest {
     }
 
     @Test void expiredGrantsAreNeverForwarded() {
-        var expired = new Permission(id, allowed.kind(), allowed.resource(), Instant.EPOCH);
+        var expired = new Permission(id, allowed.kind(), allowed.resource(), Instant.EPOCH, AuditTarget.LOCAL);
         when(grants.lookup(account, id)).thenReturn(Optional.of(expired));
         assertThat(controller.event(account, id.toString(), request).getStatusCode().value()).isEqualTo(404);
         verifyNoInteractions(reader);
