@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
-    for module, name in (("analysis", "analysis"), ("studies", "studies"),
+    for module, name in (("analysis", "analysis"), ("analysis", "analysis_snapshots"), ("studies", "studies"),
                          ("studies", "study_authorization"), ("evidence", "source_rights")):
         canonical = ROOT / f"contracts/protobuf/uio/{module}/v1/{name}.proto"
         local = ROOT / f"services/analysis/src/main/proto/{name}.proto"

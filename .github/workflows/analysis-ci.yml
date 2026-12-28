@@ -6,6 +6,7 @@ on:
     paths: &inputs
       - 'services/analysis/**'
       - 'contracts/protobuf/uio/analysis/v1/analysis.proto'
+      - 'contracts/protobuf/uio/analysis/v1/analysis_snapshots.proto'
       - 'contracts/protobuf/uio/studies/v1/studies.proto'
       - 'contracts/protobuf/uio/studies/v1/study_authorization.proto'
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'

@@ -2,6 +2,7 @@ package ec.uio.analysis;
 
 import ec.uio.analysis.adapters.in.ServiceIdentityInterceptor;
 import ec.uio.analysis.domain.StudyCut;
+import ec.uio.contracts.analysis.v1.AnalysisSnapshotsGrpc;
 import ec.uio.contracts.analysis.v1.AssessRequest;
 import ec.uio.contracts.analysis.v1.DecisionRequest;
 import ec.uio.contracts.analysis.v1.GapAnalysisGrpc;
@@ -28,6 +29,7 @@ import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import io.grpc.stub.StreamObserver;
 import java.io.File;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -61,6 +63,7 @@ class AnalysisPostgresTest {
     private ConfigurableApplicationContext app;
     private Server peers;
     private GapAnalysisGrpc.GapAnalysisBlockingStub gateway;
+    private AnalysisSnapshotsGrpc.AnalysisSnapshotsBlockingStub reports;
 
     private static File file(String name) {
         return new File(System.getenv("ANALYSIS_TEST_TLS"), name);
@@ -87,6 +90,7 @@ class AnalysisPostgresTest {
                         "--STUDIES_GRPC_HOST=localhost", "--STUDIES_GRPC_PORT=" + peers.getPort(),
                         "--EVIDENCE_GRPC_HOST=localhost", "--EVIDENCE_GRPC_PORT=" + peers.getPort());
         gateway = GapAnalysisGrpc.newBlockingStub(channel("accounts"));
+        reports = AnalysisSnapshotsGrpc.newBlockingStub(channel("reports"));
     }
 
     private ManagedChannel channel(String name) throws IOException {
@@ -163,6 +167,48 @@ class AnalysisPostgresTest {
     }
 
     @Test
+    void reportSnapshotIsPrivateAndTracksOnlyCommittedRevisions() throws IOException {
+        var access = access(UUID.randomUUID());
+        rejected(Status.Code.NOT_FOUND, () -> reports.getSnapshot(access));
+        var input = assess(access, 2);
+        gateway.assess(input);
+        var initial = JSON.readTree(reports.getSnapshot(access).getSnapshotJson());
+        assertThat(initial.at("/study/id").asString()).isEqualTo(access.getStudyId());
+        assertThat(initial.at("/study/ownerAccountId").asString()).isEqualTo(OWNER);
+        assertThat(initial.at("/geographicCoverage").asString()).isEqualTo("SYNTHETIC");
+        assertThat(initial.at("/study/cut/evidenceVersion").asLong()).isEqualTo(2);
+        assertThat(initial.at("/findings/GAPS/0/kind").asString()).isEqualTo("INTERPRETATION");
+        assertThat(initial.at("/findings/GAPS/0/sample").isNull()).isTrue();
+        assertThat(initial.at("/findings/SURVEYS").isMissingNode()).isTrue();
+        gateway.assess(input);
+        assertThat(JSON.readTree(reports.getSnapshot(access).getSnapshotJson())).isEqualTo(initial);
+        gateway.decide(decision(access));
+        var next = JSON.readTree(reports.getSnapshot(access).getSnapshotJson());
+        assertThat(next.at("/study/cut/snapshotId")).isNotEqualTo(initial.at("/study/cut/snapshotId"));
+        assertThat(Instant.parse(next.at("/study/cut/cutoff").asString()))
+                .isAfter(Instant.parse(initial.at("/study/cut/cutoff").asString()));
+        stop();
+        launch();
+        assertThat(JSON.readTree(reports.getSnapshot(access).getSnapshotJson())).isEqualTo(next);
+    }
+
+    @Test
+    void snapshotAndGapWorkloadsAreNotInterchangeable() throws IOException {
+        var access = access(UUID.randomUUID());
+        gateway.assess(assess(access, 2));
+        var accounts = AnalysisSnapshotsGrpc.newBlockingStub(channel("accounts"));
+        var reportCommands = GapAnalysisGrpc.newBlockingStub(channel("reports"));
+        rejected(Status.Code.UNAUTHENTICATED, () -> accounts.getSnapshot(access));
+        rejected(Status.Code.UNAUTHENTICATED, () -> reportCommands.getPlan(key(access)));
+        rejected(Status.Code.UNAUTHENTICATED, () -> reportCommands.decide(decision(access)));
+        var other = access.toBuilder().setActor(access.getActor().toBuilder()
+                .setAccountId(UUID.randomUUID().toString())).build();
+        rejected(Status.Code.NOT_FOUND, () -> reports.getSnapshot(other));
+        var stale = access.toBuilder().setExpected(EXPECTED.toBuilder().setControlEpoch(999)).build();
+        rejected(Status.Code.FAILED_PRECONDITION, () -> reports.getSnapshot(stale));
+    }
+
+    @Test
     void restartPreservesPlanAndDecisionAndBlocksStaleWriters() throws IOException {
         var access = access(UUID.randomUUID());
         var input = assess(access, 2);
@@ -209,9 +255,11 @@ class AnalysisPostgresTest {
             visible.set(false);
             rejected(Status.Code.NOT_FOUND, () -> gateway.decide(decision(access)));
             rejected(Status.Code.NOT_FOUND, () -> gateway.getPlan(key(access)));
+            rejected(Status.Code.NOT_FOUND, () -> reports.getSnapshot(access));
             visible.set(true);
             authorized.set(false);
             rejected(Status.Code.NOT_FOUND, () -> gateway.getPlan(key(access)));
+            rejected(Status.Code.NOT_FOUND, () -> reports.getSnapshot(access));
         } finally {
             authorized.set(true);
             visible.set(true);
