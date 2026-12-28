@@ -55,7 +55,7 @@ final class AuditController {
         Instant expires = now.plusSeconds(30).isBefore(permission.until()) ? now.plusSeconds(30) : permission.until();
         var grant = Grant.newBuilder().setEventId(eventId).setReaderId(account.id().toString())
                 .setResourceKind(permission.kind()).setResourceId(permission.resource().toString())
-                .setEnvironment("LOCAL").setActive(account.active()).setVerified(account.emailVerified())
+                .setEnvironment(permission.target().name()).setActive(account.active()).setVerified(account.emailVerified())
                 .setAuditRead(true).setValidFrom(now.toString()).setValidUntil(expires.toString()).build();
         Fact fact;
         try {
@@ -72,13 +72,13 @@ final class AuditController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
                 "eventId", eventId, "actorId", fact.getActorId(), "action", fact.getAction(),
                 "resourceKind", permission.kind(), "resourceId", permission.resource(),
-                "environment", "LOCAL", "result", fact.getResult(), "occurredAt", fact.getOccurredAt(),
+                "environment", permission.target().name(), "result", fact.getResult(), "occurredAt", fact.getOccurredAt(),
                 "correlationId", fact.getCorrelationId()));
     }
 
     private static boolean matches(Fact fact, Grant grant) {
         try {
-            return fact.getEventId().equals(grant.getEventId()) && fact.getEnvironment().equals("LOCAL")
+            return fact.getEventId().equals(grant.getEventId()) && fact.getEnvironment().equals(grant.getEnvironment())
                     && fact.getResourceId().equals(grant.getResourceId())
                     && fact.getResourceKind().equals(grant.getResourceKind())
                     && canonical(fact.getActorId()) && canonical(fact.getCorrelationId())

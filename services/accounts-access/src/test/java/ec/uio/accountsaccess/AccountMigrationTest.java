@@ -1,5 +1,7 @@
 package ec.uio.accountsaccess;
 
+import ec.uio.accountsaccess.adapters.out.AuditGrants;
+import ec.uio.accountsaccess.adapters.out.AuditTarget;
 import ec.uio.accountsaccess.adapters.out.JdbcAccountRepository;
 import ec.uio.accountsaccess.adapters.out.JdbcIdentityApprovalRepository;
 import ec.uio.accountsaccess.domain.Account;
@@ -45,9 +47,8 @@ class AccountMigrationTest {
         assertThat(v1.migrate().migrationsExecuted).isEqualTo(1);
         jdbc.execute("CREATE TABLE accounts.migration_sentinel (value TEXT PRIMARY KEY)");
         jdbc.update("INSERT INTO accounts.migration_sentinel VALUES ('synthetic-v1-data')");
-        var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
-        flyway.validate();
+        var v5 = Flyway.configure().dataSource(source).target("5").load();
+        assertThat(v5.migrate().migrationsExecuted).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.audit_read_grant", Long.class)).isZero();
         UUID accountId = UUID.randomUUID();
         UUID subject = UUID.randomUUID();
@@ -94,11 +95,28 @@ class AccountMigrationTest {
                 (account_id, environment, event_id, resource_kind, resource_id, valid_from, valid_until, revoked_at)
                 VALUES (?, 'LOCAL', ?, 'STUDY', ?, now(), now() + interval '1 minute', now())
                 """, accountId, eventId, UUID.randomUUID());
+        var flyway = Flyway.configure().dataSource(source).load();
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         flyway.validate();
         assertThat(jdbc.queryForObject("SELECT event_id FROM accounts.audit_read_grant WHERE account_id = ? AND revoked_at IS NOT NULL",
                 UUID.class, accountId)).isEqualTo(eventId);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.audit_read_grant", Long.class)).isOne();
+        var local = new AuditGrants(jdbc, AuditTarget.LOCAL);
+        var qa = new AuditGrants(jdbc, AuditTarget.QA);
+        var current = repository.findByIdentity(identity).orElseThrow();
+        assertThat(qa.lookup(current, null)).isEmpty();
+        jdbc.update("""
+                INSERT INTO accounts.audit_read_grant
+                (account_id, environment, event_id, resource_kind, resource_id, valid_from, valid_until)
+                VALUES (?, 'QA', ?, 'STUDY', ?, now(), now() + interval '1 minute')
+                """, accountId, eventId, UUID.randomUUID());
+        assertThat(local.lookup(current, eventId)).isEmpty();
+        assertThat(local.lookup(current, null)).isEmpty();
+        assertThat(qa.lookup(current, eventId).orElseThrow().target()).isEqualTo(AuditTarget.QA);
+        assertThat(qa.lookup(current, null)).isPresent();
+        assertThatThrownBy(() -> jdbc.update("UPDATE accounts.audit_read_grant SET environment = 'PROD' WHERE environment = 'QA'"))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThat(jdbc.queryForObject("SELECT value FROM accounts.migration_sentinel", String.class)).isEqualTo("synthetic-v1-data");
         assertThat(repository.findByIdentity(identity).orElseThrow().id()).isEqualTo(accountId);
         jdbc.update("UPDATE accounts.account SET active = FALSE WHERE id = ?", accountId);

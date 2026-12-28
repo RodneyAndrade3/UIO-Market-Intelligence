@@ -14,13 +14,20 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @ConditionalOnProperty(name = "uio.audit.enabled", havingValue = "true")
 public class AuditClientConfiguration {
+    @Bean
+    AuditTarget auditTarget(@Value("${UIO_ENVIRONMENT:local}") String environment,
+                            @Value("${uio.audit.host:127.0.0.1}") String host,
+                            @Value("${uio.audit.port}") int port) {
+        return AuditTarget.resolve(environment, host, port);
+    }
+
     @Bean(destroyMethod = "close")
-    AuditChannel auditChannel(@Value("${uio.audit.port}") int port,
+    AuditChannel auditChannel(AuditTarget target, @Value("${uio.audit.port}") int port,
                               @Value("${uio.studies.certificate}") File certificate,
                               @Value("${uio.studies.private-key}") File key,
                               @Value("${uio.studies.trust-certificate}") File ca) throws SSLException {
         var tls = GrpcSslContexts.forClient().trustManager(ca).keyManager(certificate, key).build();
-        return new AuditChannel(NettyChannelBuilder.forAddress("127.0.0.1", port)
+        return new AuditChannel(NettyChannelBuilder.forAddress(target.host(), port)
                 .sslContext(tls).maxInboundMessageSize(8192).build());
     }
 

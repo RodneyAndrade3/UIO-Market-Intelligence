@@ -14,7 +14,7 @@ paths:
       summary: Check for a current event grant without enumerating event IDs
       responses:
         '200':
-          description: At least one explicit local grant is available
+          description: At least one explicit grant in this environment is available
           content:
             application/json:
               schema:
@@ -29,7 +29,7 @@ paths:
   /api/v1/audit/events/{eventId}:
     get:
       operationId: readAuditEvent
-      summary: Look up one permitted local audit event
+      summary: Look up one permitted audit event in this environment
       description: Requires a current server-side grant for the exact account, event, resource and environment. Responses are never cached.
       parameters:
         - {name: eventId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -48,7 +48,7 @@ paths:
                   action: {type: string, enum: [CREATE, READ, UPDATE, EXPORT, RESTRICT, SUPPRESS, RESTORE, PROVIDER_CALL, MODEL_CALL]}
                   resourceKind: {type: string, enum: [STUDY, EVIDENCE, SURVEY, REPORT, BACKUP]}
                   resourceId: {type: string, format: uuid}
-                  environment: {type: string, const: LOCAL}
+                  environment: {type: string, enum: [LOCAL, QA]}
                   result: {type: string, enum: [SUCCESS, DENIED, FAILED]}
                   occurredAt: {type: string, format: date-time}
                   correlationId: {type: string, format: uuid}
