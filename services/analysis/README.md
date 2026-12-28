@@ -3,7 +3,7 @@
 [SCRUM-67](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-67) implements the
 first local gap assessment and owner decision rules for
 [RF-025, RF-044 and RF-047](https://uce-team-hxef3te0.atlassian.net/wiki/spaces/SCRUM/pages/5799937).
-The Java 25 module has no runtime dependencies.
+The Java 25 module includes a PostgreSQL journal for versioned assessments.
 
 ## Local verification
 
@@ -14,6 +14,11 @@ This uses the existing wrapper and the analysis module's own build and lockfile.
 JUnit covers the rules and full in-memory workflows, including 32 competing
 decisions and 200 synthetic studies on four threads. These are correctness checks.
 They do not measure production throughput.
+
+With Docker available, run `python scripts/test_analysis.py` for all checks.
+Add `--offline` to use Gradle's dependency cache. The script starts a disposable
+PostgreSQL 17.7 database on loopback and verifies migration, concurrent writes,
+rollback, historical reads and durability across journal instances.
 
 ## Trusted input
 
@@ -78,12 +83,13 @@ recruitment plan states the limitations of a convenience sample and leaves
 the response target unset. This pure function has no external calls. Owners
 still need to review, save, approve and publish a questionnaire in MS-07.
 
-## Integration still needed
+## Persistence boundary
 
-State and version guards are local to one synchronized instance and disappear
-on restart. Production work includes durable transactional history and
-concurrency control in `analysis_db`, authenticated transport, consistent cut
-assembly, study lifecycle checks and rights revalidation before historical
-display. Do not expose this in-memory implementation to clients. There is no
-UI or report rendering, automatic conflict detection, questionnaire storage,
-survey publication, model invocation or live data access in this increment.
+The in-memory service remains a reference implementation. `AnalysisJournal`
+serializes writes by study and keeps successive plan revisions in `analysis_db`.
+Historical reads require the same study version. Each transaction invokes the
+trusted adapter's authorization and rights check on the returned cut before
+commit. A failed check rolls back mutations, including supersession.
+
+The authenticated transport, trusted cut assembly and upstream authorization
+clients still need integration. This module exposes no network endpoint.
