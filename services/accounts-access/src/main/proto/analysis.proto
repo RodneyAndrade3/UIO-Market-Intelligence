@@ -1,0 +1,49 @@
+syntax = "proto3";
+package uio.analysis.v1;
+option java_package = "ec.uio.contracts.analysis.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Private MS-01 adapter only. The trusted aggregator assembles observations.
+// Never forward an end-user body as a StudyCut.
+service GapAnalysis {
+  rpc Assess(AssessRequest) returns (PlanReply);
+  rpc GetPlan(PlanRequest) returns (PlanReply);
+  rpc Decide(DecisionRequest) returns (PlanReply);
+}
+
+message AssessRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string cut_json = 2;
+}
+
+message PlanRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  int64 study_version = 2;
+  int64 evidence_version = 3;
+}
+
+message DecisionRequest {
+  PlanRequest plan = 1;
+  int64 expected_revision = 2;
+  string topic = 3;
+  enum Action {
+    UNSPECIFIED = 0;
+    EDIT = 1;
+    ACCEPT = 2;
+    DISMISS = 3;
+    START = 4;
+    COMPLETE = 5;
+  }
+  Action action = 4;
+  string text = 5;
+  string evidence_id = 6;
+  int64 evidence_version = 7;
+}
+
+message PlanReply {
+  string plan_json = 1;
+  // Optional deterministic MS-07 Content, never approved, saved or published by this RPC.
+  string suggested_survey_json = 2;
+}

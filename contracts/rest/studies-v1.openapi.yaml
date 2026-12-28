@@ -279,6 +279,94 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Study owner required}
         '404': {description: Unknown or inaccessible study}
+  /api/v1/studies/{studyId}/analysis/gaps:
+    get:
+      operationId: readGapPlan
+      summary: Read one authorized analysis cut in the current study version
+      description: Optional owner-only MS-08 facade. The gateway derives identity, objective and observations from trusted services.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: studyVersion, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: evidenceVersion, in: query, required: true, schema: {type: integer, format: int64, minimum: 0}}
+      responses:
+        '200':
+          description: Versioned gap plan and optional editable survey suggestion. No questionnaire is created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GapEnvelope'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Study owner role required}
+        '404': {description: Disabled route or private resource unavailable}
+        '409': {description: Revision or transition conflict. Assess the study again.}
+        '413': {description: Body too large}
+        '429': {description: Query limit reached}
+        '503': {description: Analysis or evidence unavailable}
+        '504': {description: Timeout}
+  /api/v1/studies/{studyId}/analysis/gaps/assess:
+    post:
+      operationId: assessGaps
+      summary: Assess the current authorized synthetic Quito pilot and preserve decisions on an unchanged cut
+      description: Optional owner-only MS-08 facade. The gateway derives identity, objective and observations from trusted services.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Up to 16 KiB. Identity, evidence snapshots and arbitrary extra fields are forbidden.
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
+      responses:
+        '200':
+          description: Versioned gap plan and optional editable survey suggestion. No questionnaire is created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GapEnvelope'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Study owner role required}
+        '404': {description: Disabled route or private resource unavailable}
+        '409': {description: Revision or transition conflict. Assess the study again.}
+        '413': {description: Body too large}
+        '429': {description: Query limit reached}
+        '503': {description: Analysis or evidence unavailable}
+        '504': {description: Timeout}
+  /api/v1/studies/{studyId}/analysis/gaps/decisions:
+    post:
+      operationId: decideGap
+      summary: Record an owner decision on the current analysis revision
+      description: Optional owner-only MS-08 facade. The gateway derives identity, objective and observations from trusted services.
+      parameters:
+        - {name: studyId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/SurveyVersion'}
+        - {$ref: '#/components/parameters/SurveyControlEpoch'}
+        - {$ref: '#/components/parameters/SurveyScope'}
+        - {$ref: '#/components/parameters/SurveyScopeVersion'}
+      requestBody:
+        required: true
+        description: Up to 16 KiB. Identity, evidence snapshots and arbitrary extra fields are forbidden.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GapDecision'}
+      responses:
+        '200':
+          description: Versioned gap plan and optional editable survey suggestion. No questionnaire is created.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GapEnvelope'}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '403': {description: Study owner role required}
+        '404': {description: Disabled route or private resource unavailable}
+        '409': {description: Revision or transition conflict. Assess the study again.}
+        '413': {description: Body too large}
+        '429': {description: Query limit reached}
+        '503': {description: Analysis or evidence unavailable}
+        '504': {description: Timeout}
   /api/v1/studies/{studyId}/surveys:
     get:
       operationId: listSurveys
@@ -539,6 +627,122 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    GapTopic:
+      type: string
+      enum: [CUSTOMERS, COMPETITION, PRODUCTS, PRICES, SUPPLIERS]
+    GapDecision:
+      type: object
+      additionalProperties: false
+      required: [studyVersion, evidenceVersion, expectedRevision, topic, action]
+      properties:
+        studyVersion: {type: integer, format: int64, minimum: 1}
+        evidenceVersion: {type: integer, format: int64, minimum: 0, description: Version of the entire evidence cut}
+        expectedRevision: {type: integer, format: int64, minimum: 1}
+        topic: {$ref: '#/components/schemas/GapTopic'}
+        action: {type: string, enum: [EDIT, ACCEPT, DISMISS, START, COMPLETE]}
+        text: {type: string, minLength: 1, maxLength: 2000, description: Edited action or explicit completion outcome}
+        evidenceId: {type: string, format: uuid}
+        evidenceRevision: {type: integer, format: int64, minimum: 1, description: Revision of one linked observation}
+      dependentRequired:
+        evidenceId: [evidenceRevision]
+        evidenceRevision: [evidenceId]
+      oneOf:
+        - properties: {action: {const: EDIT}}
+          required: [text]
+          not: {required: [evidenceId]}
+        - properties: {action: {enum: [ACCEPT, DISMISS, START]}}
+          not: {anyOf: [{required: [text]}, {required: [evidenceId]}]}
+        - properties: {action: {const: COMPLETE}}
+          anyOf: [{required: [text]}, {required: [evidenceId]}]
+    GapReference:
+      type: object
+      required: [id, version]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, format: int64, minimum: 1}
+    GapObservation:
+      type: object
+      required: [studyId, evidence, source, observedOn, sourceRights, topic, accepted, conflicting]
+      properties:
+        studyId: {type: string, format: uuid}
+        evidence: {$ref: '#/components/schemas/GapReference'}
+        source: {$ref: '#/components/schemas/GapReference'}
+        observedOn: {type: string, format: date}
+        sourceRights: {type: string}
+        topic: {$ref: '#/components/schemas/GapTopic'}
+        accepted: {const: true}
+        conflicting: {type: boolean}
+        limitation: {type: [string, 'null']}
+        price:
+          type: [object, 'null']
+          properties:
+            establishment: {type: string, format: uuid}
+            comparisonGroup: {type: string}
+            amount: {type: [number, 'null'], minimum: 0}
+            unknownReason: {type: [string, 'null']}
+    GapEnvelope:
+      type: object
+      required: [plan]
+      properties:
+        suggestedSurvey: {$ref: '#/components/schemas/SurveyContent'}
+        plan:
+          type: object
+          required: [cut, revision, superseded, recommendations]
+          properties:
+            revision: {type: integer, minimum: 1}
+            superseded: {type: boolean}
+            cut:
+              type: object
+              required: [key, context, observations]
+              properties:
+                key:
+                  type: object
+                  required: [studyId, studyVersion, evidenceVersion]
+                  properties:
+                    studyId: {type: string, format: uuid}
+                    studyVersion: {type: integer, minimum: 1}
+                    evidenceVersion: {type: integer, minimum: 0}
+                context:
+                  type: object
+                  required: [objective, activity, area, coverage]
+                  properties:
+                    objective: {type: string}
+                    focus: {oneOf: [{$ref: '#/components/schemas/GapTopic'}, {type: 'null'}]}
+                    activity: {type: string}
+                    area: {type: string}
+                    coverage: {const: SYNTHETIC}
+                observations: {type: array, maxItems: 1000, items: {$ref: '#/components/schemas/GapObservation'}}
+            recommendations:
+              type: array
+              items:
+                type: object
+                required: [gap, action, state, decisions]
+                properties:
+                  action: {type: string}
+                  state: {enum: [PROPOSED, ACCEPTED, IN_PROGRESS, COMPLETED, DISMISSED, SUPERSEDED]}
+                  decisions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        owner: {type: string, format: uuid}
+                        at: {type: string, format: date-time}
+                        state: {type: string}
+                        action: {type: [string, 'null']}
+                        outcome: {type: [string, 'null']}
+                        evidence: {oneOf: [{$ref: '#/components/schemas/GapReference'}, {type: 'null'}]}
+                  gap:
+                    type: object
+                    required: [topic, priority, reason, consequence, suggestedSource, action, audienceHypotheses, relatedEvidence]
+                    properties:
+                      topic: {$ref: '#/components/schemas/GapTopic'}
+                      priority: {enum: [HIGH, MEDIUM]}
+                      reason: {type: string}
+                      consequence: {type: string}
+                      suggestedSource: {type: string}
+                      action: {type: string}
+                      audienceHypotheses: {type: array, items: {type: string}}
+                      relatedEvidence: {type: array, items: {$ref: '#/components/schemas/GapReference'}}
     SurveyContent:
       type: object
       additionalProperties: false
