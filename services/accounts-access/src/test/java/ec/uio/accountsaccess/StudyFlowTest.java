@@ -115,7 +115,7 @@ class StudyFlowTest {
             assertThat(study.path("synthetic").asBoolean()).isTrue();
             assertThat(study.path("audienceStatus").stringValue()).isEqualTo("PROPOSED");
             java.nio.file.Files.writeString(Path.of(required("TEST_TLS_DIR")).getParent().resolve("created-study.json"), first.body());
-            verifySupplierScope(study.path("id").stringValue(), owner, issuer, subject);
+            verifyServiceScopes(study.path("id").stringValue(), owner, issuer, subject);
             var replay = post(url, token, "rest-key", BODY);
             assertThat(replay.statusCode()).isEqualTo(200);
             assertThat(json.readTree(replay.body())).isEqualTo(study);
@@ -179,14 +179,23 @@ class StudyFlowTest {
             } finally { channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS); }
         }
     }
-    private void verifySupplierScope(String studyId, UUID owner, String issuer, UUID subject) throws Exception {
+    private void verifyServiceScopes(String studyId, UUID owner, String issuer, UUID subject) throws Exception {
         var actor = Actor.newBuilder().setAccountId(owner.toString()).setIssuer(issuer).setSubject(subject.toString())
                 .setActive(true).setVerified(true).addRoles("STUDY_OWNER").build();
         var access = StudyAccess.newBuilder().setStudyId(studyId).setActor(actor).build();
-        var read = ResolveStudyScopeRequest.newBuilder().setAccess(access)
-                .setOperation(StudyOperation.SUPPLIER_READ).build();
-        var write = read.toBuilder().setOperation(StudyOperation.SUPPLIER_WRITE).build();
-        for (String identity : List.of("suppliers", "prices")) {
+        verifyScope(access, owner, "suppliers", StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE,
+                StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE);
+        verifyScope(access, owner, "surveys", StudyOperation.SURVEY_READ, StudyOperation.SURVEY_WRITE,
+                StudyOperation.SUPPLIER_READ, StudyOperation.SUPPLIER_WRITE);
+    }
+
+    private void verifyScope(StudyAccess access, UUID owner, String service, StudyOperation readOperation,
+                             StudyOperation writeOperation, StudyOperation otherRead, StudyOperation otherWrite)
+            throws Exception {
+        var actor = access.getActor();
+        var read = ResolveStudyScopeRequest.newBuilder().setAccess(access).setOperation(readOperation).build();
+        var write = read.toBuilder().setOperation(writeOperation).build();
+        for (String identity : List.of(service, "prices")) {
             var clientChannel = channel(identity);
             try {
                 var stub = StudyAuthorizationGrpc.newBlockingStub(clientChannel).withDeadlineAfter(10, TimeUnit.SECONDS);
@@ -206,7 +215,7 @@ class StudyFlowTest {
                 var foreign = access.toBuilder().setActor(actor.toBuilder().setAccountId(UUID.randomUUID().toString()));
                 rejectScope(stub, read.toBuilder().setAccess(foreign).build(), Status.Code.NOT_FOUND);
                 for (var op : List.of(StudyOperation.PRICE_READ, StudyOperation.PRICE_WRITE,
-                        StudyOperation.GEOGRAPHIC_READ, StudyOperation.EVIDENCE_WRITE)) {
+                        StudyOperation.GEOGRAPHIC_READ, StudyOperation.EVIDENCE_WRITE, otherRead, otherWrite)) {
                     rejectScope(stub, read.toBuilder().setOperation(op).build(), Status.Code.PERMISSION_DENIED);
                 }
             } finally {
