@@ -24,7 +24,7 @@ it.each([{}, { available: 'true' }, { available: true, extra: 1 }, { available: 
     expect(await client(request).lookup(fact.eventId)).toEqual({ denied: true });
     expect(request).toHaveBeenCalledTimes(1);
   });
-it.each([{ eventId: crypto.randomUUID() }, { environment: 'OTHER' }, { result: 'UNKNOWN' }, { occurredAt: '2025-02-31T10:00:00Z' },
+it.each([{ eventId: crypto.randomUUID() }, { environment: 'OTHER' }, { environment: 'QA' }, { result: 'UNKNOWN' }, { occurredAt: '2025-02-31T10:00:00Z' },
   { actorId: 'name' }, { resourceKind: 'constructor' }, { action: 'DELETE' }, { attributes: {} }])(
   'rejects an unverified event', async bad => {
     const request = vi.fn().mockResolvedValueOnce(grant).mockResolvedValueOnce(response({ ...fact, ...bad }));
@@ -47,4 +47,18 @@ it('never sends noncanonical input or a cancelled request', async () => {
   expect(await client(request).lookup(fact.eventId + '?')).toEqual({ invalid: true });
   expect(await client(request).lookup(fact.eventId, AbortSignal.abort())).toEqual({ denied: true });
   expect(request).not.toHaveBeenCalled();
+});
+
+it('requires the configured QA environment and rejects local data in that build', async () => {
+  vi.stubEnv('VITE_AUDIT_ENVIRONMENT', 'QA');
+  try {
+    const qa = { ...fact, environment: 'QA' };
+    const request = vi.fn().mockResolvedValueOnce(grant).mockResolvedValueOnce(response(qa))
+      .mockResolvedValueOnce(grant).mockResolvedValueOnce(response(fact));
+    const api = client(request);
+    expect(await api.lookup(fact.eventId)).toEqual({ fact: qa });
+    await expect(api.lookup(fact.eventId)).rejects.toThrow(/verificar/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

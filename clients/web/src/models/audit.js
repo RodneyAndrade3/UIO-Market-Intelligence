@@ -6,10 +6,11 @@ export const actions = { CREATE: 'Creación', READ: 'Consulta', UPDATE: 'Actuali
 export const kinds = { STUDY: 'Estudio', EVIDENCE: 'Evidencia', SURVEY: 'Encuesta', REPORT: 'Informe', BACKUP: 'Respaldo' };
 export const outcomes = { SUCCESS: 'Correcto', DENIED: 'Denegado', FAILED: 'Fallido' };
 
-function validate(data, eventId) {
+function validate(data, eventId, environment) {
   const time = data?.occurredAt;
   if (data?.eventId !== eventId || !uuid(data.actorId) || !uuid(data.resourceId) || !uuid(data.correlationId)
-    || data.environment !== 'LOCAL' || Object.keys(data).length !== fields.length
+    || !['LOCAL', 'QA'].includes(environment) || data.environment !== environment
+    || Object.keys(data).length !== fields.length
     || !fields.every(field => Object.hasOwn(data, field) && typeof data[field] === 'string')
     || !Object.hasOwn(actions, data.action) || !Object.hasOwn(kinds, data.resourceKind) || !Object.hasOwn(outcomes, data.result)
     || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(time)
@@ -20,6 +21,7 @@ function validate(data, eventId) {
 }
 
 export function auditClient(request, endpoint, session, valid, expire) {
+  const environment = import.meta.env.VITE_AUDIT_ENVIRONMENT ?? 'LOCAL';
   const base = endpoint.replace(/\/account$/, '/audit');
   async function read(path, signal) {
     if (!valid() || signal?.aborted) return null;
@@ -45,7 +47,7 @@ export function auditClient(request, endpoint, session, valid, expire) {
       if (!await available(signal)) return { denied: true };
       const value = await read('/events/' + eventId, signal);
       if (!value) return { missing: true };
-      return { fact: validate(value, eventId) };
+      return { fact: validate(value, eventId, environment) };
     },
   };
 }
