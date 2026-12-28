@@ -26,7 +26,6 @@ import java.util.UUID;
 
 /** Replay only authenticated, verified facts at their original commit time. */
 final class Projection {
-    private static final Environment ENV = Environment.LOCAL;
     private final Journal.Stream stream;
     private Instant current;
     private final Clock replayClock = new Clock() {
@@ -37,14 +36,15 @@ final class Projection {
     private final Map<String, Fact> facts = new HashMap<>();
     private final Map<String, String> senders = new HashMap<>();
     private final Set<Message> commands = new HashSet<>();
-    private final AuditProjection audit = new AuditProjection(ENV, replayClock);
+    private final AuditProjection audit;
     final SuppressionJournal journal;
     private final RetentionCoordinator coordinator;
     RecordEntry pending;
 
-    Projection(UUID id, Journal.Stream stream) {
+    Projection(UUID id, Journal.Stream stream, Environment environment) {
+        audit = new AuditProjection(environment, replayClock);
         this.stream = stream;
-        journal = new SuppressionJournal(ENV, id);
+        journal = new SuppressionJournal(environment, id);
         coordinator = new RetentionCoordinator(journal, replayClock);
     }
 

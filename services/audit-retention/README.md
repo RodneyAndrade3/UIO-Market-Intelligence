@@ -2,7 +2,7 @@
 
 [SCRUM-69](https://uce-team-hxef3te0.atlassian.net/browse/SCRUM-69) provides
 local Java use cases for RF-034, RF-038, RO-018 and RI-012. The Spring Boot
-process exposes private gRPC on loopback with mutual TLS. PostgreSQL 17 stores
+process defaults to private gRPC on loopback with mutual TLS. PostgreSQL 17 stores
 the audit and suppression streams on separate local servers. All fixtures
 are synthetic and disposable. No operation executes an actual business purge.
 
@@ -67,7 +67,7 @@ of one environment. Keep it outside the restored application state.
 ## Operational signal
 
 `OperationalSignal` models one outbound MQTT 5 message to n8n. The local topic
-`uio/<environment>/ms-10/operational/v1` and 1–300 second lifetime are development
+`uio/<environment>/ms-10/operational/v1` and 1â€“300 second lifetime are development
 choices pending integration. Use QoS 1, retain false and only the generated
 event UUID, status and UTC instant as payload. On retry, reuse the signal and
 obtain `remainingSeconds()` immediately before sending. Discard expired signals.
@@ -151,3 +151,64 @@ verifier, least-privilege roles, key lifecycle, protected checkpoints and
 atomic admission fencing are approved. Actual producer, Kafka and n8n wiring,
 approved retention intervals, real owner and backup evidence, deployment,
 reconciliation and production load testing remain pending.
+
+## Private QA runtime (SCRUM-76)
+
+QA is an explicit, synthetic-only configuration. Local defaults are unchanged.
+Only MS-01 can issue private mTLS `Append` and `Read` calls in QA. The issuer
+must use a dedicated QA trust chain, present a single workload URI SAN
+`spiffe://uio/ms-01` and verify `audit-retention.uio-qa.internal`. Each QA
+journal authenticates a distinct domain. It cannot replay LOCAL records.
+The service refuses all QA retention commands and its local signal relay
+cannot run with the QA profile. There is no automatic producer, grant, restore
+approval or outbound notification.
+
+* Start the tested container as 10001:10001 with an immutable image digest,
+  a read-only filesystem and private temporary storage. Enable
+  `UIO_ENVIRONMENT=qa` and `UIO_AUDIT_QA_ENABLED=true` together. Permit
+  TCP 9091 only from MS-01. Publish container port 8080 only on host loopback.
+  The built-in health check uses GET /actuator/health/readiness. It checks
+  the gRPC lifecycle and the integrity of both journals.
+* Bind the private, versioned secret bundle at `/run/uio-tls` read-only.
+  Include `tls.crt`, `tls.key`, `ca.crt`, `rds-ca.crt` and `application.yaml`
+  (strict JSON). Set `spring.application.name` to `audit-retention`.
+  Supply distinct `url`, `username` and `password` entries in
+  `spring.datasource` and top-level `journal`. Generate each opaque password
+  independently with 32–128 URL-safe characters. Top-level `auditKey` is a
+  separate random 32-byte key in canonical padded Base64. Retain the key for
+  the lifetime of the journals. Never put these secrets in Terraform inputs.
+* For the first database use role `uio_audit_app` and literal URL
+  `jdbc:postgresql://${UIO_DB_HOST}/audit_db?sslmode=verify-full&sslrootcert=/run/uio-tls/rds-ca.crt`.
+  For the second use `uio_suppression_app` and
+  `jdbc:postgresql://${UIO_JOURNAL_DB_HOST}/suppression_db?sslmode=verify-full&sslrootcert=/run/uio-tls/rds-ca.crt`.
+  The host launcher separately supplies the reviewed us-east-1 RDS hostnames
+  of `uio-qa-audit-retention` and `uio-qa-suppression` via these variables.
+* After creating both empty databases and their restricted application roles,
+  request a separate operator-controlled `--provision` run. This step creates
+  the initial heads. Routine startup only verifies them. Missing heads in
+  migrated QA databases require investigation, even on a provision retry.
+* Enable the MS-01 route with `UIO_ENVIRONMENT=qa`, `UIO_AUDIT_ENABLED=true`,
+  `UIO_AUDIT_HOST=audit-retention.uio-qa.internal` and `UIO_AUDIT_PORT=9091`.
+  It reuses the gateway's private mTLS identity. Migration V6 preserves all
+  local grants and adds no QA grants. Only explicitly scoped QA grants can
+  resolve a QA event. Build the shared QA client with
+  `VITE_AUDIT_ENVIRONMENT=QA` to display QA facts.
+
+### Offline container verification
+
+With JDK 25, OpenSSL, Docker, the locked Gradle artifacts, the pinned
+Temurin image and postgres:17.7-alpine already cached, run from the root.
+
+```sh
+sh services/studies/gradlew -p services/audit-retention --offline clean check installDist
+docker build --network none --pull=false -t uio-local-scrum76:audit services/audit-retention
+python services/audit-retention/test_private_qa.py
+```
+
+The script creates an internal Docker network without published ports and
+two disposable PostgreSQL servers with synthetic TLS identities and DNS
+aliases. It checks initial provision, isolated heads, readiness, refusal to
+recreate a missing suppression head and loss of readiness. These checks do
+not establish RDS privileges, AWS connectivity or an operational environment.
+Run the separate local gateway journey in `scripts/test_audit_lookup.py` for
+per-event authorization, revocation and bounded load.

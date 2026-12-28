@@ -49,7 +49,7 @@ class PostgresTest {
 
     @BeforeAll static void start() throws Exception {
         port = Integer.parseInt(System.getenv("UIO_TEST_PORT"));
-        second = new AuditServer().server();
+        second = new AuditServer().server(AuditServer.stores(false));
     }
 
     @AfterAll static void stop() {
