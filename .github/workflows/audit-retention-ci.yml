@@ -11,6 +11,7 @@ on:
       - 'scripts/ci_retry.py'
       - 'scripts/ci_tests.py'
       - 'scripts/test_audit.py'
+      - 'scripts/study_tls.py'
       - 'contracts/protobuf/uio/audit/v1/audit.proto'
       - '.github/workflows/audit-retention-ci.yml'
   push:
@@ -22,7 +23,7 @@ permissions:
 
 jobs:
   verify:
-    name: MS-10 Audit and Retention / Java tests and Checkstyle
+    name: MS-10 Audit and Retention / mTLS, PostgreSQL, load and recovery
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
