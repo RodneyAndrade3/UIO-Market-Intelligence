@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Icon, StudyMap } from './StudyMap.jsx';
 
-const headings = { new: 'Nuevo estudio', all: 'Mis estudios', pin: 'Mapa de competencia',
+const headings = { all: 'Mis estudios', pin: 'Mapa de competencia',
   chart: 'Informe del estudio', continue: 'Continuar estudio' };
 
 export function StudyActions({ client, study, modal, info, close, refresh, page, choose, loadMore }) {
@@ -31,30 +31,16 @@ export function StudyActions({ client, study, modal, info, close, refresh, page,
       if (['FAILED', 'PARTIAL', 'EMPTY'].includes(result.outcome)) {
         setError({ EMPTY: 'La búsqueda no encontró locales.', PARTIAL: 'Resultados parciales. Actualiza para verlos.',
           FAILED: 'La fuente no respondió. Actualiza antes de hacer otra búsqueda.' }[result.outcome]);
-      } else refresh(modal === 'new' ? result : null);
+      } else refresh();
     } catch (cause) {
       setError(cause instanceof TypeError ? 'No hay conexión. Vuelve a intentarlo.' : cause.message);
     } finally { setBusy(false); }
-  }
-
-  function create(event) {
-    event.preventDefault();
-    const input = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([k, v]) => [k, v.trim()]));
-    if (!input.objective || !input.businessIdea) return setError('Escribe la idea y el objetivo.');
-    save(input, key => client.create(input, key));
   }
 
   return <dialog className="study-dialog" ref={dialog} aria-labelledby="dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <div className="dialog-top"><h2 id="dialog-title">{task?.label || headings[modal]}</h2>
       <button aria-label="Cerrar" disabled={busy} onClick={close}><Icon name="close" /></button></div>
-    {modal === 'new' && <form onSubmit={create}>
-      <label>Idea de negocio<input name="businessIdea" required maxLength="500" placeholder="Ej. Cafetería de especialidad" /></label>
-      <label>Objetivo<textarea name="objective" required maxLength="2000" rows="3" /></label>
-      <label>Público propuesto (opcional)<input name="proposedAudience" maxLength="1000" /></label>
-      <p>Zona piloto de Quito · 500 m · Datos sintéticos de cafeterías.</p>
-      <button disabled={busy} className="gold">Crear estudio</button>
-    </form>}
     {modal === 'all' && <div className="study-picker">
       {page.rows.map(row => <button key={row.id} onClick={() => choose(row)}>{row.businessIdea}
         <small>{new Date(row.createdAt).toLocaleString('es-EC')}</small></button>)}
