@@ -6,12 +6,16 @@ on:
     paths:
       - 'services/surveys/**'
       - 'scripts/test_survey_database.py'
+      - 'contracts/protobuf/uio/studies/v1/*.proto'
+      - 'contracts/protobuf/uio/surveys/v1/*.proto'
       - '.github/workflows/surveys-ci.yml'
   push:
     branches: [dev, qa, main]
     paths:
       - 'services/surveys/**'
       - 'scripts/test_survey_database.py'
+      - 'contracts/protobuf/uio/studies/v1/*.proto'
+      - 'contracts/protobuf/uio/surveys/v1/*.proto'
       - '.github/workflows/surveys-ci.yml'
 
 permissions:
@@ -32,11 +36,22 @@ jobs:
           java-version: '25'
           cache: gradle
           cache-dependency-path: services/surveys/gradle.lockfile
-      - name: Build and check questionnaire and response rules
+      - name: Verify the survey and study contract snapshots
+        run: |
+          for file in surveys/v1/surveys.proto studies/v1/studies.proto studies/v1/study_authorization.proto; do
+            cmp "contracts/protobuf/uio/$file" "services/surveys/src/main/proto/${file##*/}"
+          done
+      - name: Build the service and test questionnaire, response and gRPC rules
         working-directory: services/surveys
         run: ./gradlew --no-daemon build
       - name: Verify migrations, concurrent writes and the 500-response limit
         run: python3 scripts/test_survey_database.py
+      - name: Build the MS-07 image from the tested JAR
+        working-directory: services/surveys
+        run: |
+          mkdir -p .local/ci-artifact
+          cp build/libs/surveys.jar .local/ci-artifact/
+          docker build --target ci-runtime -t uio/surveys:ci .
       - name: Publish JUnit test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
