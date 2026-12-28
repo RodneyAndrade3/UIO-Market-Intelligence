@@ -19,6 +19,8 @@ enum Action {
   READ_PUBLICATION = 10;
   RETRY_PUBLICATION = 11;
   LIST_ITEMS = 12;
+  // Private MS-01 analysis input. Requires actor, study and expected revision only.
+  ANALYSIS_EVIDENCE = 13;
 }
 
 message EvidenceStudyRevision {

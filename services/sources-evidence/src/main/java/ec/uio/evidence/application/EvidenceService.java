@@ -130,6 +130,11 @@ public final class EvidenceService {
     public record Item(UUID id, int version, EvidenceValue.Type type, Review review) {}
     public record Inbox(List<Item> items, boolean truncated) {}
 
+    public AnalysisEvidence analysisEvidence(Access access) {
+        if (access.expected() == null) throw invalid("Expected study revision is required");
+        return inStudy(access, Operation.READ, (records, scope) -> AnalysisEvidence.from(records, clock));
+    }
+
     public Inbox list(Access access) {
         return inStudy(access, Operation.READ, (records, scope) -> {
             var rows = records.current();

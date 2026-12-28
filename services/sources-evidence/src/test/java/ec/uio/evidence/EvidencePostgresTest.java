@@ -493,6 +493,46 @@ class EvidencePostgresTest {
     }
 
     @Test
+    void analysisVersionsTrackAuthorizedMembershipAndConflictingObservations() {
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.analysisEvidence(new Access(actor, study, null)));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND,
+                () -> service.analysisEvidence(new Access(actor, foreignStudy, REVISION)));
+        var id = randomUUID();
+        var source = randomUUID();
+        var date = LocalDate.ofInstant(NOW, ZoneOffset.UTC);
+        service.register(access, source, new SourceDetails("synthetic://analysis", Method.MANUAL, "Quito",
+                "Owner declaration", "Synthetic owner", date, date), rights(true, true, false));
+        service.enter(access, id, source, price(BigDecimal.ZERO));
+        assertEquals(0, service.analysisEvidence(access).evidenceVersion());
+        service.review(access, id, 1, Decision.VERIFY, "Checked", null);
+        var first = service.analysisEvidence(access);
+        assertEquals(1, first.evidenceVersion());
+        assertEquals(first, service().analysisEvidence(access));
+        assertEquals(0, first.observations().getFirst().price().amount().signum());
+        assertFalse(first.observations().getFirst().conflicting());
+        for (var value : List.of(price(BigDecimal.ONE), price(null))) {
+            var next = randomUUID();
+            service.enter(access, next, source, value);
+            service.review(access, next, 1, Decision.VERIFY, "Checked", null);
+        }
+        var changed = service.analysisEvidence(access);
+        assertEquals(2, changed.evidenceVersion());
+        assertEquals(3, changed.observations().size());
+        assertTrue(changed.observations().stream().allMatch(row -> row.conflicting()));
+        assertTrue(changed.observations().stream().anyMatch(row -> row.price().amount() == null));
+        assertTrue(service.analysisEvidence(new Access(actor, otherStudy, REVISION)).observations().isEmpty());
+        service.rights(access, source, 1, rights(true, false, false));
+        var withdrawn = service.analysisEvidence(access);
+        assertEquals(3, withdrawn.evidenceVersion());
+        assertTrue(withdrawn.observations().isEmpty());
+        service.rights(access, source, 2, rights(true, true, false));
+        assertEquals(4, service.analysisEvidence(access).evidenceVersion());
+        var later = new EvidenceService(store, authority, destination, Clock.fixed(NOW.plusSeconds(61), ZoneOffset.UTC));
+        assertTrue(later.analysisEvidence(access).observations().isEmpty());
+        assertEquals(5, later.analysisEvidence(access).evidenceVersion());
+    }
+
+    @Test
     void importsNormalAndPromotionalPricesButStopsIdenticalRows() {
         UUID source = createSource(Method.CSV, rights(true, true, false));
         String regular = row("Coffee", "5");
