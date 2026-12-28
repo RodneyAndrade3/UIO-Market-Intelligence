@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: reports
+  main:
+    web-application-type: none
+  datasource:
+    hikari:
+      connection-timeout: 3000
+      maximum-pool-size: 6
+  flyway:
+    clean-disabled: true
