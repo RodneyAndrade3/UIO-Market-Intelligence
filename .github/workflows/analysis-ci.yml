@@ -10,6 +10,7 @@ on:
       - 'scripts/ci_dependencies.gradle'
       - 'scripts/ci_retry.py'
       - 'scripts/ci_tests.py'
+      - 'scripts/test_analysis.py'
       - '.github/workflows/analysis-ci.yml'
   push:
     branches: [dev]
@@ -20,7 +21,7 @@ permissions:
 
 jobs:
   verify:
-    name: MS-08 Analysis / Java tests and Checkstyle
+    name: MS-08 Analysis / Java, PostgreSQL and Checkstyle
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -39,7 +40,7 @@ jobs:
       - name: Run analysis checks
         env:
           UIO_CI_GRADLE_MIRROR: '1'
-        run: python3 scripts/ci_retry.py -- bash services/studies/gradlew -p services/analysis --console=plain check
+        run: python3 scripts/test_analysis.py
       - name: Verify executed JUnit cases
         if: always()
         run: python3 scripts/ci_tests.py java services/analysis
@@ -51,7 +52,7 @@ jobs:
           name: analysis-checks
           path: |
             services/analysis/build/reports/
-            services/analysis/build/test-results/test/*.xml
+            services/analysis/build/test-results/*/*.xml
           if-no-files-found: error
           retention-days: 7
       - name: Link test results
