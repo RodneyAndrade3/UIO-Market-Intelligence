@@ -134,8 +134,12 @@ jobs:
               if [[ "$OWNER" == products-prices ]]; then prefix=PRICES; else prefix=SUPPLIERS; fi
               db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_USER=synthetic -e POSTGRES_PASSWORD=local-test postgres:17.7-alpine)
               trap 'docker rm -f "$db"' EXIT
-              for i in {1..40}; do
+              for attempt in {1..40}; do
                 docker exec "$db" pg_isready -h 127.0.0.1 -U synthetic && break
+                if (( attempt == 40 )); then
+                  echo "::error::PostgreSQL did not become ready after 40 attempts"
+                  exit 1
+                fi
                 sleep 1
               done
               port=$(docker port "$db" 5432/tcp | cut -d: -f2)
