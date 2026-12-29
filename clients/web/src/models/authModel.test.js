@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createAuthModel, messages } from './authModel.js';
+import { resolveNativeAccountEndpoint } from './accountEndpoint.js';
 
 const session = () => ({ access_token: 'isolated-client-test-token', expires_at: Math.floor(Date.now() / 1000) + 300 });
 const response = (status = 200) => ({ ok: status === 200, status, json: async () => ({ accountId: 'test-account', roles: ['STUDY_OWNER'] }) });
@@ -16,6 +17,47 @@ function fixture(initial = null) {
   return { auth, request, model, event: (event, value) => callback(event, value) };
 }
 afterEach(() => vi.useRealTimers());
+
+describe('native account endpoint', () => {
+  it.each([
+    undefined,
+    '',
+    'http://gateway.example.test',
+    '//gateway.example.test',
+    'https://name:secret@gateway.example.test',
+    'https://gateway.example.test/ui',
+    'https://gateway.example.test/?token=example',
+    'https://gateway.example.test/#fragment',
+  ])('rejects an invalid API origin (%s)', origin => {
+    expect(() => resolveNativeAccountEndpoint(origin)).toThrow(/VITE_API_ORIGIN/);
+  });
+
+  it('authenticates only after the HTTPS account check succeeds', async () => {
+    const f = fixture(session());
+    const accountEndpoint = resolveNativeAccountEndpoint('https://gateway.example.test/');
+    const model = createAuthModel(f.auth, f.request, globalThis, { accountEndpoint });
+    await model.start();
+    expect(f.request).toHaveBeenCalledWith('https://gateway.example.test/api/v1/account', {
+      headers: { Authorization: 'Bearer isolated-client-test-token' },
+      cache: 'no-store',
+      redirect: 'error',
+      credentials: 'omit',
+    });
+    expect(model.getSnapshot().status).toBe('authenticated');
+    model.stop();
+  });
+
+  it.each([undefined, 403])('keeps protected content hidden after a rejected request (%s)', async status => {
+    const f = fixture(session());
+    if (status === undefined) f.request.mockRejectedValue(new TypeError('Redirect was not followed'));
+    else f.request.mockResolvedValue(response(status));
+    const accountEndpoint = resolveNativeAccountEndpoint('https://gateway.example.test');
+    const model = createAuthModel(f.auth, f.request, globalThis, { accountEndpoint });
+    await model.start();
+    expect(model.getSnapshot()).toMatchObject({ status: 'anonymous', account: null });
+    model.stop();
+  });
+});
 
 describe('session boundary', () => {
   it('waits for OAuth completion and still requires MS-01 approval', async () => {
