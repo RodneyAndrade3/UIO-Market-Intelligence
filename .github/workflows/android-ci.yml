@@ -1,0 +1,73 @@
+name: Android CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+    paths:
+      - 'clients/mobile/**'
+      - 'clients/web/**'
+      - '.github/workflows/android-ci.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'clients/mobile/**'
+      - 'clients/web/**'
+      - '.github/workflows/android-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android debug build and packaged login
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.22.2'
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the shared client with synthetic endpoints
+        env:
+          VITE_API_ORIGIN: https://api.example.test
+          VITE_SUPABASE_URL: https://project.example.test
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_isolated_test_only
+        run: |
+          npm ci --prefix clients/web --no-audit --no-fund
+          npm ci --prefix clients/mobile --no-audit --no-fund
+          npm run sync --prefix clients/mobile
+      - name: Assemble and verify the application and instrumentation APKs
+        working-directory: clients/mobile/android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" verify app/build/outputs/apk/debug/app-debug.apk
+          "$signer" verify app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Compare the packaged login with the fresh web build
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          dist = Path(".local/native-client/dist")
+          bundle = dist / "index.html"
+          if "<title>UIO Market Intelligence</title>" not in bundle.read_text(encoding="utf-8"):
+              raise SystemExit("Missing login page")
+          files = [asset for asset in dist.rglob("*") if asset.is_file()]
+          if not any(asset.suffix == ".js" for asset in files):
+              raise SystemExit("Missing JavaScript bundle")
+          with ZipFile("clients/mobile/android/app/build/outputs/apk/debug/app-debug.apk") as apk:
+              for asset in files:
+                  entry = "assets/public/" + asset.relative_to(dist).as_posix()
+                  if apk.read(entry) != asset.read_bytes():
+                      raise SystemExit(f"Stale asset: {entry}")
+          print(f"Verified {len(files)} bundled login files")
+          PY
