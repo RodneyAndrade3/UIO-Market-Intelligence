@@ -283,28 +283,28 @@ semantic quality, merge strategy selection, issue relevance or application corre
 Those remain review responsibilities. Old nonconforming history newly introduced
 by a promotion fails unless it satisfies the exact historical checks above.
 
-## SCRUM-83 seven-service QA release
+## One task per QA pull request (SCRUM-85)
 
-While QA is at `fc83c7a26c3caac89bd6822fa1ee12fdd9692ef0`, the policy rejects a full
-`dev` promotion. That branch also contains MS-08 through MS-10 and their client changes.
-The following procedure is for the separately approved QA PR only.
+Keep MS-08 through MS-10 and their clients on dev. For each PR, branch from the
+current QA tip, make one linear commit with the exact PR title, and include one
+line `Dev source: <full SHA>` identifying the latest green Service CI push on dev.
+Review each PR separately. Never advance QA before its checks and human approval.
 
-1. Confirm the current dev tip has a successful Service CI push and keep its full SHA.
-2. Start `release/SCRUM-83-qa-ms01-ms07` at the exact local rehearsal
-   `aafdb08d0ce78b5405ccc837234a5852928cd111`. Its production code, contracts and clients
-   match #104. The seven subsequent commits add the reviewed delivery tooling and tests.
-3. Copy precisely the five paths in `sevenServiceRelease.policyFiles` from that dev SHA
-   into one linear child commit. Use `chore(SCRUM-83): promote MS-01 through MS-07 to qa`
-   for both its subject and the PR title. Include exactly one line `Dev source: <full SHA>`
-   in the PR body. The preview checks the live tips, all introduced commit subjects and the
-   entire Git tree including modes. Extra files, deletions and edits outside the overlay fail.
-4. Rerun validation after any change of dev or QA. Require all applicable workflows to pass
-   on the actual PR. Check deployment switches separately before a GitHub merge commit.
-   Approval for the policy change does not authorize a QA merge, deployment or release tag.
+1. At QA `fc83c7a`, copy only the four configured policy files from dev. Use
+   the branch and title in `qaTasks`.
+2. In `release/SCRUM-80-qa-deployment-opt-in`, use
+   `chore(SCRUM-80): require opt-in for QA deployment`. Replace only the
+   deploy-qa condition with the reviewed opt-in condition from #138.
+3. Replay the original dev PRs in order from #68 through #104, one PR per
+   source change. Use `release/SCRUM-40-qa-pr-68` and `chore(SCRUM-40): promote PR 68 to qa`
+   for the login, then substitute the corresponding issue key and PR number.
+   The preview compares both complete trees against the pinned dev history.
+   Preserve the four policy files and deployment guard, including when replaying
+   #80. The configured workflow blob pairs apply that same guard before and
+   after #80. Any missing, extra or edited path or mode fails validation.
 
-The exception is bound to this QA base and rehearsal. A changed candidate requires a new
-review. After the QA tip advances the exception cannot be reused. The cleanup job keeps
-branches whose delivery cannot be established through its normal direct promotion chain.
+Later tooling outside this reviewed history needs a separate policy review.
+The preview does not grant merge permissions, enable deployments or create tags.
 
 ## Trusted gate and proposed-policy preview
 

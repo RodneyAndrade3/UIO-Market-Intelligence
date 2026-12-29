@@ -6,19 +6,22 @@
   "maxHeaderLength": 100,
   "taskBase": "dev",
   "promotions": {"qa": "dev", "main": "qa"},
-  "sevenServiceRelease": {
+  "qaTasks": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",
-    "branch": "release/SCRUM-83-qa-ms01-ms07",
-    "title": "chore(SCRUM-83): promote MS-01 through MS-07 to qa",
+    "branch": "release/SCRUM-85-qa-policy",
+    "title": "chore(SCRUM-85): enable one task per QA pull request",
     "base": "fc83c7a26c3caac89bd6822fa1ee12fdd9692ef0",
-    "candidate": "aafdb08d0ce78b5405ccc837234a5852928cd111",
+    "lastSource": "b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d",
     "policyFiles": [
       ".github/commit-policy.json",
       ".github/scripts/commit-policy.cjs",
       ".github/scripts/commit-policy.test.cjs",
-      ".github/workflows/commit-policy-preview.yml",
-      ".github/workflows/README.md"
-    ]
+      ".github/workflows/commit-policy-preview.yml"
+    ],
+    "guardedServiceCI": {
+      "556a62500199903ddded484c2d854edbd9c4ffd2": "348f565056276142a3bdd740cc0018e8238269dd",
+      "05d584a70615d2b823335cc925b54ff1ad0d3d6d": "0a7914e032d7c66c5f9b615168e01175c0a25e84"
+    }
   },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
