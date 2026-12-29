@@ -28,3 +28,5 @@ The probe checks seven anonymous denials (401), the owner and outsider account b
 The gate checks the approved commit again before reporting success. `seven-acceptance.json` contains status and stage, plus the approved commit and aggregate load measurements on success. It omits response bodies, fixture IDs and credentials.
 
 Run the offline checks from the repository root with `python -m unittest discover -s scripts -p test_seven_qa_offline.py -v`. They use simulated responses and cannot grant QA acceptance.
+
+To exercise the same probe against disposable local services, run `python scripts/test_seven_local.py` with Java 25 and Docker. Use `--offline` with cached Gradle dependencies, or `--no-build` immediately after building all seven service JARs from the same checkout. The local harness creates two synthetic owners and studies, publishes approved synthetic evidence, prices and supplier data, and creates a survey. The probe then runs its read-only checks through the local gateway. The resulting `local-seven.json` in the printed test directory is local evidence only. Use `--output .local/ci/seven/load.json` to save sanitized metrics at a fixed CI path.
