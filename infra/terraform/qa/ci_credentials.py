@@ -9,9 +9,9 @@ def main():
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
         from qa_release_gate import require_approved_head
         scope = os.environ.get("QA_RELEASE_SCOPE")
-        if scope not in ("four", "ten"):
+        if scope not in ("four", "seven", "ten"):
             raise ValueError("Unknown manual release scope.")
-        require_approved_head(os.environ, ten=scope == "ten")
+        require_approved_head(os.environ, ten=scope == "ten", seven=scope == "seven")
     else:
         verify_context(os.environ)
     if any(not os.environ.get(k) for k in ('AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN')):

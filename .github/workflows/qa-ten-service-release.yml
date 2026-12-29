@@ -59,6 +59,7 @@ jobs:
       - name: Check request before any protected job
         env:
           ENABLED: ${{ vars.UIO_QA_TEN_ENABLED }}
+          SEVEN: ${{ vars.UIO_QA_SEVEN_ENABLED }}
           ALLOWED: ${{ inputs.allow_acceptance }}
           ACTION: ${{ inputs.operation }}
           STAGE: ${{ inputs.stage_run_id }}
@@ -69,6 +70,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/qa
           test "$GITHUB_SHA" = "$SHA"
           test "$ENABLED" = true
+          test "$SEVEN" != true
           test "$ALLOWED" = true
           case "$ACTION" in
             stage) test -z "$STAGE" ;;
@@ -219,7 +221,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && !cancelled() && needs.preflight.result == 'success' &&
       github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' && github.ref == 'refs/heads/qa' &&
-      vars.UIO_QA_TEN_ENABLED == 'true' && inputs.allow_acceptance &&
+      vars.UIO_QA_TEN_ENABLED == 'true' && vars.UIO_QA_SEVEN_ENABLED != 'true' && inputs.allow_acceptance &&
       ((inputs.operation == 'stage' && needs.journey.result == 'success' && needs.images.result == 'success') ||
        (inputs.operation != 'stage' && inputs.provisioned && inputs.stage_run_id != ''))
     runs-on: ubuntu-24.04
@@ -227,6 +229,7 @@ jobs:
     timeout-minutes: 110
     env:
       QA_RELEASE_SCOPE: ten
+      UIO_QA_SEVEN_ENABLED: ${{ vars.UIO_QA_SEVEN_ENABLED }}
       QA_ACTION: ${{ inputs.operation }}
       QA_STAGE_RUN_ID: ${{ inputs.stage_run_id }}
       QA_PROVISIONED: ${{ inputs.provisioned }}

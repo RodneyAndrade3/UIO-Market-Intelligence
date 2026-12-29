@@ -33,6 +33,22 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no longer the current"):
             gate.require_approved_head(self.env(), lambda _: {"object": {"sha": "f" * 40}})
 
+    def test_seven_dispatch_needs_its_own_scope_opt_in_and_protected_commit(self):
+        env = dict(self.env(), QA_RELEASE_SCOPE="seven", ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE="true",
+                   UIO_QA_SEVEN_ENABLED="true", UIO_QA_SEVEN_RELEASE_SHA=SHA, UIO_QA_TEN_RELEASE_SHA=SHA)
+        self.assertEqual(gate.require_approved_head(env, lambda _: {"object": {"sha": SHA}}, seven=True), SHA)
+        for change in ({"UIO_QA_SEVEN_RELEASE_SHA": ""}, {"UIO_QA_SEVEN_ENABLED": "false"},
+                       {"UIO_QA_TEN_ENABLED": "TRUE"}, {"ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE": "false"},
+                       {"QA_RELEASE_SCOPE": "four"}, {"GITHUB_REF": "refs/heads/dev"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gate.require_approved_head(dict(env, **change), lambda _: self.fail("unexpected API"), seven=True)
+        for flags in ({}, {"ten": True, "seven": True}):
+            with self.assertRaises(ValueError):
+                gate.require_approved_head(env, lambda _: self.fail("unexpected API"), **flags)
+        with self.assertRaises(ValueError):
+            gate.require_approved_head(dict(env, QA_RELEASE_SCOPE="ten", ALLOW_SYNTHETIC_TEN_ACCEPTANCE="true"),
+                                       lambda _: self.fail("unexpected API"), ten=True)
+
     def test_retired_lab_and_other_account_with_same_suffix_are_rejected(self):
         env = dict(self.env(), UIO_QA_RELEASE_MANIFEST_KEY=release.BASELINE,
                    UIO_QA_ACCOUNT_ID="000000004171", UIO_QA_RELEASE_BUCKET="uio-qa-recovery-fixture")
