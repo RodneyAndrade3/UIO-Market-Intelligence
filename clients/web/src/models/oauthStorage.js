@@ -7,7 +7,29 @@ export function createOAuthStorage(namespace, browserStorage, now = Date.now, do
     || key === `${storageKey}-flows-code-verifier`
     || (key.startsWith(`${storageKey}-flow-`) && key.endsWith('-code-verifier'));
   const persistedKey = key => `${namespace}-pkce${key.slice(storageKey.length)}`;
+  const verifierKey = `${storageKey}-code-verifier`;
+  let nextProvider;
+  // Attach the clicked provider to this tab's exact SDK verifier. New email
+  // verifiers overwrite the marker. Neither the URL nor user metadata supplies it.
+  const attempt = {
+    begin(provider) { nextProvider = provider; },
+    consume() {
+      nextProvider = undefined;
+      try {
+        const key = persistedKey(verifierKey);
+        const saved = JSON.parse(browserStorage?.getItem(key) ?? 'null');
+        if (!saved?.provider) return null;
+        const { value, expiresAt, provider } = saved;
+        // The SDK still needs the verifier for exchange, including invited users.
+        browserStorage.setItem(key, JSON.stringify({ value, expiresAt }));
+        if (typeof value === 'string' && value && expiresAt > now() && expiresAt <= now() + 600_000
+            && ['google', 'azure'].includes(provider)) return provider;
+      } catch { /* No enrollment when storage is unavailable. */ }
+      return null;
+    },
+  };
   return {
+    attempt,
     storageKey,
     storage: {
       getItem(key) {
@@ -22,7 +44,9 @@ export function createOAuthStorage(namespace, browserStorage, now = Date.now, do
       setItem(key, value) {
         if (!isVerifier(key)) { memory.set(key, value); return; }
         if (!browserStorage) throw new Error('OAuth redirect storage unavailable');
-        browserStorage.setItem(persistedKey(key), JSON.stringify({ value, expiresAt: now() + 600_000 }));
+        const provider = key === verifierKey ? nextProvider : undefined;
+        if (key === verifierKey) nextProvider = undefined;
+        browserStorage.setItem(persistedKey(key), JSON.stringify({ value, expiresAt: now() + 600_000, provider }));
       },
       removeItem(key) {
         memory.delete(key);
