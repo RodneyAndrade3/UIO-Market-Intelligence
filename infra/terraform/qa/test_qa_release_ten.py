@@ -288,6 +288,7 @@ class WorkflowBoundaries(unittest.TestCase):
                 self.assertNotIn("terraform apply", protected)
                 if scope == "ten":
                     self.assertIn("vars.UIO_QA_TEN_ENABLED == 'true'", protected)
+                    self.assertIn("vars.UIO_QA_SEVEN_ENABLED != 'true'", protected)
                     self.assertIn("needs.journey.result == 'success'", protected)
                     self.assertIn("needs.images.result == 'success'", protected)
                     for owner in deploy.OWNERS:
@@ -301,5 +302,6 @@ class WorkflowBoundaries(unittest.TestCase):
         condition = service.split("  deploy-qa:", 1)[1].split("    needs:", 1)[0]
         self.assertIn("needs.changes.outputs.qa-baseline-deploy == 'true' &&", condition)
         self.assertIn("vars.UIO_QA_BASELINE_AUTODEPLOY == 'true' && vars.UIO_QA_TEN_ENABLED != 'true'", condition)
+        self.assertIn("vars.UIO_QA_SEVEN_ENABLED != 'true'", condition)
         self.assertIn("github.ref == 'refs/heads/qa'", condition)
         self.assertIn("group: uio-qa-service-deployment", service)

@@ -21,11 +21,19 @@ def github(path):
         return json.load(response)
 
 
-def require_approved_head(env, api=github, *, ten=False):
-    approval = "UIO_QA_TEN_RELEASE_SHA" if ten else "UIO_QA_EXPANSION_RELEASE_SHA"
-    if ten and (env.get("QA_RELEASE_SCOPE") != "ten"
-                or env.get("ALLOW_SYNTHETIC_TEN_ACCEPTANCE") != "true"):
-        raise ValueError("The ten-service dispatch requires explicit acceptance approval.")
+def require_approved_head(env, api=github, *, ten=False, seven=False):
+    if seven and ten:
+        raise ValueError("Select one QA release scope.")
+    scope = "seven" if seven else "ten" if ten else "four"
+    approval = "UIO_QA_EXPANSION_RELEASE_SHA" if scope == "four" else f"UIO_QA_{scope.upper()}_RELEASE_SHA"
+    if env.get("QA_RELEASE_SCOPE", "four") != scope:
+        raise ValueError("QA dispatch scope mismatch.")
+    if scope != "four" and env.get(f"ALLOW_SYNTHETIC_{scope.upper()}_ACCEPTANCE") != "true":
+        raise ValueError(f"The {scope}-service dispatch requires explicit acceptance approval.")
+    if seven and (env.get("UIO_QA_SEVEN_ENABLED") != "true" or env.get("UIO_QA_TEN_ENABLED", "").lower() == "true"):
+        raise ValueError("Seven-service QA must be enabled exclusively.")
+    if ten and env.get("UIO_QA_SEVEN_ENABLED", "").lower() == "true":
+        raise ValueError("Ten-service dispatch is disabled during seven-service QA.")
     sha = env.get("GITHUB_SHA", "")
     if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or env.get("GITHUB_REF") != "refs/heads/qa"
