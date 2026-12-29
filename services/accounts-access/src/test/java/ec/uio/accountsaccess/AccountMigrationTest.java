@@ -103,11 +103,15 @@ class AccountMigrationTest {
         var subject = new java.util.concurrent.atomic.AtomicReference<>(identity.subject());
         var provider = new java.util.concurrent.atomic.AtomicReference<>(providerIdentity);
         var confirmed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var providerName = new java.util.concurrent.atomic.AtomicReference<>("email");
+        var created = new java.util.concurrent.atomic.AtomicReference<>("2026-01-02T12:00:00Z");
         server.createContext("/user", exchange -> {
             byte[] bytes = """
                     {"id":"%1$s","email":"owner@example.test","email_confirmed_at":%2$s,"is_anonymous":false,
-                    "identities":[{"provider":"email","user_id":"%1$s","id":"provider-subject","identity_id":"%3$s"}]}
-                    """.formatted(subject.get(), confirmed.get() ? "\"2026-01-02T12:00:00Z\"" : "null", provider.get())
+                    "created_at":"%5$s","identities":[{"provider":"%4$s","user_id":"%1$s","id":"provider-subject",
+                    "identity_id":"%3$s","identity_data":{"email":"owner@example.test","email_verified":true}}]}
+                    """.formatted(subject.get(), confirmed.get() ? "\"2026-01-02T12:00:00Z\"" : "null",
+                            provider.get(), providerName.get(), created.get())
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
@@ -128,6 +132,8 @@ class AccountMigrationTest {
                 "spring.main.banner-mode", "off"));
         isolated.put("uio.auth.user-uri", "http://127.0.0.1:" + server.getAddress().getPort() + "/user");
         isolated.put("uio.auth.email-enrollment", "true");
+        isolated.put("uio.auth.google-enrollment", "true");
+        isolated.put("uio.auth.enrollment-since", "2026-01-01T00:00:00Z");
         isolated.put("uio.auth.publishable-key", "sb_publishable_test_only");
         try (var app = new SpringApplicationBuilder(AccountsAccessApplication.class).initializers(application ->
                 application.getEnvironment().getPropertySources().addFirst(
@@ -176,6 +182,38 @@ class AccountMigrationTest {
                     HttpResponse.BodyHandlers.ofString());
             assertThat(account.statusCode()).isEqualTo(200);
             assertThat(account.body()).contains("STUDY_OWNER").doesNotContain("ADMIN", "OPERATOR", accountId.toString());
+
+            // Identical display email cannot attach a new identity to an approved owner.
+            var emailOwnerId = jdbc.queryForObject("SELECT account_id FROM accounts.external_identity WHERE subject=?",
+                    UUID.class, owner.subject());
+            for (String name : java.util.List.of("google")) {
+                providerName.set(name);
+                var external = new ExternalIdentity(identity.issuer(), UUID.randomUUID());
+                var authorization = "Bearer " + signedToken(key, external).serialize();
+                var signup = post.setHeader("Authorization", authorization).build();
+                var lookup = HttpRequest.newBuilder(accountUri).header("Authorization", authorization).build();
+                subject.set(external.subject());
+                provider.set(UUID.randomUUID());
+                created.set("2025-12-31T23:59:59Z");
+                assertThat(client.send(signup, discard).statusCode()).isEqualTo(403);
+                assertThat(client.send(lookup, discard).statusCode()).isEqualTo(401);
+                created.set("2026-01-02T12:00:00Z");
+                var attempt = client.sendAsync(signup, discard);
+                var replay = client.sendAsync(signup, discard);
+                assertThat(attempt.join().statusCode()).isEqualTo(204);
+                assertThat(replay.join().statusCode()).isEqualTo(204);
+                var result = client.send(lookup, HttpResponse.BodyHandlers.ofString());
+                assertThat(result.statusCode()).isEqualTo(200);
+                assertThat(result.body()).contains("STUDY_OWNER").doesNotContain("ADMIN", "OPERATOR", emailOwnerId.toString());
+                var id = jdbc.queryForObject("""
+                        SELECT account_id FROM accounts.external_identity JOIN accounts.approved_provider_identity
+                        USING (issuer,subject) WHERE issuer=? AND subject=? AND provider=? AND identity_id=?
+                        """, UUID.class, external.issuer(), external.subject(), name, provider.get());
+                assertThat(id).isNotEqualTo(emailOwnerId);
+                jdbc.update("UPDATE accounts.account SET active = FALSE WHERE id = ?", id);
+                assertThat(client.send(signup, discard).statusCode()).isEqualTo(403);
+                assertThat(client.send(lookup, discard).statusCode()).isEqualTo(401);
+            }
         } finally { server.stop(0); }
     }
 

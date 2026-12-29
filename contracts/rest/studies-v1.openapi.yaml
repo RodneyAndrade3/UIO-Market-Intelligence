@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: UIO Studies creation facade
   version: 1.0.0
-  description: Draft creation only. Geography fixtures are synthetic; no discovery or evidence validation.
+  description: Study drafts and optional verified owner enrollment. Geography fixtures are synthetic; no discovery or evidence validation.
 servers:
   - url: http://localhost:8080
 security:
@@ -11,8 +11,8 @@ paths:
   /api/v1/account/enrollment:
     post:
       operationId: enrollVerifiedOwner
-      summary: Activate a confirmed email identity as a study owner
-      description: Optional email enrollment, disabled by default. Uses the signed session and Supabase user endpoint. Accepts no role or identity parameters.
+      summary: Enroll a verified identity as a study owner
+      description: Provider-specific enrollment, disabled by default. Uses the signed session and Supabase user endpoint. Accepts no role or identity parameters.
       responses:
         '204': {description: Owner enrolled or identical enrollment replayed}
         '401': {description: Missing or invalid bearer}

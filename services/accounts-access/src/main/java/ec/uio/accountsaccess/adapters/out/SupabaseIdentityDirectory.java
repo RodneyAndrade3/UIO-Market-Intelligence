@@ -2,14 +2,18 @@ package ec.uio.accountsaccess.adapters.out;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import ec.uio.accountsaccess.adapters.in.security.AuthSettings;
+import ec.uio.accountsaccess.adapters.in.security.EnrollmentSettings;
 import ec.uio.accountsaccess.application.IdentityDirectory;
 import ec.uio.accountsaccess.application.ResolveAccount;
 import ec.uio.accountsaccess.domain.ExternalIdentity;
 import ec.uio.accountsaccess.domain.ProviderIdentity;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -46,18 +50,38 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
         }
     }
 
-    public ProviderIdentity confirmedEmail(ExternalIdentity identity, String bearer) {
+    public ProviderIdentity confirmedIdentity(ExternalIdentity identity, String bearer, EnrollmentSettings policy) {
         var user = fetch(identity, bearer);
         if (user.confirmedAt() == null || user.email() == null || user.email().isBlank()
                 || !Boolean.FALSE.equals(user.anonymous()) || user.identities().size() != 1) {
             throw new ResolveAccount.AccountUnavailable();
         }
         var source = user.identities().getFirst();
-        if (source == null || !"email".equals(source.provider()) || source.id() == null
-                || !identity.subject().equals(source.userId())) {
+        if (source == null || source.id() == null || !identity.subject().equals(source.userId())) {
             throw new ResolveAccount.AccountUnavailable();
         }
-        return new ProviderIdentity("email", source.id());
+        if (policy.emailEnabled() && "email".equals(source.provider())) {
+            return new ProviderIdentity("email", source.id());
+        }
+        if (policy.googleEnabled() && "google".equals(source.provider())
+                && verifiedSocialIdentity(user, source, policy.since())) {
+            return new ProviderIdentity("google", source.id());
+        }
+        throw new ResolveAccount.AccountUnavailable();
+    }
+
+    private static boolean verifiedSocialIdentity(ProviderUser user, ProviderUserIdentity source, Instant since) {
+        // Use only Supabase's identity record. User metadata and email equality cannot approve a linked identity.
+        if (since == null || !(user.createdAt() instanceof String createdAt)
+                || !(source.data() instanceof Map<?, ?> data)
+                || !Boolean.TRUE.equals(data.get("email_verified"))
+                || !user.email().equals(data.get("email"))) return false;
+        try {
+            var created = Instant.parse(createdAt);
+            return !created.isBefore(since) && !created.isAfter(Instant.now());
+        } catch (DateTimeParseException invalid) {
+            return false;
+        }
     }
 
     @Override
@@ -79,8 +103,10 @@ public final class SupabaseIdentityDirectory implements IdentityDirectory {
     // Auth's JSON `id` is the provider subject, not auth.identities.id.
     // Only `identity_id` is the UUID approved through the administrative channel.
     private record ProviderUserIdentity(String provider, @JsonProperty("identity_id") UUID id,
-                                        @JsonProperty("user_id") UUID userId) {}
+                                        @JsonProperty("user_id") UUID userId,
+                                        @JsonProperty("identity_data") Object data) {}
     private record ProviderUser(UUID id, List<ProviderUserIdentity> identities, String email,
-                                @JsonProperty("email_confirmed_at") java.time.Instant confirmedAt,
+                                @JsonProperty("email_confirmed_at") Instant confirmedAt,
+                                @JsonProperty("created_at") Object createdAt,
                                 @JsonProperty("is_anonymous") Boolean anonymous) {}
 }

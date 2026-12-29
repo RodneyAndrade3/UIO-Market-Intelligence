@@ -20,6 +20,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
   let stopped = false;
   let signedOut = false;
   let authReady = !options.initialization;
+  let callbackConsumed = false;
   const listeners = new Set();
   const publish = (next) => { state = next; listeners.forEach(listener => listener()); };
   const clearTimer = () => timers.clearTimeout(expiryTimer);
@@ -28,7 +29,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
-  async function checkSession(session, passwordLogin = false) {
+  async function checkSession(session, allowEnrollment = false) {
     if (stopped || signedOut) return;
     const current = ++generation;
     clearTimer();
@@ -43,8 +44,8 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       let response = await request(accountEndpoint, config);
       if (stopped || current !== generation) return;
       // MS-01 returns 401 when the signed user has no approved account yet.
-      // Neither a callback nor session restoration or refresh may create an owner.
-      if (response.status === 401 && passwordLogin && options.emailEnrollment) {
+      // MS-01 independently verifies provider, subject and account eligibility.
+      if (response.status === 401 && allowEnrollment) {
         const result = await request(accountEndpoint + '/enrollment', {
           ...config, method: 'POST', credentials: 'omit', redirect: 'error',
         });
@@ -94,16 +95,22 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       unsubscribe = () => data.subscription.unsubscribe();
       const initial = generation;
       try {
+        let googleSubject;
         if (options.initialization) {
           const initialized = await options.initialization;
           if (stopped || life !== lifecycle || initial !== generation) return;
           if (!initialized) return anonymous(messages.oauth);
+          if (!callbackConsumed && options.googleEnrollment === true && initialized.provider === 'google') {
+            googleSubject = initialized.subject;
+          }
+          callbackConsumed = true;
           authReady = true;
         }
         const { data: sessionData, error } = await auth.getSession();
         if (stopped || life !== lifecycle || initial !== generation) return;
+        const googleLogin = Boolean(googleSubject) && googleSubject === sessionData?.session?.user?.id;
         if (error) anonymous(messages.expired);
-        else await checkSession(sessionData.session);
+        else await checkSession(sessionData.session, googleLogin);
       } catch { if (!stopped && life === lifecycle && initial === generation) anonymous(messages.unavailable); }
     },
     stop() { stopped = true; ++lifecycle; ++authOperation; ++generation; clearTimer(); unsubscribe?.(); },
@@ -123,7 +130,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
             ? 'Revisa tus credenciales y confirma tu correo antes de ingresar.' : messages.invalid, previousSession);
           return;
         }
-        await checkSession(data.session, true);
+        await checkSession(data.session, options.emailEnrollment === true);
       } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable, previousSession); }
     },
     async signOut() {

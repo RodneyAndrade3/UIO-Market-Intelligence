@@ -26,8 +26,8 @@ public class OwnerEnrollment {
     }
 
     @Transactional
-    public void enroll(ExternalIdentity identity, ProviderIdentity email) {
-        if (!"email".equals(email.provider())) throw new ResolveAccount.AccountUnavailable();
+    public void enroll(ExternalIdentity identity, ProviderIdentity verified) {
+        if (!Set.of("email", "google").contains(verified.provider())) throw new ResolveAccount.AccountUnavailable();
         // Serialize first access for this subject. A conflicting provider ID also rolls back the new account.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
                 rs -> { }, identity.issuer() + "/" + identity.subject());
@@ -35,7 +35,7 @@ public class OwnerEnrollment {
         if (existing.isPresent()) {
             var account = existing.get();
             if (!account.canSignIn() || !account.roles().equals(Set.of(Account.Role.STUDY_OWNER))
-                    || !approvals.approved(identity).equals(Set.of(email))) {
+                    || !approvals.approved(identity).equals(Set.of(verified))) {
                 throw new ResolveAccount.AccountUnavailable();
             }
             return;
@@ -49,7 +49,7 @@ public class OwnerEnrollment {
         jdbc.update("INSERT INTO accounts.account_role(account_id,role) VALUES (?, 'STUDY_OWNER')", id);
         jdbc.update("""
                 INSERT INTO accounts.approved_provider_identity(issuer,subject,provider,identity_id)
-                VALUES (?,?,'email',?)
-                """, identity.issuer(), identity.subject(), email.id());
+                VALUES (?,?,?,?)
+                """, identity.issuer(), identity.subject(), verified.provider(), verified.id());
     }
 }

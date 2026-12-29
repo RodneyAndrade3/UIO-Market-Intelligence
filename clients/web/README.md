@@ -34,8 +34,8 @@ refresh token (`scope: local`). If the network fails, the UI reports that remote
 revocation is unconfirmed and allows retry. Supabase access JWTs remain valid until
 expiry, bounded by MS-01's 15-minute lifetime check; sign-out does not claim immediate
 global JWT revocation. The application never writes session tokens to URLs, logs
-or browser storage. The custom SDK storage adapter persists only PKCE verifiers
-and their flow index in this tab's `sessionStorage`, with a ten-minute deadline.
+or browser storage. The custom SDK storage adapter persists PKCE verifiers,
+their flow index and an optional one-use provider marker in this tab's `sessionStorage`, with a ten-minute deadline.
 It does not persist access/refresh tokens. A unique SDK storage key per document
 also prevents session broadcasts between documents. The authorization code is
 exchanged once outside React effects, then discarded; callback parameters are
@@ -117,7 +117,18 @@ Email verification happens at the provider. On return the web app removes the
 query and fragment and asks the user to sign in explicitly. No code exchange
 or automatic login occurs on this route. A link opened on another device does
 not require transferring session tokens. Users can go back to the native app
-and log in after confirming. The client tries enrollment only after password
+and log in after confirming. The email flow tries enrollment only after password
 login returns a signed session and the account lookup responds 401. Access
 requires a successful account lookup, including after an enrollment replay.
 Provider OAuth and invitation callbacks keep their existing separate routes.
+
+### Optional Google enrollment on web (SCRUM-60)
+
+Enable `VITE_GOOGLE_ENROLLMENT=true` only after MS-01 supports Google enrollment
+and the Supabase Google provider and exact web callback have been approved.
+The flag defaults to off and does not enable native OAuth. The provider marker
+expires with the PKCE verifier in this tab. A successful exchange for that
+attempt and the same Supabase subject allows a single enrollment request if
+the account lookup returns 401. MS-01 decides identity and permissions. The
+client checks the account again after 204. Microsoft, unmatched callbacks,
+restored sessions and refresh events retain the existing approval check.
