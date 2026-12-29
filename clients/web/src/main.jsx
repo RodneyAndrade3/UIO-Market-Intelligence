@@ -22,15 +22,16 @@ try {
   accountEndpoint = native ? resolveNativeAccountEndpoint(import.meta.env.VITE_API_ORIGIN) : undefined;
   client = createConfiguredClient();
 } catch { client = null; }
+const microsoftEnrollment = !native && import.meta.env.VITE_MICROSOFT_ENROLLMENT === 'true';
 const googleEnrollment = !native && import.meta.env.VITE_GOOGLE_ENROLLMENT === 'true';
 const initialization = client ? initializeOAuth(client.auth, callback, client.attempt) : null;
 callback = null;
 const register = client && createRegistration(client.auth, redirect);
 const model = client ? createAuthModel(client.auth, fetch, globalThis, {
-  initialization, accountEndpoint, googleEnrollment, emailEnrollment: Boolean(register), emailNotice,
+  initialization, accountEndpoint, googleEnrollment, microsoftEnrollment, emailEnrollment: Boolean(register), emailNotice,
 }) : null;
 const oauth = client && !native ? createOAuthModel(client.auth, {
-  attempt: googleEnrollment ? client.attempt : undefined,
+  attempt: googleEnrollment || microsoftEnrollment ? client.attempt : undefined,
   url: import.meta.env.VITE_SUPABASE_URL, key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 }) : null;
 const invitationModel = client && invitation ? createInvitationModel(client.auth, invitation) : null;
