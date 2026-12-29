@@ -85,3 +85,20 @@ adds real Chromium navigation against an isolated signed synthetic provider and 
 packaged services. Screenshots and JUnit distinguish browser login/protected-view
 checks from REST creation, which has no web screen yet. Playwright is exactly locked
 as development tooling. This does not replace real provider/institutional acceptance.
+
+## Native build
+
+Run `npm run build:native` from `clients/web` to build the shared UI into
+`.local/native-client/dist/` at the repository root. In addition to the public
+Supabase settings, set `VITE_API_ORIGIN` to the HTTPS origin of the API gateway
+that exposes MS-01. The gateway must allow the actual Android and Windows origins
+and the Authorization header in CORS. The build rejects a missing or invalid
+API origin. The account check sends the token only to that HTTPS URL, with
+cross-origin cookies and redirects disabled. A successful Supabase sign-in
+still requires MS-01 authorization before the protected view appears.
+
+Native mode currently supports sign-in with invited accounts whose passwords
+have already been set. Users accept invitations in the web client. Google and
+Microsoft buttons are enabled in the web build where configured. The native
+shells need platform-specific external-browser PKCE callbacks before they
+can offer provider sign-in.

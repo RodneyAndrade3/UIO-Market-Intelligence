@@ -9,6 +9,8 @@ export const messages = Object.freeze({
 
 // Tokens stay inside the model and travel only in an Authorization header to MS-01.
 export function createAuthModel(auth, request = fetch, timers = globalThis, options = {}) {
+  const accountEndpoint = options.accountEndpoint ?? '/api/v1/account';
+  const transport = options.accountEndpoint ? { redirect: 'error', credentials: 'omit' } : {};
   let state = { status: 'loading', account: null, message: '', canSignOut: false };
   let generation = 0;
   let authOperation = 0;
@@ -34,7 +36,8 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     if (!session.expires_at || session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
     publish({ status: 'loading', account: null, message: '', canSignOut: true });
     try {
-      const response = await request('/api/v1/account', {
+      const response = await request(accountEndpoint, {
+        ...transport,
         headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
       });
       if (stopped || current !== generation) return;
