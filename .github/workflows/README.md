@@ -257,7 +257,7 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   Existing commits already reachable from the target branch are outside the range.
 - Squash task PRs using the validated title. The final merge dialog is still subject
   to review; a future, manually edited squash message cannot be checked by a PR event.
-- Direct promotions are only same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
+- Outside the reserved QA baseline below, direct promotions are same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
   title form is `chore(SCRUM-N): promote dev to qa` or
   `chore(SCRUM-N): promote qa to main`. The key identifies the coordinating Jira task;
   promoted commits retain their own task keys. Use a GitHub merge commit, without
@@ -270,6 +270,10 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   PR #35 used a custom merge message before this rule was applied to its history.
   The policy pins its repository, SHA, PR, refs, title, and full message. The same
   signature and parent checks still apply.
+- The signed GitHub squash of #104 at `b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d` carries a 95-character
+  title followed by the GitHub suffix ` (#104)`. For that exact commit in a promotion, verify the
+  merged PR, its original title and the signature before checking the title without the suffix.
+  All new subjects retain the 100-character limit.
 - Reverts use `revert(SCRUM-N): subject`. Rewrite the automatic `Revert "..."`
   subject (for example, use `git revert --no-commit` followed by a Conventional
   commit). The generated body may be retained. There is no blanket revert exemption.
@@ -277,7 +281,30 @@ The versioned source is `.github/commit-policy.json`; both workflows use
 The policy checks syntax and key consistency, not Jira existence, English grammar,
 semantic quality, merge strategy selection, issue relevance or application correctness.
 Those remain review responsibilities. Old nonconforming history newly introduced
-by a promotion fails; there is no legacy-history allowlist.
+by a promotion fails unless it satisfies the exact historical checks above.
+
+## SCRUM-83 seven-service QA release
+
+While QA is at `fc83c7a26c3caac89bd6822fa1ee12fdd9692ef0`, the policy rejects a full
+`dev` promotion. That branch also contains MS-08 through MS-10 and their client changes.
+The following procedure is for the separately approved QA PR only.
+
+1. Confirm the current dev tip has a successful Service CI push and keep its full SHA.
+2. Start `release/SCRUM-83-qa-ms01-ms07` at the exact local rehearsal
+   `aafdb08d0ce78b5405ccc837234a5852928cd111`. Its production code, contracts and clients
+   match #104. The seven subsequent commits add the reviewed delivery tooling and tests.
+3. Copy precisely the five paths in `sevenServiceRelease.policyFiles` from that dev SHA
+   into one linear child commit. Use `chore(SCRUM-83): promote MS-01 through MS-07 to qa`
+   for both its subject and the PR title. Include exactly one line `Dev source: <full SHA>`
+   in the PR body. The preview checks the live tips, all introduced commit subjects and the
+   entire Git tree including modes. Extra files, deletions and edits outside the overlay fail.
+4. Rerun validation after any change of dev or QA. Require all applicable workflows to pass
+   on the actual PR. Check deployment switches separately before a GitHub merge commit.
+   Approval for the policy change does not authorize a QA merge, deployment or release tag.
+
+The exception is bound to this QA base and rehearsal. A changed candidate requires a new
+review. After the QA tip advances the exception cannot be reused. The cleanup job keeps
+branches whose delivery cannot be established through its normal direct promotion chain.
 
 ## Trusted gate and proposed-policy preview
 
@@ -313,8 +340,9 @@ an older pending run with the newest one. Only a successful current-head check
 should satisfy branch protection. As with any asynchronous PR check, an edit has
 an event-to-run delay; review the latest run after editing the title.
 
-`commit-policy-preview.yml` runs the proposed policy and tests from the PR head
-with read-only permissions. It reports **`Commit policy preview`**, runs on the
+`commit-policy-preview.yml` uses read-only permissions. QA PRs read the policy from dev.
+Main batches read it from QA. Other PRs use the proposed policy from their head.
+It reports **`Commit policy preview`**, runs on the
 same PR activities, and never publishes the authoritative check. It permits
 review of policy changes before trusting them. GitHub may skip this ordinary
 `pull_request` preview for skip directives or merge conflicts; it is not the

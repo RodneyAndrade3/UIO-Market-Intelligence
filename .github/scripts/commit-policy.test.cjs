@@ -280,6 +280,110 @@ test('a validator process exits nonzero for an invalid history and zero after co
   assert.equal(result.status, 0, result.stderr);
 });
 
+const seven = policy.sevenServiceRelease;
+const devSha = sha(80);
+const originalTitle = 'feat(SCRUM-30): add survey management and private participation across web, Android and Windows';
+
+function sevenFixture() {
+  const pr = pull({title: seven.title, body: 'Dev source: ' + devSha,
+    base: {...promotion().base, sha: seven.base}, head: {...pull().head, ref: seven.branch}});
+  const survey = commit(99, originalTitle + ' (#104)');
+  survey.sha = 'b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d';
+  survey.committer = {login: 'web-flow'};
+  survey.commit.verification = {verified: true};
+  const previous = {...promotion(), merged: true, title: originalTitle, merge_commit_sha: survey.sha,
+    base: {...pull().base}};
+  const candidate = {...commit(2, 'test(SCRUM-83): verify the local release'), sha: seven.candidate};
+  const overlay = {...commit(1, seven.title), parents: [{sha: seven.candidate}]};
+  const history = fixture([survey, candidate, overlay], pr, {merged: previous, mergedNumber: 104});
+  const refs = {qa: seven.base, dev: devSha};
+  const green = {head_sha: devSha, head_branch: 'dev', head_repository: {full_name: repository},
+    event: 'push', status: 'completed', conclusion: 'success', path: '.github/workflows/service-ci.yml'};
+  const blob = (path, id) => ({path, mode: '100644', type: 'blob', sha: sha(id)});
+  const release = ['services/surveys/server', 'clients/web/app', 'clients/desktop/app',
+    'clients/mobile/app', 'contracts/surveys.proto', '.github/workflows/service-ci.yml'].map(blob);
+  const policyFiles = seven.policyFiles.map((path, i) => blob(path, i + 100));
+  const head = structuredClone([...release, ...policyFiles]);
+  const trees = new Map([[seven.candidate, {tree: release, truncated: false}],
+    [pr.head.sha, {tree: head, truncated: false}],
+    [devSha, {tree: [...policyFiles, blob('services/analysis/app', 70)], truncated: false}]]);
+  const api = async path => {
+    if (path.startsWith('/git/ref/heads/')) return {object: {sha: refs[path.split('/').at(-1)]}};
+    if (path.startsWith('/actions/workflows/service-ci.yml/runs?')) return {workflow_runs: [green]};
+    if (path.startsWith('/git/commits/')) return {tree: {sha: path.split('/').at(-1)}};
+    if (path.startsWith('/git/trees/')) return trees.get(path.split('/').at(-1).split('?')[0]);
+    return history.api(path);
+  };
+  return {pr, api, head, refs, green, survey, previous, overlay, trees};
+}
+
+test('only the exact seven-service candidate plus approved policy files can replace the full dev promotion', async () => {
+  const {api, pr} = sevenFixture();
+  assert.match(await validatePull(api, pr, repository), /seven-service/);
+  assert.throws(() => pullContext({...promotion(), base: pr.base}, repository), /reserved/);
+  assert.throws(() => pullContext({...pr, base: promotion('main').base}, repository));
+  assert.throws(() => pullContext({...pr, base: pull().base}, repository));
+  assert.throws(() => pullContext({...pr, head: {...pr.head, ref: seven.branch + '-extra'}}, repository));
+  assert.throws(() => pullContext({...pr, head: {...pr.head, repo: {full_name: 'other/fork'}}}, repository));
+  assert.throws(() => pullContext({...pr, base: {...pr.base, sha: sha(9)}}, repository));
+  assert.throws(() => pullContext({...pr, title: promotion().title}, repository));
+  for (const body of ['', pr.body + '\n' + pr.body, 'Dev source: dev', 'Dev source: ' + sha(2) + '/bad']) {
+    assert.throws(() => pullContext({...pr, body}, repository), /Dev source/);
+  }
+});
+
+for (const [name, mutate] of Object.entries({
+  'moved QA': f => { f.refs.qa = sha(7); },
+  'moved dev': f => { f.refs.dev = sha(7); },
+  'wrong parent': f => { f.overlay.parents[0].sha = sha(7); },
+  'extra parent': f => { f.overlay.parents.push({sha: devSha}); },
+  'wrong policy commit title': f => { f.overlay.commit.message = 'chore(SCRUM-84): other change'; },
+  'unverified run': f => { f.green.conclusion = 'failure'; },
+  'different CI head': f => { f.green.head_sha = sha(7); },
+  'PR instead of push': f => { f.green.event = 'pull_request'; },
+  'other repository': f => { f.green.head_repository.full_name = 'other/fork'; },
+  'truncated candidate': f => { f.trees.get(seven.candidate).truncated = true; },
+  'truncated release': f => { f.trees.get(f.pr.head.sha).truncated = true; },
+  'policy missing on dev': f => { f.trees.get(devSha).tree.shift(); },
+  'policy not from dev': f => { f.head.at(-1).sha = sha(8); },
+  'unreviewed permissions': f => { f.head[0].mode = '100755'; },
+  'extra service': f => { f.head.push(f.trees.get(devSha).tree.at(-1)); },
+  'removed file': f => { f.head.shift(); },
+  'renamed path': f => { f.head[0].path = 'services/reports/app'; },
+  'web client': f => { f.head[1].sha = sha(8); },
+  'desktop client': f => { f.head[2].sha = sha(8); },
+  'mobile client': f => { f.head[3].sha = sha(8); },
+  'contract': f => { f.head[4].sha = sha(8); },
+  'CI workflow': f => { f.head[5].sha = sha(8); },
+  'unsigned #104': f => { f.survey.commit.verification.verified = false; },
+  'wrong #104 merge': f => { f.previous.merge_commit_sha = sha(9); },
+  'wrong #104 title': f => { f.previous.title += ' edited'; },
+  'other long header': f => { f.survey.sha = sha(123); },
+})) {
+  test('seven-service promotion rejects ' + name, async () => {
+    const f = sevenFixture();
+    mutate(f);
+    await assert.rejects(validatePull(f.api, f.pr, repository),
+      /advanced|one release commit|green Service CI|complete commit tree|invalid dev policy|complete release tree|signed squash|at most 100/);
+  });
+}
+
+test('later promotions verify the signed seven-service merge and its exact parents', async () => {
+  const {pr} = sevenFixture();
+  const {merge} = mergeFixture();
+  pr.state = 'closed';
+  pr.merged = true;
+  pr.merge_commit_sha = merge.sha;
+  pr.head.sha = sha(77);
+  merge.parents = [{sha: seven.base}, {sha: pr.head.sha}];
+  merge.commit.message = 'Merge pull request #9 from RodneyAndrade3/' + seven.branch + '\n\n' + seven.title;
+  const main = promotion('main');
+  const api = fixture([merge], main, {merged: pr}).api;
+  await validatePull(api, main, repository);
+  merge.parents[1].sha = sha(93);
+  await assert.rejects(validatePull(api, main, repository), /parents/);
+});
+
 const qaSnapshot = sha(50);
 
 function mainBatch() {
