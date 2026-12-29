@@ -102,3 +102,22 @@ have already been set. Users accept invitations in the web client. Google and
 Microsoft buttons are enabled in the web build where configured. The native
 shells need platform-specific external-browser PKCE callbacks before they
 can offer provider sign-in.
+
+## Optional email registration (SCRUM-59)
+
+The invitation-only UI remains the default. Enable `VITE_EMAIL_REGISTRATION=true`
+only with email confirmation required in Supabase, a working HTTPS route for
+`POST /api/v1/account/enrollment` and SCRUM-58 enabled in MS-01. Allowlist the
+exact web URL ending in `/access/confirmed` in the matching Supabase project.
+Serve the web application on that route. For native builds, also supply
+`VITE_REGISTRATION_WEB_ORIGIN` as the HTTPS origin of the matching web login.
+Plain HTTP is accepted only on the local development web origin.
+
+Email verification happens at the provider. On return the web app removes the
+query and fragment and asks the user to sign in explicitly. No code exchange
+or automatic login occurs on this route. A link opened on another device does
+not require transferring session tokens. Users can go back to the native app
+and log in after confirming. The client tries enrollment only after password
+login returns a signed session and the account lookup responds 401. Access
+requires a successful account lookup, including after an enrollment replay.
+Provider OAuth and invitation callbacks keep their existing separate routes.
