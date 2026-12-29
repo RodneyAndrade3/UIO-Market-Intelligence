@@ -6,6 +6,20 @@
   "maxHeaderLength": 100,
   "taskBase": "dev",
   "promotions": {"qa": "dev", "main": "qa"},
+  "sevenServiceRelease": {
+    "repository": "RodneyAndrade3/UIO-Market-Intelligence",
+    "branch": "release/SCRUM-83-qa-ms01-ms07",
+    "title": "chore(SCRUM-83): promote MS-01 through MS-07 to qa",
+    "base": "fc83c7a26c3caac89bd6822fa1ee12fdd9692ef0",
+    "candidate": "aafdb08d0ce78b5405ccc837234a5852928cd111",
+    "policyFiles": [
+      ".github/commit-policy.json",
+      ".github/scripts/commit-policy.cjs",
+      ".github/scripts/commit-policy.test.cjs",
+      ".github/workflows/commit-policy-preview.yml",
+      ".github/workflows/README.md"
+    ]
+  },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",
