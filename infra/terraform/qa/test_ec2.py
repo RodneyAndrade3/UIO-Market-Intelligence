@@ -77,6 +77,48 @@ class OwnerBundleChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 expansion.gateway_environment(changed)
 
+    def test_commercial_clients_require_the_reviewed_private_domain_and_gateway(self):
+        spec = importlib.util.spec_from_file_location('commercial', ROOT / 'runtime-ec2/accounts_commercial.py')
+        commercial = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, accounts_expansion=expansion):
+            spec.loader.exec_module(commercial)
+        cfg = config('accounts-access')
+        cfg['expansion_gateway'] = dict(geography_hostname='geography-competition.uio-qa.internal',
+                                        evidence_hostname='sources-evidence.uio-qa.internal', callback_enabled=True)
+        targets = dict(prices_hostname='products-prices.uio-qa.internal',
+                       suppliers_hostname='suppliers-quotes.uio-qa.internal')
+        launch = expansion.connect_gateways(commercial.commercial_command(lambda *_: ['docker', 'run', 'image']))
+        for invalid in [None, {}, dict(targets, prices_hostname='products-prices.other.internal'),
+                        dict(targets, suppliers_hostname='public.example'), dict(targets, extra='host')]:
+            with self.assertRaises(ValueError):
+                launch(dict(cfg, commercial_gateway=invalid), None)
+        args = launch(dict(cfg, commercial_gateway=targets), None)
+        self.assertFalse(any("SURVEYS" in arg for arg in args))
+        for invalid in [None, {}, {"hostname": "surveys.other.internal"}, {"hostname": "public.example"}]:
+            with self.assertRaises(ValueError):
+                launch(dict(cfg, commercial_gateway=targets, survey_gateway=invalid), None)
+        args = launch(dict(cfg, commercial_gateway=targets, survey_gateway={"hostname": "surveys.uio-qa.internal"}), None)
+        self.assertIn("UIO_SURVEYS_ENABLED=true", args)
+        self.assertIn("UIO_SURVEYS_HOST=surveys.uio-qa.internal", args)
+        self.assertIn("UIO_SURVEYS_PORT=9091", args)
+        self.assertNotIn("UIO_AUDIT_ENABLED=true", args)
+        cfg.update(commercial_gateway=targets, survey_gateway={"hostname": "surveys.uio-qa.internal"})
+        peers = {"analysis": "ANALYSIS", "reports": "REPORTS", "audit-retention": "AUDIT"}
+        routes = {name: name + ".uio-qa.internal" for name in peers}
+        for bad in ({}, {**routes, "reports": "public.example"}, {**routes, "other": "db.uio-qa.internal"}):
+            with self.assertRaises(ValueError):
+                launch(dict(cfg, ten_gateway=bad), None)
+        args = launch(dict(cfg, ten_gateway=routes), None)
+        for owner, key in peers.items():
+            self.assertIn(f"UIO_{key}_ENABLED=true", args)
+            self.assertIn(f"UIO_{key}_HOST={routes[owner]}", args)
+            self.assertIn(f"UIO_{key}_PORT=9091", args)
+        self.assertEqual(args[-1], 'image')
+        for key, service in [('PRICES', 'products-prices'), ('SUPPLIERS', 'suppliers-quotes'),
+                             ('EVIDENCE', 'sources-evidence'), ('GEOGRAPHY', 'geography-competition')]:
+            self.assertIn(f'UIO_{key}_HOST={service}.uio-qa.internal', args)
+            self.assertIn(f'UIO_{key}_PORT=9091', args)
+
     def test_both_owner_contracts_accept_the_explicit_runtime_db_placeholder(self):
         for owner in ('accounts-access', 'studies'):
             host.validate_bundle(bundle(owner), config(owner))
