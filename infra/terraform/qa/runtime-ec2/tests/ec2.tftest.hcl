@@ -10,37 +10,37 @@ override_data {
 override_data {
   target = data.aws_iam_instance_profile.application["accounts-access"]
   values = {
-    name     = "qa-accounts", arn = "arn:aws:iam::000000002681:instance-profile/qa-accounts"
-    role_arn = "arn:aws:iam::000000002681:role/qa-accounts"
+    name     = "qa-accounts", arn = "arn:aws:iam::000000003748:instance-profile/qa-accounts"
+    role_arn = "arn:aws:iam::000000003748:role/qa-accounts"
   }
 }
 override_data {
   target = data.aws_iam_instance_profile.application["studies"]
   values = {
-    name     = "qa-studies", arn = "arn:aws:iam::000000002681:instance-profile/qa-studies"
-    role_arn = "arn:aws:iam::000000002681:role/qa-studies"
+    name     = "qa-studies", arn = "arn:aws:iam::000000003748:instance-profile/qa-studies"
+    role_arn = "arn:aws:iam::000000003748:role/qa-studies"
   }
 }
 variables {
   environment         = "qa"
   qa_stage            = "partial"
-  expected_account_id = "000000002681"
+  expected_account_id = "000000003748"
   owner               = "fixture"
   network_cidr        = "10.42.0.0/16"
   private_domain      = "uio-qa.internal"
   host_ami            = "ami-00000000000000000"
-  data_key_arn        = "arn:aws:kms:us-east-1:000000002681:key/test"
+  data_key_arn        = "arn:aws:kms:us-east-1:000000003748:key/test"
   instance_profiles   = { accounts-access = "qa-accounts", studies = "qa-studies" }
   app_digests         = { for owner in ["accounts-access", "studies"] : owner => "sha256:${sha256(owner)}" }
   application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
-    arn        = "arn:aws:secretsmanager:us-east-1:000000002681:secret:uio/qa/${owner}-fixture"
+    arn        = "arn:aws:secretsmanager:us-east-1:000000003748:secret:uio/qa/${owner}-fixture"
     version_id = "00000000-0000-4000-8000-000000000001"
   } }
   recovery = { for owner in ["accounts-access", "studies"] : owner => {
     snapshot_arn = null, final_snapshot_name = "uio-qa-${owner}-fixture"
   } }
   qa_public_hostname       = "qa.example.invalid"
-  listener_certificate_arn = "arn:aws:acm:us-east-1:000000002681:certificate/fixture"
+  listener_certificate_arn = "arn:aws:acm:us-east-1:000000003748:certificate/fixture"
   qa_auth = {
     issuer   = "https://identity.example.invalid/auth/v1", jwks_uri = "https://identity.example.invalid/auth/v1/.well-known/jwks.json"
     audience = "authenticated", user_uri = "https://identity.example.invalid/auth/v1/user"
@@ -210,7 +210,7 @@ run "reject_wrong_owner_secret" {
   command = plan
   variables {
     application_secrets = { for owner in ["accounts-access", "studies"] : owner => {
-      arn        = "arn:aws:secretsmanager:us-east-1:000000002681:secret:uio/qa/studies-crossed"
+      arn        = "arn:aws:secretsmanager:us-east-1:000000003748:secret:uio/qa/studies-crossed"
       version_id = "00000000-0000-4000-8000-000000000001"
     } }
   }
@@ -244,15 +244,15 @@ run "academy_infrastructure_precedes_application_release" {
   override_data {
     target = data.aws_iam_instance_profile.application["accounts-access"]
     values = {
-      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000002681:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000002681:role/LabRole"
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000003748:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000003748:role/LabRole"
     }
   }
   override_data {
     target = data.aws_iam_instance_profile.application["studies"]
     values = {
-      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000002681:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000002681:role/LabRole"
+      name     = "LabInstanceProfile", arn = "arn:aws:iam::000000003748:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000003748:role/LabRole"
     }
   }
   assert {
@@ -272,12 +272,12 @@ run "reject_arbitrary_shared_academy_identity" {
 run "only_studies_can_opt_in_to_private_broker_delivery" {
   command = plan
   variables {
-    studies_broker_security_group_id = "sg-00000000268100001"
+    studies_broker_security_group_id = "sg-00000000374800001"
     enable_studies_broker_delivery   = true
   }
   override_resource {
     target = aws_vpc.qa
-    values = { id = "vpc-00000000268100001" }
+    values = { id = "vpc-00000000374800001" }
   }
   override_resource {
     target          = aws_db_instance.owned["studies"]
@@ -292,8 +292,8 @@ run "only_studies_can_opt_in_to_private_broker_delivery" {
   override_data {
     target = data.aws_security_group.studies_brokers[0]
     values = {
-      id     = "sg-00000000268100001"
-      vpc_id = "vpc-00000000268100001"
+      id     = "sg-00000000374800001"
+      vpc_id = "vpc-00000000374800001"
       tags   = { Project = "UIO-Market-Intelligence", Environment = "qa", Service = "brokers" }
     }
   }
@@ -313,7 +313,7 @@ run "only_studies_can_opt_in_to_private_broker_delivery" {
       toset([for rule in aws_vpc_security_group_egress_rule.studies_brokers : rule.from_port]) == toset([9093, 5671]) &&
       alltrue([for rule in aws_vpc_security_group_egress_rule.studies_brokers :
         rule.from_port == rule.to_port && rule.ip_protocol == "tcp" &&
-        rule.referenced_security_group_id == "sg-00000000268100001"
+        rule.referenced_security_group_id == "sg-00000000374800001"
       ])
     )
     error_message = "MS-02 can connect only to the two approved private TLS listeners."
@@ -341,6 +341,11 @@ run "seven_service_https_facade" {
   }
   assert {
     condition = (
+      output.qa_seven_gateway.expected_account_id == "000000003748" &&
+      output.qa_seven_gateway.enable_qa_four_service_gateway && output.qa_ten_gateway == null &&
+      !contains(keys(local.boot_config.accounts-access), "ten_gateway") &&
+      length(aws_instance.application) == 2 && length(aws_db_instance.owned) == 2 &&
+      alltrue([for spec in values(local.api_routes) : !can(regex("/(analysis|reports|audit)/", spec.path))]) &&
       local.boot_config.accounts-access.survey_gateway.hostname == "surveys.uio-qa.internal" &&
       !contains(keys(local.boot_config.studies), "survey_gateway") &&
       length(aws_lb_listener_rule.api) == length(local.api_routes) &&
@@ -370,7 +375,7 @@ run "ten_service_https_facade" {
   }
   assert {
     condition = (
-      output.qa_ten_gateway.expected_account_id == "000000002681" &&
+      output.qa_seven_gateway == null && output.qa_ten_gateway.expected_account_id == "000000003748" &&
       local.boot_config.accounts-access.ten_gateway == {
         analysis = "analysis.uio-qa.internal", reports = "reports.uio-qa.internal", audit-retention = "audit-retention.uio-qa.internal"
       } &&

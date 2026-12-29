@@ -2,7 +2,7 @@ mock_provider "aws" {
   override_during = plan
 
   mock_data "aws_caller_identity" {
-    defaults = { account_id = "000000002681" }
+    defaults = { account_id = "000000003748" }
   }
   mock_data "aws_route53_zone" {
     defaults = { zone_id = "Z123EXPANSION000" }
@@ -21,25 +21,25 @@ mock_provider "aws" {
   }
   mock_data "aws_iam_instance_profile" {
     defaults = {
-      arn      = "arn:aws:iam::000000002681:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000002681:role/LabRole"
+      arn      = "arn:aws:iam::000000003748:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000003748:role/LabRole"
     }
   }
   mock_resource "aws_db_instance" {
     defaults = {
       address            = "uio-qa-fixture.abcdef.us-east-1.rds.amazonaws.com"
       port               = 5432
-      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-1:000000002681:secret:rds-fixture" }]
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-1:000000003748:secret:rds-fixture" }]
     }
   }
   mock_resource "aws_instance" {
     defaults = { id = "i-00000000000000001", private_ip = "10.42.10.100" }
   }
   mock_resource "aws_ecr_repository" {
-    defaults = { repository_url = "000000002681.dkr.ecr.us-east-1.amazonaws.com/uio/qa/fixture" }
+    defaults = { repository_url = "000000003748.dkr.ecr.us-east-1.amazonaws.com/uio/qa/fixture" }
   }
   mock_resource "aws_secretsmanager_secret" {
-    defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000002681:secret:uio/qa/fixture-application-AbCdEf" }
+    defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000003748:secret:uio/qa/fixture-application-AbCdEf" }
   }
   mock_resource "aws_route53_record" {
     defaults = { fqdn = "owner.uio-qa.internal" }
@@ -125,12 +125,12 @@ override_resource {
 
 variables {
   enable_qa_expansion        = true
-  expected_account_id        = "000000002681"
+  expected_account_id        = "000000003748"
   owner                      = "fixture"
   iam_mode                   = "academy"
   host_ami                   = "ami-00000000000000001"
   host_ami_parameter_version = 171
-  data_key_arn               = "arn:aws:kms:us-east-1:000000002681:key/00000000-0000-0000-0000-000000000001"
+  data_key_arn               = "arn:aws:kms:us-east-1:000000003748:key/00000000-0000-0000-0000-000000000001"
   instance_profiles          = { geography-competition = "LabInstanceProfile", sources-evidence = "LabInstanceProfile" }
   final_snapshot_names       = { geography-competition = "uio-qa-geography-competition-fixture", sources-evidence = "uio-qa-sources-evidence-fixture" }
   attachment = {
@@ -233,7 +233,7 @@ run "reject_another_lab_account" {
   command = plan
   override_data {
     target = data.aws_caller_identity.current
-    values = { account_id = "999999992681" }
+    values = { account_id = "999999993748" }
   }
   expect_failures = [terraform_data.approved_attachment]
 }
@@ -342,6 +342,15 @@ run "reject_old_qa_account" {
   expect_failures = [var.expected_account_id]
 }
 
+run "reject_exhausted_qa_lab" {
+  command = plan
+  variables {
+    expected_account_id = "000000002681"
+    data_key_arn        = "arn:aws:kms:us-east-1:000000002681:key/00000000-0000-0000-0000-000000000001"
+  }
+  expect_failures = [var.expected_account_id]
+}
+
 run "seven_service_expansion" {
   command = plan
   variables {
@@ -360,6 +369,8 @@ run "seven_service_expansion" {
   assert {
     condition = (
       output.qa_expansion.enable_surveys && output.qa_seven.enable_surveys &&
+      output.qa_ten == null && output.qa_audit_provision == null &&
+      length(aws_ebs_volume.reports) == 0 &&
       toset(keys(output.qa_seven.owners)) == toset(["products-prices", "suppliers-quotes", "surveys"]) &&
       output.qa_seven.owners.surveys.db_name == "surveys_db" &&
       local.services.surveys.identity == "spiffe://uio/ms-07" && local.services.surveys.db_user == "uio_surveys_app" &&

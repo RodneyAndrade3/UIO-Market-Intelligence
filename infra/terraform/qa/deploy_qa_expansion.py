@@ -21,7 +21,7 @@ ACCEPTED_KEY = "qa/ec2/expansion/accepted-runtime.json"
 DIGEST = r"sha256:[a-f0-9]{64}"
 INSTANCE = r"i-[a-f0-9]{17}"
 VERSION = r"[a-zA-Z0-9-]{32,64}"
-QA_ACCOUNT = r"[0-9]{8}2681"
+QA_ACCOUNT = r"[0-9]{8}3748"
 
 
 def require(condition, message):

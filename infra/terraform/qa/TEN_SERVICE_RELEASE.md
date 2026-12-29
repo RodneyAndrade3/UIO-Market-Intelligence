@@ -1,12 +1,14 @@
 # Opt-in QA release for ten services
 
+**The current seven-service lab excludes this procedure.** Keep the ten-service flags off in Terraform and Actions. Do not reuse the previous lab's state, keys, manifests or image digests.
+
 SCRUM-75 depends on the Terraform outputs and launchers from SCRUM-74, the private MS-10 runtime from SCRUM-76, and the authenticated fixture and verification code from SCRUM-77. This path does not create infrastructure, run Terraform, migrate to a new AWS account, deploy a client, or promote branches.
 
 ## Boundaries
 
 - Pull requests that touch either manual release workflow run only that workflow's unprivileged validation job. Credentialed jobs require a manual dispatch on the current `qa` head in the upstream repository. Registering a workflow in a PR does not guarantee that GitHub permits dispatch while the default branch lacks the workflow. Check the Actions UI and the registered workflow ID first. If available, try the authorized dispatch with explicit ref `qa`. Stop if GitHub refuses. Never substitute a deployment on `main`.
 - Service CI continues to test QA pushes. Its previous automatic update of MS-01 and MS-02 now also requires the repository variable `UIO_QA_BASELINE_AUTODEPLOY=true` and is blocked whenever `UIO_QA_TEN_ENABLED=true`. Keep automatic deployment off for review-only promotions. Keep ten-service mode off until the prerequisites below are reviewed. All release jobs share the QA deployment concurrency group.
-- Protect the `qa` environment with a branch restriction and independent review. Only add temporary credentials there. Use the full approved 12-digit account, which must end in 2681. The runner checks the STS account and Academy role, private hosts, ECR repositories, Secrets Manager versions, and SSM document hashes before expansion.
+- Protect the `qa` environment with a branch restriction and independent review. Only add temporary credentials there. Use the full approved 12-digit account, which must end in 3748. The runner checks the STS account and Academy role, private hosts, ECR repositories, Secrets Manager versions, and SSM document hashes before expansion.
 
 ## Prerequisites
 

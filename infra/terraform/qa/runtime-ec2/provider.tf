@@ -18,8 +18,8 @@ terraform {
 variable "expected_account_id" {
   type = string
   validation {
-    condition     = can(regex("^[0-9]{8}2681$", var.expected_account_id))
-    error_message = "Supply the full approved QA account ending in 2681 privately."
+    condition     = can(regex("^[0-9]{8}3748$", var.expected_account_id))
+    error_message = "Supply the full approved QA account ending in 3748 privately."
   }
 }
 variable "environment" {

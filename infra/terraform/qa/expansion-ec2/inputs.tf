@@ -12,10 +12,10 @@ variable "enable_qa_expansion" {
 variable "expected_account_id" {
   type        = string
   nullable    = false
-  description = "Verified 12-digit account ID for the approved AWS QA Learner Lab, ending in 2681."
+  description = "Verified 12-digit account ID for the approved AWS QA Learner Lab, ending in 3748."
   validation {
-    condition     = can(regex("^[0-9]{8}2681$", var.expected_account_id))
-    error_message = "Supply the full approved QA AWS account ID ending in 2681."
+    condition     = can(regex("^[0-9]{8}3748$", var.expected_account_id))
+    error_message = "Supply the full approved QA AWS account ID ending in 3748."
   }
 }
 
@@ -179,8 +179,8 @@ variable "enable_surveys" {
   nullable    = false
   description = "Opt in to the protected MS-07 service in the approved seven-service QA account."
   validation {
-    condition     = !var.enable_surveys || (var.enable_commercial_services && can(regex("^[0-9]{8}2681$", var.expected_account_id)))
-    error_message = "Surveys require the approved commercial QA environment ending in 2681."
+    condition     = !var.enable_surveys || (var.enable_commercial_services && can(regex("^[0-9]{8}3748$", var.expected_account_id)))
+    error_message = "Surveys require the approved commercial QA environment ending in 3748."
   }
 }
 

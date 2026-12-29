@@ -181,7 +181,7 @@ class ReleaseTests(unittest.TestCase):
 
                 def cloud(service, operation, *args):
                     if service == "sts":
-                        account = "000000002681" if failure == "account" else ACCOUNT
+                        account = "000000003748" if failure == "account" else ACCOUNT
                         return {"Account": account, "Arn": f"arn:aws:sts::{account}:assumed-role/voclabs/test"}
                     self.assertEqual((service, operation), ("s3api", "put-object"))
                     self.assertEqual(args[args.index("--key") + 1], deploy.ACCEPTED)
