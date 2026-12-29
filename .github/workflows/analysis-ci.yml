@@ -2,9 +2,13 @@ name: Analysis CI
 
 on:
   pull_request:
-    branches: [dev, qa]
+    branches: [dev, qa, main]
     paths: &inputs
       - 'services/analysis/**'
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'contracts/protobuf/uio/analysis/v1/analysis.proto'
       - 'contracts/protobuf/uio/analysis/v1/analysis_snapshots.proto'
       - 'contracts/protobuf/uio/studies/v1/studies.proto'
@@ -33,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -43,10 +48,18 @@ jobs:
             services/studies/gradle/wrapper/gradle-wrapper.properties
             services/analysis/gradle.lockfile
             scripts/ci_dependencies.gradle
+      - name: Attach JaCoCo to existing Gradle tests
+        id: jacoco
+        run: python3 scripts/jacoco_runner.py prepare analysis
       - name: Run analysis checks
         env:
           UIO_CI_GRADLE_MIRROR: '1'
         run: python3 scripts/test_analysis.py
+      - name: JaCoCo coverage and changed-code gate
+        if: always() && steps.jacoco.outcome == 'success'
+        uses: ./.github/actions/jacoco-report
+        with:
+          service: analysis
       - name: Build local analysis image
         run: docker build -t analysis:ci services/analysis
       - name: Verify executed JUnit cases

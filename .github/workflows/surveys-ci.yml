@@ -5,6 +5,10 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/surveys/**'
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'scripts/test_survey_database.py'
       - 'scripts/test_surveys.py'
       - 'scripts/test_geography.py'
@@ -23,6 +27,10 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/surveys/**'
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'scripts/test_survey_database.py'
       - 'scripts/test_surveys.py'
       - 'scripts/test_geography.py'
@@ -49,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -63,11 +72,19 @@ jobs:
           for file in surveys/v1/surveys.proto studies/v1/studies.proto studies/v1/study_authorization.proto; do
             cmp "contracts/protobuf/uio/$file" "services/surveys/src/main/proto/${file##*/}"
           done
+      - name: Attach JaCoCo to existing Gradle tests
+        id: jacoco
+        run: python3 scripts/jacoco_runner.py prepare surveys
       - name: Build the service and test questionnaire, response and gRPC rules
         working-directory: services/surveys
         run: ./gradlew --no-daemon build
       - name: Verify migrations, concurrent writes and the 500-response limit
         run: python3 scripts/test_survey_database.py
+      - name: JaCoCo coverage and changed-code gate
+        if: always() && steps.jacoco.outcome == 'success'
+        uses: ./.github/actions/jacoco-report
+        with:
+          service: surveys
       - name: Build the MS-07 image from the tested JAR
         working-directory: services/surveys
         run: |
