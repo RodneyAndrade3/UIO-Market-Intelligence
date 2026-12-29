@@ -8,10 +8,11 @@ import { createInvitationModel, readInvitation } from './models/invitationModel.
 import { InvitationView } from './views/InvitationView.jsx';
 import { createOAuthModel, initializeOAuth, readOAuthCallback } from './models/oauthModel.js';
 import { createRegistration, emailCallback, readEmailReturn } from './models/emailRegistration.js';
+import { nativeBridge, createNativeFlow } from './models/nativeOAuth.js';
 import './styles.css';
 
 const native = import.meta.env.MODE === 'native';
-// Native shells will handle redirects through their external browser adapters.
+const bridge = native ? nativeBridge(import.meta.env) : null;
 const emailNotice = native ? '' : readEmailReturn();
 const redirect = emailCallback(import.meta.env, native);
 let callback = native || emailNotice ? null : readOAuthCallback();
@@ -22,15 +23,19 @@ try {
   accountEndpoint = native ? resolveNativeAccountEndpoint(import.meta.env.VITE_API_ORIGIN) : undefined;
   client = createConfiguredClient();
 } catch { client = null; }
-const microsoftEnrollment = !native && import.meta.env.VITE_MICROSOFT_ENROLLMENT === 'true';
-const googleEnrollment = !native && import.meta.env.VITE_GOOGLE_ENROLLMENT === 'true';
+const nativeFlow = client && bridge ? createNativeFlow(client.auth, bridge) : null;
+const microsoftEnrollment = import.meta.env.VITE_MICROSOFT_ENROLLMENT === 'true';
+const googleEnrollment = import.meta.env.VITE_GOOGLE_ENROLLMENT === 'true';
 const initialization = client ? initializeOAuth(client.auth, callback, client.attempt) : null;
 callback = null;
 const register = client && createRegistration(client.auth, redirect);
 const model = client ? createAuthModel(client.auth, fetch, globalThis, {
-  initialization, accountEndpoint, googleEnrollment, microsoftEnrollment, emailEnrollment: Boolean(register), emailNotice,
+  initialization, nativeFlow, accountEndpoint, googleEnrollment, microsoftEnrollment, emailEnrollment: Boolean(register), emailNotice,
 }) : null;
-const oauth = client && !native ? createOAuthModel(client.auth, {
+const oauth = client && (!native || nativeFlow) ? createOAuthModel(client.auth, {
+  nativeAvailable: bridge?.available,
+  nativeLogin: nativeFlow ? model.signInNative : undefined,
+  cancel: nativeFlow?.cancel,
   attempt: googleEnrollment || microsoftEnrollment ? client.attempt : undefined,
   url: import.meta.env.VITE_SUPABASE_URL, key: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 }) : null;

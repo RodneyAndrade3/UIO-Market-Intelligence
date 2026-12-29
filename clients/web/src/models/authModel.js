@@ -29,6 +29,9 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
+  const enrollmentEnabled = provider => (provider === 'google' && options.googleEnrollment === true)
+    || (provider === 'azure' && options.microsoftEnrollment === true);
+
   async function checkSession(session, allowEnrollment = false) {
     if (stopped || signedOut) return;
     const current = ++generation;
@@ -77,6 +80,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       const { data } = auth.onAuthStateChange((event, session) => {
         if (stopped || life !== lifecycle) return;
         if (event === 'SIGNED_OUT') {
+          options.nativeFlow?.cancel();
           const message = signedOut ? '' : messages.expired;
           signedOut = true;
           ++authOperation; ++generation;
@@ -100,9 +104,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
           const initialized = await options.initialization;
           if (stopped || life !== lifecycle || initial !== generation) return;
           if (!initialized) return anonymous(messages.oauth);
-          const providerEnabled = (initialized.provider === 'google' && options.googleEnrollment === true)
-            || (initialized.provider === 'azure' && options.microsoftEnrollment === true);
-          if (!callbackConsumed && providerEnabled) {
+          if (!callbackConsumed && enrollmentEnabled(initialized.provider)) {
             socialSubject = initialized.subject;
           }
           callbackConsumed = true;
@@ -115,7 +117,29 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
         else await checkSession(sessionData.session, socialLogin);
       } catch { if (!stopped && life === lifecycle && initial === generation) anonymous(messages.unavailable); }
     },
-    stop() { stopped = true; ++lifecycle; ++authOperation; ++generation; clearTimer(); unsubscribe?.(); },
+    stop() {
+      stopped = true; ++lifecycle; ++authOperation; ++generation;
+      options.nativeFlow?.cancel(); clearTimer(); unsubscribe?.();
+    },
+    async signInNative(provider) {
+      if (!options.nativeFlow || stopped || state.canSignOut || state.status !== 'anonymous') return;
+      const operation = ++authOperation;
+      ++generation;
+      signedOut = false;
+      authReady = false;
+      try {
+        const session = await options.nativeFlow.exchange(provider);
+        if (stopped || signedOut || operation !== authOperation) return;
+        await checkSession(session, enrollmentEnabled(provider));
+      } catch {
+        if (!stopped && operation === authOperation) {
+          signedOut = true;
+          anonymous(messages.oauth);
+        }
+      } finally {
+        if (operation === authOperation) authReady = true;
+      }
+    },
     async signIn(email, password) {
       const previousSession = state.canSignOut;
       const operation = ++authOperation;
@@ -136,6 +160,7 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
       } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable, previousSession); }
     },
     async signOut() {
+      options.nativeFlow?.cancel();
       const operation = ++authOperation;
       signedOut = true;
       ++generation;
