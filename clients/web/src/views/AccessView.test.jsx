@@ -18,7 +18,12 @@ it('renders a labelled sign-in form, a protected view after approval, and sign-o
   await waitFor(() => expect(screen.getByRole('button', { name: 'Iniciar sesión' }).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'invited@example.test' } });
   fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'ui-test-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Mostrar contraseña' }));
+  expect(screen.getByLabelText('Contraseña').type).toBe('text');
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultar contraseña' }));
+  expect(screen.getByLabelText('Contraseña').type).toBe('password');
   fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión' }));
+  expect(screen.getByRole('button', { name: 'Iniciando sesión…' }).disabled).toBe(true);
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   expect(screen.queryByText('Mis estudios')).toBeNull();
   expect(screen.getByLabelText('Contraseña').value).toBe('');
@@ -27,7 +32,7 @@ it('renders a labelled sign-in form, a protected view after approval, and sign-o
   await screen.findByRole('heading', { name: 'Mis estudios' });
   expect(screen.queryByRole('button', { name: 'Crear estudio' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
-  await screen.findByRole('heading', { name: 'Accede a UIO' });
+  await screen.findByRole('heading', { name: 'Inicia sesión' });
   expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
 });
 
