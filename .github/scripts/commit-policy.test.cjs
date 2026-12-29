@@ -134,9 +134,10 @@ function promotion(target = 'qa') {
     head: {...pull().head, ref: source}, base: {...pull().base, ref: target}});
 }
 
-test('dev -> qa and qa -> main validate all commits with different task keys', async () => {
+test('reject full dev to QA and validate historic QA to main with different task keys', async () => {
   const commits = [commit(1, 'feat(SCRUM-21)!: implement invited sign-in'), commit(2, 'fix(SCRUM-22): reject conflicting keys')];
-  for (const target of ['qa', 'main']) {
+  assert.throws(() => pullContext(promotion(), repository), /reserved/);
+  for (const target of ['main']) {
     const pr = promotion(target);
     pr.head.sha = sha(2);
     await validatePull(fixture(commits, pr).api, pr, repository);
@@ -280,31 +281,30 @@ test('a validator process exits nonzero for an invalid history and zero after co
   assert.equal(result.status, 0, result.stderr);
 });
 
-const seven = policy.sevenServiceRelease;
+const tasks = policy.qaTasks;
 const devSha = sha(80);
 const originalTitle = 'feat(SCRUM-30): add survey management and private participation across web, Android and Windows';
 
-function sevenFixture() {
-  const pr = pull({title: seven.title, body: 'Dev source: ' + devSha,
-    base: {...promotion().base, sha: seven.base}, head: {...pull().head, ref: seven.branch}});
+function qaFixture() {
+  const pr = pull({title: tasks.title, body: 'Dev source: ' + devSha,
+    base: {...promotion().base, sha: tasks.base}, head: {...pull().head, ref: tasks.branch}});
   const survey = commit(99, originalTitle + ' (#104)');
   survey.sha = 'b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d';
   survey.committer = {login: 'web-flow'};
   survey.commit.verification = {verified: true};
   const previous = {...promotion(), merged: true, title: originalTitle, merge_commit_sha: survey.sha,
     base: {...pull().base}};
-  const candidate = {...commit(2, 'test(SCRUM-83): verify the local release'), sha: seven.candidate};
-  const overlay = {...commit(1, seven.title), parents: [{sha: seven.candidate}]};
-  const history = fixture([survey, candidate, overlay], pr, {merged: previous, mergedNumber: 104});
-  const refs = {qa: seven.base, dev: devSha};
+  const overlay = {...commit(1, tasks.title), parents: [{sha: tasks.base}]};
+  const history = fixture([overlay], pr);
+  const refs = {qa: tasks.base, dev: devSha};
   const green = {head_sha: devSha, head_branch: 'dev', head_repository: {full_name: repository},
     event: 'push', status: 'completed', conclusion: 'success', path: '.github/workflows/service-ci.yml'};
   const blob = (path, id) => ({path, mode: '100644', type: 'blob', sha: sha(id)});
   const release = ['services/surveys/server', 'clients/web/app', 'clients/desktop/app',
     'clients/mobile/app', 'contracts/surveys.proto', '.github/workflows/service-ci.yml'].map(blob);
-  const policyFiles = seven.policyFiles.map((path, i) => blob(path, i + 100));
+  const policyFiles = tasks.policyFiles.map((path, i) => blob(path, i + 100));
   const head = structuredClone([...release, ...policyFiles]);
-  const trees = new Map([[seven.candidate, {tree: release, truncated: false}],
+  const trees = new Map([[tasks.base, {tree: release, truncated: false}],
     [pr.head.sha, {tree: head, truncated: false}],
     [devSha, {tree: [...policyFiles, blob('services/analysis/app', 70)], truncated: false}]]);
   const api = async path => {
@@ -317,13 +317,13 @@ function sevenFixture() {
   return {pr, api, head, refs, green, survey, previous, overlay, trees};
 }
 
-test('only the exact seven-service candidate plus approved policy files can replace the full dev promotion', async () => {
-  const {api, pr} = sevenFixture();
-  assert.match(await validatePull(api, pr, repository), /seven-service/);
+test('only the exact policy bootstrap can start task-by-task QA', async () => {
+  const {api, pr} = qaFixture();
+  assert.match(await validatePull(api, pr, repository), /qa-task/);
   assert.throws(() => pullContext({...promotion(), base: pr.base}, repository), /reserved/);
   assert.throws(() => pullContext({...pr, base: promotion('main').base}, repository));
   assert.throws(() => pullContext({...pr, base: pull().base}, repository));
-  assert.throws(() => pullContext({...pr, head: {...pr.head, ref: seven.branch + '-extra'}}, repository));
+  assert.throws(() => pullContext({...pr, head: {...pr.head, ref: tasks.branch + '-extra'}}, repository));
   assert.throws(() => pullContext({...pr, head: {...pr.head, repo: {full_name: 'other/fork'}}}, repository));
   assert.throws(() => pullContext({...pr, base: {...pr.base, sha: sha(9)}}, repository));
   assert.throws(() => pullContext({...pr, title: promotion().title}, repository));
@@ -342,7 +342,7 @@ for (const [name, mutate] of Object.entries({
   'different CI head': f => { f.green.head_sha = sha(7); },
   'PR instead of push': f => { f.green.event = 'pull_request'; },
   'other repository': f => { f.green.head_repository.full_name = 'other/fork'; },
-  'truncated candidate': f => { f.trees.get(seven.candidate).truncated = true; },
+  'truncated candidate': f => { f.trees.get(tasks.base).truncated = true; },
   'truncated release': f => { f.trees.get(f.pr.head.sha).truncated = true; },
   'policy missing on dev': f => { f.trees.get(devSha).tree.shift(); },
   'policy not from dev': f => { f.head.at(-1).sha = sha(8); },
@@ -355,34 +355,95 @@ for (const [name, mutate] of Object.entries({
   'mobile client': f => { f.head[3].sha = sha(8); },
   'contract': f => { f.head[4].sha = sha(8); },
   'CI workflow': f => { f.head[5].sha = sha(8); },
-  'unsigned #104': f => { f.survey.commit.verification.verified = false; },
-  'wrong #104 merge': f => { f.previous.merge_commit_sha = sha(9); },
-  'wrong #104 title': f => { f.previous.title += ' edited'; },
-  'other long header': f => { f.survey.sha = sha(123); },
+  'old release branch': f => { f.pr.head.ref = 'release/SCRUM-83-qa-ms01-ms07'; },
 })) {
-  test('seven-service promotion rejects ' + name, async () => {
-    const f = sevenFixture();
+  test('QA task rejects ' + name, async () => {
+    const f = qaFixture();
     mutate(f);
     await assert.rejects(validatePull(f.api, f.pr, repository),
-      /advanced|one release commit|green Service CI|complete commit tree|invalid dev policy|complete release tree|signed squash|at most 100/);
+      /advanced|one release commit|green Service CI|complete commit tree|invalid dev policy|complete release tree|original Jira key/);
   });
 }
 
-test('later promotions verify the signed seven-service merge and its exact parents', async () => {
-  const {pr} = sevenFixture();
+test('later promotions verify the signed QA task merge and its exact parents', async () => {
+  const {pr} = qaFixture();
   const {merge} = mergeFixture();
   pr.state = 'closed';
   pr.merged = true;
   pr.merge_commit_sha = merge.sha;
   pr.head.sha = sha(77);
-  merge.parents = [{sha: seven.base}, {sha: pr.head.sha}];
-  merge.commit.message = 'Merge pull request #9 from RodneyAndrade3/' + seven.branch + '\n\n' + seven.title;
+  merge.parents = [{sha: tasks.base}, {sha: pr.head.sha}];
+  merge.commit.message = 'Merge pull request #9 from RodneyAndrade3/' + tasks.branch + '\n\n' + tasks.title;
   const main = promotion('main');
   const api = fixture([merge], main, {merged: pr}).api;
   await validatePull(api, main, repository);
   merge.parents[1].sha = sha(93);
   await assert.rejects(validatePull(api, main, repository), /parents/);
 });
+
+for (const mutation of ['valid', 'unsigned', 'wrong merge', 'wrong title', 'different SHA']) {
+  test('historical #104 squash check ' + mutation, async () => {
+    const {survey, previous} = qaFixture();
+    if (mutation === 'unsigned') survey.commit.verification.verified = false;
+    if (mutation === 'wrong merge') previous.merge_commit_sha = sha(9);
+    if (mutation === 'wrong title') previous.title += ' edited';
+    if (mutation === 'different SHA') survey.sha = sha(123);
+    const pr = promotion('main');
+    pr.head.sha = survey.sha;
+    const {api} = fixture([survey], pr, {merged: previous, mergedNumber: 104});
+    const check = validatePull(api, pr, repository);
+    if (mutation === 'valid') await check;
+    else await assert.rejects(check, /signed squash|at most 100/);
+  });
+}
+
+function nextTask(guard = false) {
+  const f = qaFixture();
+  const {pr, overlay, trees, head, refs} = f;
+  pr.base.sha = refs.qa = overlay.parents[0].sha = sha(555);
+  pr.head.ref = guard ? 'release/SCRUM-80-qa-deployment-opt-in' : 'release/SCRUM-40-qa-pr-68';
+  pr.title = overlay.commit.message = guard ? 'chore(SCRUM-80): require opt-in for QA deployment' :
+    'chore(SCRUM-40): promote PR 68 to qa';
+  const [plain, guarded] = Object.entries(tasks.guardedServiceCI)[0];
+  const start = trees.get(tasks.base);
+  start.tree[5].sha = plain;
+  head[5].sha = guarded;
+  const base = structuredClone(head);
+  trees.set(pr.base.sha, {tree: base, truncated: false});
+  if (guard) base[5].sha = plain;
+  else head[1].sha = sha(500);
+  const source = {...commit(8, 'feat(SCRUM-40): web login (#68)'), parents: [{sha: tasks.base}]};
+  const after = structuredClone(start);
+  after.tree[1].sha = sha(500);
+  trees.set(source.sha, after);
+  const api = path => path.startsWith('/compare/' + tasks.base + '...') ?
+    {total_commits: 2, commits: [source, {...commit(10), sha: tasks.lastSource}]} : f.api(path);
+  return {pr, head, base, source, api};
+}
+
+for (const guard of [true, false]) {
+  test('accept just the ' + (guard ? 'deployment guard' : 'web login') + ' on its reviewed base', async () => {
+    const {api, pr, head} = nextTask(guard);
+    await validatePull(api, pr, repository);
+    head[2].sha = sha(888);
+    await assert.rejects(validatePull(api, pr, repository), /complete release tree/);
+  });
+}
+
+for (const [name, mutate] of Object.entries({
+  'missing guard': f => { f.base[5].sha = Object.keys(tasks.guardedServiceCI)[0]; },
+  'reordered task': f => { f.base[1].sha = sha(555); },
+  'unreviewed task': f => { f.source.commit.message = 'feat(SCRUM-40): unrelated task (#105)'; },
+  'wrong issue': f => { f.source.commit.message = 'feat(SCRUM-41): other issue (#68)'; },
+  'extra merge': f => { f.source.parents.push({sha: sha(3)}); },
+  'mixed task': f => { f.head.push({...f.head[1], path: 'services/analysis/server'}); },
+})) {
+  test('reject ' + name, async () => {
+    const f = nextTask();
+    mutate(f);
+    await assert.rejects(validatePull(f.api, f.pr, repository), /complete release tree|one original dev task/);
+  });
+}
 
 const qaSnapshot = sha(50);
 

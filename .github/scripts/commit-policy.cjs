@@ -1,7 +1,10 @@
 'use strict';
 
 const policy = require('../commit-policy.json');
-const seven = policy.sevenServiceRelease;
+const tasks = policy.qaTasks;
+const taskRelease = /^release\/(SCRUM-[1-9][0-9]*)-qa-pr-([1-9][0-9]*)$/u;
+const guardBranch = 'release/SCRUM-80-qa-deployment-opt-in';
+const serviceCI = '.github/workflows/service-ci.yml';
 const headerPattern = new RegExp(`^(${policy.types.join('|')})\\((${policy.taskKeyPattern})\\)(!)?: (\\S(?:.*\\S)?)$`, 'u');
 const branchPattern = new RegExp(`^(?:${policy.types.join('|')})/(${policy.taskKeyPattern})-[a-z0-9]+(?:-[a-z0-9]+)*$`, 'u');
 const batchBranchPattern = /^chore\/(SCRUM-[1-9][0-9]*)-release-(?:0[1-9]|[1-9][0-9])-[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -27,18 +30,25 @@ function pullContext(pull, repository) {
   const title = parseHeader(pull.title);
   const base = pull.base.ref;
   const source = policy.promotions[base];
-  if (base === 'qa' && pull.head.ref === seven.branch) {
-    requireCondition(repository === seven.repository && pull.head.repo?.full_name === repository,
-      'Only the project repository can submit the seven-service release.');
-    requireCondition(pull.base.sha === seven.base && pull.title === seven.title,
-      'The seven-service release requires the reviewed QA base and exact SCRUM-83 title.');
+  if (base === 'qa' && repository === tasks.repository && pull.head.ref.startsWith('release/')) {
+    requireCondition(pull.head.repo?.full_name === repository, 'Only the project repository can submit a QA task.');
+    const task = taskRelease.exec(pull.head.ref);
+    if (pull.head.ref === tasks.branch) {
+      requireCondition(pull.base.sha === tasks.base && pull.title === tasks.title, 'Invalid policy bootstrap.');
+    } else if (pull.head.ref === guardBranch) {
+      requireCondition(pull.title === 'chore(SCRUM-80): require opt-in for QA deployment', 'Invalid deployment guard.');
+    } else {
+      requireCondition(task && pull.title === 'chore(' + task[1] + '): promote PR ' + task[2] + ' to qa',
+        'Select one reviewed QA task with its original Jira key and PR number.');
+    }
     const sources = (pull.body || '').split(/\r?\n/u).filter(line => line.startsWith('Dev source:'));
     const dev = sources.length === 1 && /^Dev source: ([0-9a-f]{40})$/u.exec(sources[0]);
     requireCondition(dev, 'Add exactly one Dev source: line with the verified dev policy commit.');
-    return {kind: 'seven-service', title, devSha: dev[1]};
+    return {kind: 'qa-task', title, devSha: dev[1], number: task?.[2]};
   }
-  requireCondition(!(base === 'qa' && repository === seven.repository && pull.base.sha === seven.base),
-    'This QA baseline is reserved for the reviewed seven-service release. Do not promote the full dev branch.');
+  // Historical GitHub promotion merges are still validated below.
+  requireCondition(base !== 'qa' || repository !== tasks.repository || pull.merged === true,
+    'QA is reserved for one reviewed task per PR. Do not promote the full dev branch.');
   const batch = base === 'main' && batchBranchPattern.exec(pull.head.ref);
   if (batch) {
     requireCondition(pull.head.repo?.full_name === repository, 'Only a same-repository branch can submit a main batch.');
@@ -89,11 +99,11 @@ async function verifyPromotionMerge(api, commit, repository) {
   const match = /^Merge pull request #([1-9][0-9]*) from ([A-Za-z0-9-]+)\/(\S+)$/u.exec(firstLine);
   const legacy = policy.historicalPromotion;
   const historical = repository === legacy.repository && commit.sha === legacy.sha;
-  requireCondition(historical || (match && match[2] === owner && ['dev', 'qa', seven.branch].includes(match[3])),
+  requireCondition(historical || (match && match[2] === owner && (['dev', 'qa', tasks.branch, guardBranch].includes(match[3]) || taskRelease.test(match[3]))),
     'Merge commits must be verified GitHub promotion merges; arbitrary merges are not exempt.');
   const merged = await api(`/pulls/${historical ? legacy.pullNumber : match[1]}`);
   const mergedContext = pullContext(merged, repository);
-  requireCondition(mergedContext.kind === 'promotion' || mergedContext.kind === 'seven-service',
+  requireCondition(mergedContext.kind === 'promotion' || mergedContext.kind === 'qa-task',
     'Only verified promotion merge commits are exempt from the header grammar.');
   requireCondition(merged.merged === true && merged.merge_commit_sha === commit.sha, 'The merge SHA must belong to an actually merged promotion PR.');
   requireCondition(commit.parents.length === 2 && commit.parents[1].sha === merged.head.sha && commit.parents[0].sha === merged.base.sha, 'Promotion merge parents must match the merged PR.');
@@ -121,33 +131,62 @@ async function gitFiles(api, sha) {
   return files;
 }
 
-async function verifySevenServices(api, pull, context, commits) {
-  const last = commits.at(-1);
-  requireCondition(commits.at(-2)?.sha === seven.candidate && last.parents?.length === 1
-    && last.parents[0].sha === seven.candidate && last.commit.message.split('\n')[0] === seven.title,
-    'Copy only the verified policy in one release commit on top of the exact SCRUM-83 candidate.');
+function guardedTree(files) {
+  const current = files.get(serviceCI);
+  const guarded = tasks.guardedServiceCI[current?.split(':')[2]];
+  requireCondition(guarded && current.startsWith('blob:100644:'), 'Unreviewed deployment workflow.');
+  files.set(serviceCI, 'blob:100644:' + guarded);
+  return files;
+}
+
+function sameTree(actual, expected, label) {
+  requireCondition(actual.size === expected.size && [...expected].every(([path, file]) => actual.get(path) === file),
+    label + ' must match the complete release tree for one reviewed task.');
+}
+
+async function verifyQaTask(api, pull, context, commits) {
+  const [last] = commits;
+  requireCondition(commits.length === 1 && last.parents?.length === 1 && last.parents[0].sha === pull.base.sha
+    && last.commit.message.split('\n')[0] === pull.title, 'Create one release commit directly on current QA with the PR title.');
   const [qa, dev] = await Promise.all([api('/git/ref/heads/qa'), api('/git/ref/heads/dev')]);
-  requireCondition(qa.object?.sha === seven.base && dev.object?.sha === context.devSha,
+  requireCondition(qa.object?.sha === pull.base.sha && dev.object?.sha === context.devSha,
     'QA or dev advanced. Recheck the candidate and policy source.');
-  const [runs, candidate, head, approved] = await Promise.all([
+  const [runs, base, head, approved] = await Promise.all([
     api('/actions/workflows/service-ci.yml/runs?branch=dev&event=push&head_sha=' + context.devSha + '&per_page=100'),
-    gitFiles(api, seven.candidate), gitFiles(api, pull.head.sha), gitFiles(api, context.devSha),
+    gitFiles(api, pull.base.sha), gitFiles(api, pull.head.sha), gitFiles(api, context.devSha),
   ]);
   const run = runs.workflow_runs?.[0];
   requireCondition(run?.event === 'push' && run.status === 'completed' && run.conclusion === 'success'
     && run.head_branch === 'dev' && run.head_sha === context.devSha
     && run.path?.split('@')[0] === '.github/workflows/service-ci.yml'
-    && run.head_repository?.full_name === seven.repository, 'The exact dev policy commit needs a green Service CI push.');
+    && run.head_repository?.full_name === tasks.repository, 'The exact dev policy commit needs a green Service CI push.');
 
-  // Start with every path of the immutable rehearsal, including clients, contracts, CI and file modes.
-  // Only these policy files can come from dev. Never import its other services or UI.
-  for (const path of seven.policyFiles) {
-    const file = approved.get(path);
-    requireCondition(file?.startsWith('blob:100644:'), 'Missing or invalid dev policy file: ' + path);
-    candidate.set(path, file);
+  const installPolicy = files => {
+    for (const path of tasks.policyFiles) {
+      const file = approved.get(path);
+      requireCondition(file?.startsWith('blob:100644:'), 'Missing or invalid dev policy file: ' + path);
+      files.set(path, file);
+    }
+    return files;
+  };
+  if (pull.head.ref === tasks.branch) {
+    return sameTree(head, installPolicy(base), 'Policy bootstrap');
   }
-  requireCondition(head.size === candidate.size && [...candidate].every(([path, file]) => head.get(path) === file),
-    'The complete release tree must match SCRUM-83 plus the approved dev policy files.');
+  // Compare both snapshots, including modes and deletions. Only the policy and the
+  // two reviewed Service CI variants (before and after #80) differ from dev history.
+  if (pull.head.ref === guardBranch) {
+    const original = installPolicy(await gitFiles(api, tasks.base));
+    sameTree(base, original, 'QA before the deployment guard');
+    return sameTree(head, guardedTree(original), 'Deployment guard');
+  }
+  const history = await newCommits(api, tasks.base, tasks.lastSource);
+  const source = history.find(c => c.commit.message.split('\n')[0].endsWith(' (#' + context.number + ')'));
+  requireCondition(source?.parents?.length === 1 &&
+    parseHeader(source.commit.message.split('\n')[0].replace(/ \(#\d+\)$/u, '')).key === context.title.key,
+  'Only one original dev task through #104 with the same Jira key is allowed.');
+  const [before, after] = await Promise.all([gitFiles(api, source.parents[0].sha), gitFiles(api, source.sha)]);
+  sameTree(base, guardedTree(installPolicy(before)), 'QA before this task');
+  sameTree(head, guardedTree(installPolicy(after)), 'QA after this task');
 }
 
 async function verifyMainBatch(api, pull, repository, context, commits) {
@@ -182,7 +221,7 @@ async function validatePull(api, pull, repository) {
   const context = pullContext(pull, repository);
   const commits = await newCommits(api, pull.base.sha, pull.head.sha);
   if (context.kind === 'main-batch') return verifyMainBatch(api, pull, repository, context, commits);
-  if (context.kind === 'seven-service') await verifySevenServices(api, pull, context, commits);
+  if (context.kind === 'qa-task') await verifyQaTask(api, pull, context, commits);
   const errors = [];
   for (const commit of commits) {
     try {
@@ -193,7 +232,7 @@ async function validatePull(api, pull, repository) {
       } else {
         let subject = commit.commit.message.split('\n')[0];
         // GitHub appended " (#104)" to a valid 95-character PR title. Keep the normal limit elsewhere.
-        if (context.kind !== 'task' && repository === seven.repository
+        if (context.kind !== 'task' && repository === tasks.repository
             && commit.sha === 'b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d') {
           const original = await api('/pulls/104');
           requireCondition(original.merged === true && original.base.ref === 'dev'
