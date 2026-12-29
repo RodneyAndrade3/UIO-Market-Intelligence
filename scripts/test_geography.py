@@ -31,7 +31,7 @@ def run(args, **kwargs):
 
 def gradle(service, *tasks, offline=False, env=None):
     project = ROOT / 'services' / service
-    wrapper_root = ROOT / 'services' / 'studies' if service in ('analysis', 'reports') else project
+    wrapper_root = ROOT / 'services' / 'studies' if service in ('analysis', 'reports', 'audit-retention') else project
     wrapper = wrapper_root / ('gradlew.bat' if os.name == 'nt' else 'gradlew')
     command = [str(wrapper), '-p', str(project), '--console=plain']
     if offline:
@@ -154,8 +154,8 @@ def geography_load(api, sql, geography_db, output):
                                  'maximumNewDiscoveriesInLoadFixturePerStudy': 10}})
 
 
-def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard_workload=None, owners=()):
-    with_evidence = evidence_workload or dashboard_workload
+def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard_workload=None, owners=(), audit_workload=None):
+    with_evidence = evidence_workload or dashboard_workload or audit_workload
     if build:
         services = (*SERVICES, 'sources-evidence') if with_evidence else SERVICES
         for service in (*services, *(name for _, name in owners)):
@@ -167,7 +167,7 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
     password = secrets.token_hex(24)
     suffix = uuid4().hex[:10]
     users = [dict(account=str(uuid4()), subject=str(uuid4()), identity=str(uuid4()), email=f'owner{i}@example.test')
-             for i in range(2)]
+             for i in range(3 if audit_workload else 2)]
     print(f'Geography acceptance logs: {folder}', flush=True)
 
     with ExitStack() as clean:
@@ -269,6 +269,17 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
                 'GEOGRAPHY_GRPC_HOST': 'localhost', 'GEOGRAPHY_GRPC_PORT': str(geography_grpc),
                 'EVIDENCE_GRPC_PORT': str(evidence_grpc), **destinations})
             evidence_settings.update({'UIO_EVIDENCE_HOST': 'localhost', 'UIO_EVIDENCE_PORT': str(evidence_grpc)})
+        if audit_workload:
+            from test_audit_lookup import start_audit
+
+            def audit_db(name, prefix):
+                cid, binding = db(name)
+                return cid, {prefix + 'DB_URL': f'jdbc:postgresql://127.0.0.1:{binding}/{name}',
+                             prefix + 'DB_USER': 'test_owner', prefix + 'DB_PASSWORD': password}
+
+            log = clean.enter_context((folder / 'audit.log').open('w', encoding='utf-8'))
+            audit_port, channel = start_audit(folder, clean, tls, audit_db, log)
+            evidence_settings.update(UIO_AUDIT_ENABLED='true', UIO_AUDIT_PORT=str(audit_port))
         provider = f'http://127.0.0.1:{provider_port}/auth/v1'
         service('accounts-access', 'accounts_db', accounts_db_port, 'accounts', accounts_port, {
             'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
@@ -278,11 +289,12 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
             'SUPABASE_USER_URI': provider + '/user', 'SUPABASE_JWT_ALGORITHM': 'RS256',
             'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic_test_only', **evidence_settings})
         for user in users:
+            role = 'ADMIN' if audit_workload and user is users[-1] else 'STUDY_OWNER'
             sql(accounts_db, 'accounts_db', f"""
                 INSERT INTO accounts.account(id,active) VALUES ('{user['account']}', true);
                 INSERT INTO accounts.external_identity(issuer,subject,account_id,email_verified)
                     VALUES ('{ISSUER}','{user['subject']}','{user['account']}',true);
-                INSERT INTO accounts.account_role VALUES ('{user['account']}','STUDY_OWNER');
+                INSERT INTO accounts.account_role VALUES ('{user['account']}','{role}');
                 INSERT INTO accounts.approved_provider_identity VALUES
                     ('{ISSUER}','{user['subject']}','email','{user['identity']}');
             """)
@@ -296,6 +308,10 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
             return http(accounts_port, '/api/v1/studies' + path, status, body, headers)
 
         studies = [api('', 201, owner=i, body=STUDY, key='create')[0]['id'] for i in range(2)]
+        if audit_workload:
+            audit_workload(accounts_port, tokens, users, studies[0], channel,
+                           lambda query: sql(accounts_db, 'accounts_db', query), folder)
+            return
         if dashboard_workload:
             dashboard_workload(accounts_port, tokens, studies, provider_port, password)
             return

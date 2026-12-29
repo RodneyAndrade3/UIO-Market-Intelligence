@@ -21,6 +21,40 @@ def uid():
     return str(uuid4())
 
 
+def start_audit(folder, stack, tls, database, log):
+    key = folder / 'audit.secret'
+    key.write_bytes(secrets.token_bytes(32))
+    rpc_port = port()
+    audit_env = {**os.environ, **database('retention_db', 'UIO_AUDIT_')[1],
+                 **database('suppression_db', 'UIO_JOURNAL_')[1], 'UIO_AUDIT_PORT': str(rpc_port),
+                 'UIO_AUDIT_TLS_DIR': str(tls), 'UIO_AUDIT_KEY_FILE': str(key)}
+    java = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx256m']
+    lib = ROOT / 'services/audit-retention/build/install/audit-retention/lib'
+    audit = [*java, '-cp', str(lib / '*'), 'ec.uio.audit.runtime.AuditServer']
+    subprocess.run([*audit, '--provision'], env=audit_env, check=True, cwd=folder, timeout=60,
+                   stdout=log, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(audit, env=audit_env, cwd=folder, stdout=log, stderr=subprocess.STDOUT)
+    stack.callback(stop, proc)
+    source = ROOT / 'contracts/protobuf/uio/audit/v1'
+    if protoc.main(['protoc', f'-I{source}', f'--python_out={folder}', f'--grpc_python_out={folder}', 'audit.proto']):
+        raise RuntimeError('Audit protocol compilation failed')
+    sys.path.insert(0, str(folder))
+    creds = grpc.ssl_channel_credentials(*[(tls / name).read_bytes()
+                                           for name in ('ca.crt', 'accounts.key', 'accounts.crt')])
+    channel = stack.enter_context(grpc.secure_channel(f'127.0.0.1:{rpc_port}', creds))
+    grpc.channel_ready_future(channel).result(timeout=60)
+    return rpc_port, channel
+
+
+def append_event(channel, actor, event, resource):
+    import audit_pb2
+    import audit_pb2_grpc
+    fact = audit_pb2.Fact(event_id=event, actor_id=actor, action='READ', resource_kind='STUDY',
+                          resource_id=resource, environment='LOCAL', result='SUCCESS', correlation_id=uid(),
+                          occurred_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    audit_pb2_grpc.AuditRetentionStub(channel).Append(fact, timeout=10)
+
+
 def exercise(folder, stack, browser=None):
     tls = generate(folder / 'tls')
     password = secrets.token_hex(24)
@@ -54,35 +88,11 @@ def exercise(folder, stack, browser=None):
         f'type=bind,source={ROOT / "scripts/fixtures/foundation_provider.cjs"},target=/provider.cjs,readonly',
         command=('node', '/provider.cjs'))
     wait(lambda: http(auth_port, '/auth/v1/.well-known/jwks.json', 200)[0]['keys'], 'provider')
-    key = folder / 'audit.secret'
-    key.write_bytes(secrets.token_bytes(32))
-    rpc_port = port()
-    audit_env = {**os.environ, **database('retention_db', 'UIO_AUDIT_')[1],
-                 **database('suppression_db', 'UIO_JOURNAL_')[1], 'UIO_AUDIT_PORT': str(rpc_port),
-                 'UIO_AUDIT_TLS_DIR': str(tls), 'UIO_AUDIT_KEY_FILE': str(key)}
-    java = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx256m']
-    lib = ROOT / 'services/audit-retention/build/install/audit-retention/lib'
-    audit = [*java, '-cp', str(lib / '*'), 'ec.uio.audit.runtime.AuditServer']
     log = stack.enter_context((folder / 'test.log').open('w', encoding='utf-8'))
-    subprocess.run([*audit, '--provision'], env=audit_env, check=True, cwd=folder, timeout=60,
-                   stdout=log, stderr=subprocess.STDOUT)
-    proc = subprocess.Popen(audit, env=audit_env, cwd=folder, stdout=log, stderr=subprocess.STDOUT)
-    stack.callback(stop, proc)
-    source = ROOT / 'contracts/protobuf/uio/audit/v1'
-    if protoc.main(['protoc', f'-I{source}', f'--python_out={folder}', f'--grpc_python_out={folder}', 'audit.proto']):
-        raise RuntimeError('Audit protocol compilation failed')
-    sys.path.insert(0, str(folder))
-    import audit_pb2
-    import audit_pb2_grpc
-    creds = grpc.ssl_channel_credentials(*[(tls / name).read_bytes()
-                                           for name in ('ca.crt', 'accounts.key', 'accounts.crt')])
-    channel = stack.enter_context(grpc.secure_channel(f'127.0.0.1:{rpc_port}', creds))
-    grpc.channel_ready_future(channel).result(timeout=60)
+    rpc_port, channel = start_audit(folder, stack, tls, database, log)
+    java = ['java', '-XX:ActiveProcessorCount=2', '-XX:TieredStopAtLevel=1', '-Xmx256m']
     event, resource = uid(), uid()
-    fact = audit_pb2.Fact(event_id=event, actor_id=users[0]['account'], action='READ', resource_kind='STUDY',
-                          resource_id=resource, environment='LOCAL', result='SUCCESS', correlation_id=uid(),
-                          occurred_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
-    audit_pb2_grpc.AuditRetentionStub(channel).Append(fact, timeout=10)
+    append_event(channel, users[0]['account'], event, resource)
     provider = f'http://127.0.0.1:{auth_port}/auth/v1'
     api_port = port()
     env = {**os.environ, **settings, 'UIO_AUDIT_ENABLED': 'true', 'UIO_AUDIT_PORT': str(rpc_port),
