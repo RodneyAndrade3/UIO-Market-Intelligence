@@ -13,7 +13,7 @@ import qa_release_gate as gate
 
 
 SHA = "e" * 40
-ACCOUNT = "000000002681"
+ACCOUNT = "000000003748"
 DOMAIN = "uio-qa.internal"
 
 
@@ -37,11 +37,12 @@ class ReleaseGateTests(unittest.TestCase):
         env = dict(self.env(), UIO_QA_RELEASE_MANIFEST_KEY=release.BASELINE,
                    UIO_QA_ACCOUNT_ID="000000004171", UIO_QA_RELEASE_BUCKET="uio-qa-recovery-fixture")
         with patch.object(release, "require_approved_head", return_value=SHA), patch.object(release, "read_aws") as aws:
-            with self.assertRaisesRegex(ValueError, "approved QA account"):
-                release.run(env, None, None, {})
+            for retired in ("000000004171", "000000002681", "000000004309"):
+                with self.subTest(retired=retired), self.assertRaisesRegex(ValueError, "approved QA account"):
+                    release.run(dict(env, UIO_QA_ACCOUNT_ID=retired), None, None, {})
             aws.assert_not_called()
             env["UIO_QA_ACCOUNT_ID"] = ACCOUNT
-            other = "123456782681"
+            other = "123456783748"
             aws.return_value = {"Account": other, "Arn": f"arn:aws:sts::{other}:assumed-role/voclabs/test"}
             with self.assertRaisesRegex(ValueError, "different account"):
                 release.run(env, None, None, {})

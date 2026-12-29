@@ -40,3 +40,16 @@ output "qa_ten_gateway" {
     enable_ten_services        = var.enable_ten_services
   } : null
 }
+
+output "qa_seven_gateway" {
+  description = "Gateway settings for review alongside the five expansion hosts. No release approval."
+  value = var.enable_surveys && !var.enable_ten_services ? {
+    environment                    = var.environment
+    expected_account_id            = var.expected_account_id
+    private_domain                 = var.private_domain
+    enable_qa_four_service_gateway = var.enable_qa_four_service_gateway
+    enable_commercial_services     = var.enable_commercial_services
+    enable_surveys                 = var.enable_surveys
+    enable_ten_services            = var.enable_ten_services
+  } : null
+}

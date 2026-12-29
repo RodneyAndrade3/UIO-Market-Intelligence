@@ -16,7 +16,7 @@ def ten_application(config, application):
     require(config["hostname"] == owner + ".uio-qa.internal" and config["studies"] == "studies.uio-qa.internal"
             and re.fullmatch(r"uio-qa-" + owner + r"\.[a-z0-9]+\.us-east-1\.rds\.amazonaws\.com", config["db_host"])
             and config["identity"] == "spiffe://uio/ms-" + number and config["db_name"] == db + "_db"
-            and config["db_user"] == "uio_" + db + "_app" and re.fullmatch(r"[0-9]{8}2681", config["account"]))
+            and config["db_user"] == "uio_" + db + "_app" and re.fullmatch(r"[0-9]{8}3748", config["account"]))
     if owner != "audit-retention":
         return BASE_VALIDATE(config, application)
     require(set(application) == {"spring", "journal", "auditKey"})

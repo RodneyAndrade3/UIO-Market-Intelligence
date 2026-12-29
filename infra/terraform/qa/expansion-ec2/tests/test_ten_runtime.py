@@ -49,7 +49,7 @@ class TenServices(unittest.TestCase):
 
     def config(self, owner):
         number, db = self.launcher.TEN_IDENTITIES[owner]
-        return dict(owner=owner, account="000000002681", hostname=owner + DOMAIN, region="us-east-1",
+        return dict(owner=owner, account="000000003748", hostname=owner + DOMAIN, region="us-east-1",
                     studies="studies" + DOMAIN, geography="geography-competition" + DOMAIN, log_group="fixture",
                     db_host="uio-qa-" + owner + ".fixture.us-east-1.rds.amazonaws.com",
                     db_user="uio_" + db + "_app", db_name=db + "_db", identity="spiffe://uio/ms-" + number,
