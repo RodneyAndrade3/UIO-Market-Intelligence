@@ -1,0 +1,294 @@
+name: QA seven-service release
+
+on:
+  pull_request:
+    branches: [dev]
+    paths: ['.github/workflows/qa-seven-service-release.yml']
+  workflow_dispatch:
+    inputs:
+      qa_sha:
+        description: Full approved SHA at the current QA head
+        required: true
+        type: string
+      operation:
+        description: Stage images, bootstrap health only (no acceptance), release or verify only
+        required: true
+        type: choice
+        options: [stage, bootstrap, release, verify]
+      stage_run_id:
+        description: Successful stage run ID for all operations after stage
+        type: string
+      provisioned:
+        description: Operators verified database seeds for this stage
+        default: false
+        type: boolean
+      allow_acceptance:
+        description: Approve protected synthetic checks including bounded reads
+        default: false
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'uio-qa-service-deployment' || format('qa-seven-validation-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate release guards without deployment credentials
+        run: python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_release_seven.py' -v
+
+  preflight:
+    if: github.event_name == 'workflow_dispatch'
+    name: Require the opt-in QA branch and a passing Service CI push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check request before any protected job
+        env:
+          ENABLED: ${{ vars.UIO_QA_SEVEN_ENABLED }}
+          TEN: ${{ vars.UIO_QA_TEN_ENABLED }}
+          ALLOWED: ${{ inputs.allow_acceptance }}
+          ACTION: ${{ inputs.operation }}
+          STAGE: ${{ inputs.stage_run_id }}
+          READY: ${{ inputs.provisioned }}
+          SHA: ${{ inputs.qa_sha }}
+        run: |
+          test "$GITHUB_REPOSITORY" = RodneyAndrade3/UIO-Market-Intelligence
+          test "$GITHUB_REF" = refs/heads/qa
+          test "$GITHUB_SHA" = "$SHA"
+          test "$ENABLED" = true
+          test "${TEN,,}" != true
+          test "$ALLOWED" = true
+          case "$ACTION" in
+            stage) test -z "$STAGE" ;;
+            bootstrap|release|verify) test "$READY" = true && [[ "$STAGE" =~ ^[1-9][0-9]*$ ]] || exit 1 ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require live head, QA push and all runtime dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s scripts/test_seven_qa.py
+          test -s infra/terraform/qa/runtime-ec2/accounts_commercial.py
+          test -s scripts/test_seven_qa_offline.py
+          cd infra/terraform/qa
+          python3 - <<'PY'
+          import os
+          import qa_release_gate as gate
+          from deploy_qa_seven import successful_four
+          sha = os.environ["GITHUB_SHA"]
+          if gate.github("git/ref/heads/qa")["object"]["sha"] != sha:
+              raise SystemExit("Stale QA SHA")
+          gate.successful_build(sha)
+          successful_four(sha)
+          PY
+
+  journey:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'stage'
+    uses: ./.github/workflows/qa-seven-service-checks.yml
+    permissions:
+      contents: read
+
+  images:
+    name: Verify tested image / ${{ matrix.owner }}
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'stage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      max-parallel: 2
+      matrix:
+        owner: [products-prices, suppliers-quotes, surveys]
+    env:
+      OWNER: ${{ matrix.owner }}
+      UIO_CI_GRADLE_MIRROR: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Test the distribution including persistence and workload credentials
+        run: |
+          case "$OWNER" in
+            products-prices|suppliers-quotes)
+              if [[ "$OWNER" == products-prices ]]; then prefix=PRICES; else prefix=SUPPLIERS; fi
+              db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_USER=synthetic -e POSTGRES_PASSWORD=local-test postgres:17.7-alpine)
+              trap 'docker rm -f "$db"' EXIT
+              for attempt in {1..40}; do
+                docker exec "$db" pg_isready -h 127.0.0.1 -U synthetic && break
+                if (( attempt == 40 )); then
+                  echo "::error::PostgreSQL did not become ready after 40 attempts"
+                  exit 1
+                fi
+                sleep 1
+              done
+              port=$(docker port "$db" 5432/tcp | cut -d: -f2)
+              python3 scripts/study_tls.py --output "$RUNNER_TEMP/test-tls"
+              export "${prefix}_TEST_TLS_DIR=$RUNNER_TEMP/test-tls"
+              export "${prefix}_TEST_DB_PASSWORD=local-test" "${prefix}_TEST_DB_USER=synthetic"
+              export "${prefix}_TEST_DB_URL=jdbc:postgresql://localhost:$port/synthetic"
+              python3 scripts/ci_retry.py -- bash "services/$OWNER/gradlew" -p "services/$OWNER" --no-daemon build postgresTest
+              ;;
+            surveys)
+              python3 scripts/ci_retry.py -- bash services/surveys/gradlew -p services/surveys --no-daemon build
+              python3 scripts/test_survey_database.py
+              ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/ci_tests.py java "services/$OWNER"
+      - name: Check embedded JAR bytes and record immutable build inputs
+        run: |
+          cd "services/$OWNER"
+          image="uio/$OWNER:ci"
+          mkdir -p .local/ci-artifact
+          cp "build/libs/$OWNER.jar" .local/ci-artifact/
+          docker build --target ci-runtime -t "$image" .
+          id=$(docker create --network none "$image")
+          trap 'docker rm "$id"' EXIT
+          docker cp "$id:/app/service.jar" "$RUNNER_TEMP/artifact.jar"
+          cmp "build/libs/$OWNER.jar" "$RUNNER_TEMP/artifact.jar"
+          cd ../..
+          mkdir -p .local/ci/image
+          docker image inspect "$image" > .local/ci/image/inspect.json
+          git rev-parse HEAD > .local/ci/image/source-sha.txt
+          docker image save "$image" | gzip > .local/ci/image/image.tar.gz
+          (cd .local/ci/image && sha256sum image.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: docker-${{ matrix.owner }}
+          path: .local/ci/image/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+      - name: Publish JUnit results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: junit-${{ matrix.owner }}
+          path: services/${{ matrix.owner }}/build/test-results/*/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 3
+
+  delivery:
+    name: Protected QA / ${{ inputs.operation }}
+    needs: [preflight, journey, images]
+    if: >-
+      github.event_name == 'workflow_dispatch' && !cancelled() && needs.preflight.result == 'success' &&
+      github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' && github.ref == 'refs/heads/qa' &&
+      vars.UIO_QA_SEVEN_ENABLED == 'true' && vars.UIO_QA_TEN_ENABLED != 'true' && inputs.allow_acceptance &&
+      ((inputs.operation == 'stage' && needs.journey.result == 'success' && needs.images.result == 'success') ||
+       (inputs.operation != 'stage' && inputs.provisioned && inputs.stage_run_id != ''))
+    runs-on: ubuntu-24.04
+    environment: qa
+    timeout-minutes: 110
+    env:
+      QA_RELEASE_SCOPE: seven
+      UIO_QA_SEVEN_ENABLED: ${{ vars.UIO_QA_SEVEN_ENABLED }}
+      UIO_QA_TEN_ENABLED: ${{ vars.UIO_QA_TEN_ENABLED }}
+      QA_ACTION: ${{ inputs.operation }}
+      QA_STAGE_RUN_ID: ${{ inputs.stage_run_id }}
+      QA_PROVISIONED: ${{ inputs.provisioned }}
+      ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE: ${{ inputs.allow_acceptance }}
+      REQUESTED_QA_SHA: ${{ inputs.qa_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require protected approval, exact SHA, passing CI and valid fixtures
+        id: gate
+        env: &gate-env
+          GH_TOKEN: ${{ github.token }}
+          UIO_QA_SEVEN_RELEASE_SHA: ${{ secrets.UIO_QA_SEVEN_RELEASE_SHA }}
+          UIO_QA_SEVEN_APPROVED_STAGE: ${{ secrets.UIO_QA_SEVEN_APPROVED_STAGE }}
+          UIO_QA_ACCOUNT_ID: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+          UIO_QA_RELEASE_BUCKET: ${{ secrets.UIO_QA_RELEASE_BUCKET }}
+          UIO_QA_RELEASE_MANIFEST_KEY: ${{ secrets.UIO_QA_RELEASE_MANIFEST_KEY }}
+          UIO_QA_ACCEPTANCE_FIXTURE: ${{ (inputs.operation == 'release' || inputs.operation == 'verify') && secrets.UIO_QA_ACCEPTANCE_FIXTURE || '' }}
+          UIO_QA_FOUR_SERVICE_FIXTURE: ${{ (inputs.operation == 'release' || inputs.operation == 'verify') && secrets.UIO_QA_FOUR_SERVICE_FIXTURE || '' }}
+          UIO_QA_SEVEN_FIXTURE: ${{ (inputs.operation == 'release' || inputs.operation == 'verify') && secrets.UIO_QA_SEVEN_FIXTURE || '' }}
+        run: python3 infra/terraform/qa/deploy_qa_seven.py --gate
+      - name: Download MS-01 to MS-04 from the exact successful push
+        if: inputs.operation == 'stage'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.gate.outputs.ci-run-id }}
+          pattern: docker-{accounts-access,studies,geography-competition,sources-evidence}
+          path: .local/ci/qa-images
+      - name: Download MS-05 to MS-07 from this run
+        if: inputs.operation == 'stage'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: docker-{products-prices,suppliers-quotes,surveys}
+          path: .local/ci/qa-images
+      - name: Download the exact approved staging receipt
+        if: inputs.operation != 'stage'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.stage_run_id }}
+          name: qa-seven-stage
+          path: .local/ci/qa-images
+      - name: Configure temporary Academy credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UIO_QA_SEVEN_RELEASE_SHA: ${{ secrets.UIO_QA_SEVEN_RELEASE_SHA }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: |
+          python3 infra/terraform/qa/ci_credentials.py
+          echo "CI_RUN_ID=${{ steps.gate.outputs.ci-run-id }}" >> "$GITHUB_ENV"
+      - name: Verify inventory and execute the approved phase
+        env: *gate-env
+        run: >-
+          python3 infra/terraform/qa/deploy_qa_seven.py
+          --artifacts .local/ci/qa-images
+          --output .local/ci/qa-results
+      - name: Mark bootstrap as unaccepted
+        if: inputs.operation == 'bootstrap'
+        run: |
+          echo 'Health only. No QA acceptance. Provision the synthetic fixture and run verify with the same approved stage.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary credentials
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          (Path(os.environ['RUNNER_TEMP']) / 'uio-qa-aws-credentials').unlink(missing_ok=True)
+          PY
+      - name: Publish aggregate evidence
+        if: always() && steps.gate.outputs.approved == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qa-seven-${{ inputs.operation }}
+          path: |
+            .local/ci/qa-results/qa-seven-release.json
+            .local/ci/qa-results/seven-acceptance.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
