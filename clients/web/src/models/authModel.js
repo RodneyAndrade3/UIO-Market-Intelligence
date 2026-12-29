@@ -3,7 +3,7 @@ export const messages = Object.freeze({
   expired: 'Tu sesión expiró. Inicia sesión de nuevo.',
   unavailable: 'No se pudo comprobar el acceso. Intenta de nuevo.',
   oauth: 'No se pudo completar el acceso con el proveedor. Intenta de nuevo.',
-  rejected: 'No se pudo autorizar el acceso. Revisa tu invitación o inicia sesión de nuevo.',
+  rejected: 'No se pudo autorizar el acceso. Intenta iniciar sesión de nuevo.',
   signOut: 'Sesión local cerrada. No se pudo confirmar el cierre remoto; vuelve a intentarlo.',
 });
 
@@ -28,19 +28,33 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
     publish({ status: 'anonymous', account: null, message, canSignOut });
   };
 
-  async function checkSession(session) {
+  async function checkSession(session, passwordLogin = false) {
     if (stopped || signedOut) return;
     const current = ++generation;
     clearTimer();
-    if (!session) return anonymous();
+    if (!session) return anonymous(options.emailNotice || '');
     if (!session.expires_at || session.expires_at * 1000 <= Date.now()) return anonymous(messages.expired, true);
     publish({ status: 'loading', account: null, message: '', canSignOut: true });
     try {
-      const response = await request(accountEndpoint, {
+      const config = {
         ...transport,
         headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
-      });
+      };
+      let response = await request(accountEndpoint, config);
       if (stopped || current !== generation) return;
+      // MS-01 returns 401 when the signed user has no approved account yet.
+      // Neither a callback nor session restoration or refresh may create an owner.
+      if (response.status === 401 && passwordLogin && options.emailEnrollment) {
+        const result = await request(accountEndpoint + '/enrollment', {
+          ...config, method: 'POST', credentials: 'omit', redirect: 'error',
+        });
+        if (stopped || current !== generation) return;
+        if (result.status !== 204) {
+          return anonymous([401, 403].includes(result.status) ? messages.rejected : messages.unavailable, true);
+        }
+        response = await request(accountEndpoint, config);
+        if (stopped || current !== generation) return;
+      }
       if (response.status === 401 || response.status === 403) return anonymous(messages.rejected, true);
       if (!response.ok) return anonymous(messages.unavailable, true);
       const account = await response.json();
@@ -105,10 +119,11 @@ export function createAuthModel(auth, request = fetch, timers = globalThis, opti
         const { data, error } = await auth.signInWithPassword({ email, password });
         if (stopped || signedOut || operation !== authOperation) return;
         if (error || !data.session) {
-          if (attempt === generation) anonymous(messages.invalid, previousSession);
+          if (attempt === generation) anonymous(options.emailEnrollment
+            ? 'Revisa tus credenciales y confirma tu correo antes de ingresar.' : messages.invalid, previousSession);
           return;
         }
-        await checkSession(data.session);
+        await checkSession(data.session, true);
       } catch { if (!stopped && !signedOut && operation === authOperation) anonymous(messages.unavailable, previousSession); }
     },
     async signOut() {
