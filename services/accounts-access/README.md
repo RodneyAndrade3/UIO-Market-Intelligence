@@ -27,6 +27,16 @@ existing project's asymmetric signing configuration. The usual issuer is
 development providers. Missing configuration prevents startup. Symmetric signing,
 unsigned tokens and an algorithm selected by the token itself are not supported.
 
+## Optional self-service email enrollment
+
+Set `UIO_AUTH_EMAILENROLLMENT=true` to enable `POST /api/v1/account/enrollment`
+in an environment approved for self-service. The default keeps the invitation flow.
+After email confirmation, send the signed Supabase bearer and an empty body.
+MS-01 checks the subject and the single email identity with the provider and grants
+only STUDY_OWNER. On 204, fetch `GET /api/v1/account` as usual. Repeat requests
+preserve the account. Disabled accounts, linked providers and conflicting bindings
+require review. The following manual steps still apply to invited accounts.
+
 Flyway V1 remains unchanged. V2 adds accounts, external identities and constrained
 roles, with inactive and unverified defaults. Use the owned database's authorized
 administrative connection and parameterized SQL to provision an approved account:
