@@ -1,0 +1,57 @@
+name: QA seven-service checks
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [dev, qa]
+    paths: &paths
+      - '.github/workflows/qa-seven-service-*.yml'
+      - 'scripts/test_seven*.py'
+      - 'scripts/qa_seven_probe.py'
+      - 'infra/terraform/qa/*qa*seven.py'
+      - 'infra/terraform/qa/qa_release_gate.py'
+      - 'infra/terraform/qa/qa_api_acceptance.py'
+  push:
+    branches: [dev, qa]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  journey:
+    name: Seven local services / private reads, owner isolation and bounded load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check approvals and negative cases without credentials
+        run: |
+          test -s scripts/test_seven_qa_offline.py
+          python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_release_*.py' -v
+          python3 -m unittest discover -s scripts -p 'test_seven_qa_offline.py' -v
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Exercise MS-01 through MS-07 with disposable databases
+        env:
+          UIO_CI_GRADLE_MIRROR: '1'
+        run: |
+          python3 scripts/test_seven_local.py --output .local/ci/seven/load.json
+          test -s .local/ci/seven/load.json
+      - name: Publish aggregate load results and unit tests
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: seven-local-checks
+          path: |
+            .local/ci/seven/load.json
+            services/*/build/test-results/*/TEST-*.xml
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
