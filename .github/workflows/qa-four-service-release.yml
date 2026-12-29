@@ -1,6 +1,9 @@
 name: QA four-service release
 
 on:
+  pull_request:
+    branches: [dev]
+    paths: ['.github/workflows/qa-four-service-release.yml']
   workflow_dispatch:
     inputs:
       qa_sha:
@@ -13,13 +16,26 @@ permissions:
   contents: read
 
 concurrency:
-  group: uio-qa-service-deployment
+  group: ${{ github.event_name == 'workflow_dispatch' && 'uio-qa-service-deployment' || format('qa-four-validation-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
+  validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate release guards without deployment credentials
+        run: python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_release_expansion.py' -v
+
   release:
     name: Approved four-service QA release and synthetic acceptance
-    if: github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' && github.ref == 'refs/heads/qa'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' && github.ref == 'refs/heads/qa'
     runs-on: ubuntu-24.04
     environment: qa
     timeout-minutes: 45

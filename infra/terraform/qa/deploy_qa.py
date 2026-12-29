@@ -111,7 +111,10 @@ if OWNER=='studies':
  assert expected <= set(d['Config']['Env'])
 c=json.loads(Path('/opt/uio-qa/config.json').read_text())
 args=['docker','exec','uio-qa','curl','--fail','--silent','--max-time','8']
-if OWNER=='accounts-access':
+if OWNER=='audit-retention':
+ # The dedicated audit image uses a Java healthcheck and has no curl binary.
+ args=['curl','--noproxy','*','--fail','--silent','--max-time','8','http://127.0.0.1:8080/actuator/health/readiness']
+elif OWNER=='accounts-access':
  args+=['--cacert','/run/uio-tls/ca.crt','--resolve',c['hostname']+':8080:127.0.0.1','https://'+c['hostname']+':8080/actuator/health/readiness']
 else:args+=['http://127.0.0.1:8080/actuator/health/readiness']
 assert json.loads(subprocess.check_output(args))['status']=='UP'

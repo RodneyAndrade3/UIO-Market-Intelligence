@@ -1,0 +1,55 @@
+name: QA ten-service checks
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [dev, qa]
+    paths: &paths
+      - 'scripts/test_ten*.py'
+      - 'scripts/qa_ten_probe.py'
+      - 'infra/terraform/qa/deploy_qa_ten.py'
+      - 'infra/terraform/qa/test_qa_release_ten.py'
+      - '.github/workflows/qa-ten-service-*.yml'
+  push:
+    branches: [dev, qa]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  journey:
+    name: Ten local services / mTLS, isolation, audit revocation and bounded load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Exercise QA release guards and acceptance failures without credentials
+        run: |
+          test -s scripts/test_ten_qa_offline.py
+          python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_release_*.py' -v
+          python3 -m unittest discover -s scripts -p 'test_ten_qa_offline.py' -v
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+          cache-dependency-path: services/*/gradle.lockfile
+      - name: Run the synthetic journey with disposable databases and local identities
+        env:
+          UIO_CI_GRADLE_MIRROR: '1'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ten-venv"
+          python="$RUNNER_TEMP/ten-venv/bin/python"
+          "$python" -m pip install --only-binary=:all: grpcio==1.86.1 grpcio-tools==1.86.1 protobuf==7.37.1
+          "$python" scripts/test_ten_local.py
+      - name: Publish unit test XML
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ten-local-junit
+          path: services/*/build/test-results/*/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 3

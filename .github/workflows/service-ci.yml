@@ -580,7 +580,10 @@ jobs:
 
   deploy-qa:
     name: Deploy tested microservices to existing QA
-    if: github.event_name == 'push' && github.ref == 'refs/heads/qa' && needs.changes.outputs.qa-baseline-deploy == 'true'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/qa' &&
+      needs.changes.outputs.qa-baseline-deploy == 'true' &&
+      vars.UIO_QA_BASELINE_AUTODEPLOY == 'true' && vars.UIO_QA_TEN_ENABLED != 'true'
     needs: [changes, ci-result]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
