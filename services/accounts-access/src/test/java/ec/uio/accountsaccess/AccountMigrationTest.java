@@ -100,9 +100,15 @@ class AccountMigrationTest {
     private void verifyRunningApplication(JdbcTemplate jdbc, UUID accountId, ExternalIdentity identity, UUID providerIdentity) throws Exception {
         var key = new RSAKeyGenerator(2048).keyID("postgres-runtime-test-only").generate();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var subject = new java.util.concurrent.atomic.AtomicReference<>(identity.subject());
+        var provider = new java.util.concurrent.atomic.AtomicReference<>(providerIdentity);
+        var confirmed = new java.util.concurrent.atomic.AtomicBoolean(true);
         server.createContext("/user", exchange -> {
-            byte[] bytes = ("{\"id\":\"" + identity.subject() + "\",\"identities\":[{\"provider\":\"email\",\"id\":\"provider-subject\",\"identity_id\":\""
-                    + providerIdentity + "\"}]}").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] bytes = """
+                    {"id":"%1$s","email":"owner@example.test","email_confirmed_at":%2$s,"is_anonymous":false,
+                    "identities":[{"provider":"email","user_id":"%1$s","id":"provider-subject","identity_id":"%3$s"}]}
+                    """.formatted(subject.get(), confirmed.get() ? "\"2026-01-02T12:00:00Z\"" : "null", provider.get())
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var out = exchange.getResponseBody()) { out.write(bytes); }
@@ -121,6 +127,7 @@ class AccountMigrationTest {
                 "uio.auth.algorithm", "RS256", "uio.auth.audience", "authenticated", "server.port", "0",
                 "spring.main.banner-mode", "off"));
         isolated.put("uio.auth.user-uri", "http://127.0.0.1:" + server.getAddress().getPort() + "/user");
+        isolated.put("uio.auth.email-enrollment", "true");
         isolated.put("uio.auth.publishable-key", "sb_publishable_test_only");
         try (var app = new SpringApplicationBuilder(AccountsAccessApplication.class).initializers(application ->
                 application.getEnvironment().getPropertySources().addFirst(
@@ -131,11 +138,7 @@ class AccountMigrationTest {
             assertThat(client.send(HttpRequest.newBuilder(URI.create(base + "/actuator/health")).build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
             var accountUri = URI.create(base + "/api/v1/account");
             assertThat(client.send(HttpRequest.newBuilder(accountUri).build(), HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
-            var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).type(JOSEObjectType.JWT).build(),
-                    new JWTClaimsSet.Builder().issuer(identity.issuer()).subject(identity.subject().toString()).audience("authenticated")
-                            .claim("role", "authenticated").issueTime(Date.from(Instant.now().minusSeconds(1)))
-                            .expirationTime(Date.from(Instant.now().plusSeconds(300))).build());
-            token.sign(new RSASSASigner(key));
+            var token = signedToken(key, identity);
             var request = HttpRequest.newBuilder(accountUri).header("Authorization", "Bearer " + token.serialize()).build();
             jdbc.update("UPDATE accounts.account SET active = TRUE WHERE id = ?", accountId);
             var accepted = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -143,8 +146,48 @@ class AccountMigrationTest {
             assertThat(accepted.body()).contains(accountId.toString());
             jdbc.update("UPDATE accounts.account SET active = FALSE WHERE id = ?", accountId);
             assertThat(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+            var uri = URI.create(base + "/api/v1/account/enrollment");
+            var post = HttpRequest.newBuilder(uri).POST(HttpRequest.BodyPublishers.noBody());
+            var discard = HttpResponse.BodyHandlers.discarding();
+            assertThat(client.send(post.build(), discard).statusCode()).isEqualTo(401);
+            post.setHeader("Authorization", "Bearer " + token.serialize());
+            assertThat(client.send(post.build(), discard).statusCode()).isEqualTo(403);
+            assertThat(client.send(request, discard).statusCode()).isEqualTo(401);
+
+            var owner = new ExternalIdentity(identity.issuer(), UUID.randomUUID());
+            var bearer = "Bearer " + signedToken(key, owner).serialize();
+            var enroll = post.setHeader("Authorization", bearer).build();
+            // Wrong provider subject, then unconfirmed email, then identity already bound to a different account.
+            assertThat(client.send(enroll, discard).statusCode()).isEqualTo(403);
+            subject.set(owner.subject());
+            confirmed.set(false);
+            assertThat(client.send(enroll, discard).statusCode()).isEqualTo(403);
+            confirmed.set(true);
+            var before = jdbc.queryForObject("SELECT count(*) FROM accounts.account", Long.class);
+            assertThat(client.send(enroll, discard).statusCode()).isEqualTo(403);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.account", Long.class)).isEqualTo(before);
+            provider.set(UUID.randomUUID());
+            var first = client.sendAsync(enroll, discard);
+            var second = client.sendAsync(enroll, discard);
+            assertThat(first.join().statusCode()).isEqualTo(204);
+            assertThat(second.join().statusCode()).isEqualTo(204);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts.account", Long.class)).isEqualTo(before + 1);
+            var account = client.send(HttpRequest.newBuilder(accountUri).header("Authorization", bearer).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(account.statusCode()).isEqualTo(200);
+            assertThat(account.body()).contains("STUDY_OWNER").doesNotContain("ADMIN", "OPERATOR", accountId.toString());
         } finally { server.stop(0); }
     }
+
+    private static SignedJWT signedToken(com.nimbusds.jose.jwk.RSAKey key, ExternalIdentity identity) throws Exception {
+        var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).type(JOSEObjectType.JWT).build(),
+                new JWTClaimsSet.Builder().issuer(identity.issuer()).subject(identity.subject().toString()).audience("authenticated")
+                        .claim("role", "authenticated").issueTime(Date.from(Instant.now().minusSeconds(1)))
+                        .expirationTime(Date.from(Instant.now().plusSeconds(300))).build());
+        token.sign(new RSASSASigner(key));
+        return token;
+    }
+
     private static String required(String name) {
         String value = System.getenv(name);
         if (value == null || value.isBlank()) throw new IllegalStateException(name + " must reference an isolated test database");

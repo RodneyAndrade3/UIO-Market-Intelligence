@@ -86,6 +86,22 @@ public class SecurityConfiguration {
         return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Invalid session", null));
     }
 
+    // Only this POST may authenticate a verified JWT before the local account exists.
+    @Bean
+    @org.springframework.core.annotation.Order(1)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+            name = "uio.auth.email-enrollment", havingValue = "true")
+    SecurityFilterChain enrollmentChain(HttpSecurity http) throws Exception {
+        return http.securityMatcher("/api/v1/account/enrollment")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(cache -> cache.disable())
+                .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.POST, "/api/v1/account/enrollment")
+                        .authenticated().anyRequest().denyAll())
+                .oauth2ResourceServer(resource -> resource.jwt(org.springframework.security.config.Customizer.withDefaults()))
+                .build();
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ResolveAccount accounts, CheckIdentityApproval approvals) throws Exception {
         http.csrf(csrf -> csrf.disable()) // Explicit bearer/HMAC headers; no cookie/session authentication.
