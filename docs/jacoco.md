@@ -12,7 +12,8 @@ Only applicable denominators count. An unchanged service, comments or a change w
 
 | Services | Job collecting coverage |
 | --- | --- |
-| MS-01 to MS-04 | Service CI Java matrix, one entry per selected service |
+| MS-01 and MS-02 | Service CI Java matrix, one entry per selected service |
+| MS-03 and MS-04 | Geography CI and Sources and Evidence CI include their database tests on PRs. Service CI reports unit coverage on pushes. |
 | MS-05 and MS-06 | Products and Prices CI and Suppliers and Quotes CI |
 | MS-07 | Surveys CI |
 | MS-08 to MS-10 | Analysis CI, Reports CI and Audit and Retention CI |

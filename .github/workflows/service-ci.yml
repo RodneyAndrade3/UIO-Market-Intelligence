@@ -298,6 +298,8 @@ jobs:
           mkdir -p "$HOME/.gradle"
           tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
       - name: Attach JaCoCo to existing Gradle tests
+        # The dedicated PR jobs for MS-03 and MS-04 also include their database suites.
+        if: github.event_name != 'pull_request' || (matrix.service != 'geography-competition' && matrix.service != 'sources-evidence')
         id: jacoco
         run: python3 scripts/jacoco_runner.py prepare "$SERVICE"
       - name: Independently lint, test and build with strict dependency locks

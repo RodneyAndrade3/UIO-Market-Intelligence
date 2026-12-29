@@ -4,6 +4,10 @@ on:
   pull_request:
     branches: [dev, qa, main]
     paths:
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'scripts/ci_scope.py'
       - 'services/sources-evidence/**'
       - 'services/accounts-access/**'
@@ -75,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -84,6 +89,9 @@ jobs:
           cache-dependency-path: |
             scripts/ci_dependencies.gradle
             services/sources-evidence/gradle.lockfile
+      - name: Attach JaCoCo to existing Gradle tests
+        id: jacoco
+        run: python3 scripts/jacoco_runner.py prepare sources-evidence
       - name: Verify protobuf snapshots and test with PostgreSQL
         env:
           EVIDENCE_TEST_TLS_DIR: ${{ runner.temp }}/evidence-tls
@@ -105,6 +113,11 @@ jobs:
           done
           python3 scripts/ci_retry.py -- bash services/sources-evidence/gradlew -p services/sources-evidence \
             --no-daemon --console=plain --max-workers=1 build postgresTest
+      - name: JaCoCo coverage and changed-code gate
+        if: always() && steps.jacoco.outcome == 'success'
+        uses: ./.github/actions/jacoco-report
+        with:
+          service: sources-evidence
       - name: Build and verify the image from the tested JAR
         run: |
           context=services/sources-evidence
