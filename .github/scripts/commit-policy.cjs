@@ -2,7 +2,7 @@
 
 const policy = require('../commit-policy.json');
 const tasks = policy.qaTasks;
-const taskRelease = /^release\/(SCRUM-[1-9][0-9]*)-qa-pr-([1-9][0-9]*)$/u;
+const taskRelease = /^release\/(SCRUM-[1-9][0-9]*)-qa-pr-([1-9][0-9]*(?:-[1-9][0-9]*)?)$/u;
 const guardBranch = 'release/SCRUM-80-qa-deployment-opt-in';
 const serviceCI = '.github/workflows/service-ci.yml';
 const headerPattern = new RegExp(`^(${policy.types.join('|')})\\((${policy.taskKeyPattern})\\)(!)?: (\\S(?:.*\\S)?)$`, 'u');
@@ -33,18 +33,22 @@ function pullContext(pull, repository) {
   if (base === 'qa' && repository === tasks.repository && pull.head.ref.startsWith('release/')) {
     requireCondition(pull.head.repo?.full_name === repository, 'Only the project repository can submit a QA task.');
     const task = taskRelease.exec(pull.head.ref);
+    const group = task && tasks.groups[task[2]];
     if (pull.head.ref === tasks.branch) {
       requireCondition(pull.base.sha === tasks.base && pull.title === tasks.title, 'Invalid policy bootstrap.');
     } else if (pull.head.ref === guardBranch) {
       requireCondition(pull.title === 'chore(SCRUM-80): require opt-in for QA deployment', 'Invalid deployment guard.');
     } else {
-      requireCondition(task && pull.title === 'chore(' + task[1] + '): promote PR ' + task[2] + ' to qa',
+      requireCondition(!task || !task[2].includes('-') || group?.key === task[1],
+        'Only the configured QA groups with a single Jira key are allowed.');
+      const label = group ? 'PRs ' : 'PR ';
+      requireCondition(task && pull.title === 'chore(' + task[1] + '): promote ' + label + task[2] + ' to qa',
         'Select one reviewed QA task with its original Jira key and PR number.');
     }
     const sources = (pull.body || '').split(/\r?\n/u).filter(line => line.startsWith('Dev source:'));
     const dev = sources.length === 1 && /^Dev source: ([0-9a-f]{40})$/u.exec(sources[0]);
     requireCondition(dev, 'Add exactly one Dev source: line with the verified dev policy commit.');
-    return {kind: 'qa-task', title, devSha: dev[1], number: task?.[2]};
+    return {kind: 'qa-task', title, devSha: dev[1], numbers: group?.prs ?? [Number(task?.[2])]};
   }
   // Historical GitHub promotion merges are still validated below.
   requireCondition(base !== 'qa' || repository !== tasks.repository || pull.merged === true,
@@ -180,11 +184,17 @@ async function verifyQaTask(api, pull, context, commits) {
     return sameTree(head, guardedTree(original), 'Deployment guard');
   }
   const history = await newCommits(api, tasks.base, tasks.lastSource);
-  const source = history.find(c => c.commit.message.split('\n')[0].endsWith(' (#' + context.number + ')'));
-  requireCondition(source?.parents?.length === 1 &&
-    parseHeader(source.commit.message.split('\n')[0].replace(/ \(#\d+\)$/u, '')).key === context.title.key,
-  'Only one original dev task through #104 with the same Jira key is allowed.');
-  const [before, after] = await Promise.all([gitFiles(api, source.parents[0].sha), gitFiles(api, source.sha)]);
+  const first = history.findIndex(c => c.commit.message.split('\n')[0].endsWith(' (#' + context.numbers[0] + ')'));
+  const selected = history.slice(first, first + context.numbers.length);
+  requireCondition(first >= 0 && selected.length === context.numbers.length && selected.every((commit, i) => {
+    const subject = commit.commit.message.split('\n')[0];
+    const suffix = ' (#' + context.numbers[i] + ')';
+    return commit.parents?.length === 1 && (!i || commit.parents[0].sha === selected[i - 1].sha)
+      && subject.endsWith(suffix) && parseHeader(subject.slice(0, -suffix.length)).key === context.title.key;
+  }), 'Only one original dev task through #104 with the same Jira key is allowed.');
+  const [before, after] = await Promise.all([
+    gitFiles(api, selected[0].parents[0].sha), gitFiles(api, selected.at(-1).sha),
+  ]);
   sameTree(base, guardedTree(installPolicy(before)), 'QA before this task');
   sameTree(head, guardedTree(installPolicy(after)), 'QA after this task');
 }

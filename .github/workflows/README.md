@@ -295,10 +295,20 @@ Review each PR separately. Never advance QA before its checks and human approval
 2. In `release/SCRUM-80-qa-deployment-opt-in`, use
    `chore(SCRUM-80): require opt-in for QA deployment`. Replace only the
    deploy-qa condition with the reviewed opt-in condition from #138.
-3. Replay the original dev PRs in order from #68 through #104, one PR per
-   source change. Use `release/SCRUM-40-qa-pr-68` and `chore(SCRUM-40): promote PR 68 to qa`
+3. Replay the original dev PRs in order from #68 through #104, one Jira task per
+   QA review. Use `release/SCRUM-40-qa-pr-68` and `chore(SCRUM-40): promote PR 68 to qa`
    for the login, then substitute the corresponding issue key and PR number.
-   The preview compares both complete trees against the pinned dev history.
+   Combine consecutive changes for a single issue only in these reviewed groups.
+
+   | Task | Original PRs | QA files |
+   | --- | --- | ---: |
+   | SCRUM-45 MS-05 | #84 through #89 | 82 |
+   | SCRUM-46 MS-06 | #90 through #95 | 68 |
+   | SCRUM-30 MS-07 | #96 through #100 | 59 |
+
+   Use the branch suffix -qa-pr-84-89 and title "chore(SCRUM-45): promote PRs 84-89 to qa"
+   for the first group. The preview checks each original key, number and parent
+   and compares both complete trees against the pinned dev history.
    Preserve the four policy files and deployment guard, including when replaying
    #80. The configured workflow blob pairs apply that same guard before and
    after #80. Any missing, extra or edited path or mode fails validation.

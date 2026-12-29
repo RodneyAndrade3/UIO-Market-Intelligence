@@ -397,7 +397,7 @@ for (const mutation of ['valid', 'unsigned', 'wrong merge', 'wrong title', 'diff
   });
 }
 
-function nextTask(guard = false) {
+function nextTask(guard = false, groupName) {
   const f = qaFixture();
   const {pr, overlay, trees, head, refs} = f;
   pr.base.sha = refs.qa = overlay.parents[0].sha = sha(555);
@@ -416,10 +416,52 @@ function nextTask(guard = false) {
   const after = structuredClone(start);
   after.tree[1].sha = sha(500);
   trees.set(source.sha, after);
+  const group = tasks.groups[groupName];
+  const history = group ? group.prs.map((number, i) => ({
+    ...commit(1000 + i, 'feat(' + group.key + '): reviewed change (#' + number + ')'),
+    parents: [{sha: i ? sha(999 + i) : tasks.base}],
+  })) : [source];
+  if (group) {
+    pr.head.ref = 'release/' + group.key + '-qa-pr-' + groupName;
+    pr.title = overlay.commit.message = 'chore(' + group.key + '): promote PRs ' + groupName + ' to qa';
+    trees.set(history.at(-1).sha, after);
+  }
   const api = path => path.startsWith('/compare/' + tasks.base + '...') ?
-    {total_commits: 2, commits: [source, {...commit(10), sha: tasks.lastSource}]} : f.api(path);
-  return {pr, head, base, source, api};
+    {total_commits: history.length + 1, commits: [...history, {...commit(10), sha: tasks.lastSource}]} : f.api(path);
+  return {pr, head, base, source, api, history};
 }
+
+for (const name of ['84-89', '90-95', '96-100']) {
+  test('accept the exact one-issue group ' + name + ' and reject an extra file', async () => {
+    const {api, pr, head} = nextTask(false, name);
+    await validatePull(api, pr, repository);
+    head.push({...head[0], path: 'services/reports/extra'});
+    await assert.rejects(validatePull(api, pr, repository), /complete release tree/);
+  });
+}
+
+for (const [name, mutate] of Object.entries({
+  'other task inside group': h => { h[2].commit.message = 'feat(SCRUM-46): unrelated (#86)'; },
+  'unrelated parent': h => { h[1].parents[0].sha = sha(404); },
+  'missing PR': h => { h.splice(2, 1); },
+  'reordered PRs': h => { [h[2], h[3]] = [h[3], h[2]]; },
+  'extra PR': h => { h.splice(1, 0, commit(123, 'feat(SCRUM-45): extra (#99)')); },
+})) {
+  test('reject grouped QA source with ' + name, async () => {
+    const f = nextTask(false, '84-89');
+    mutate(f.history);
+    await assert.rejects(validatePull(f.api, f.pr, repository), /one original dev task/);
+  });
+}
+
+test('reject arbitrary ranges, cross-issue groups and incorrect keys', () => {
+  const {pr} = nextTask(false, '84-89');
+  for (const [key, range] of [['SCRUM-45', '84-88'], ['SCRUM-45', '84-95'], ['SCRUM-46', '84-89']]) {
+    pr.head.ref = 'release/' + key + '-qa-pr-' + range;
+    pr.title = 'chore(' + key + '): promote PRs ' + range + ' to qa';
+    assert.throws(() => pullContext(pr, repository), /configured QA groups/);
+  }
+});
 
 for (const guard of [true, false]) {
   test('accept just the ' + (guard ? 'deployment guard' : 'web login') + ' on its reviewed base', async () => {

@@ -18,6 +18,11 @@
       ".github/scripts/commit-policy.test.cjs",
       ".github/workflows/commit-policy-preview.yml"
     ],
+    "groups": {
+      "84-89": {"key": "SCRUM-45", "prs": [84, 85, 86, 87, 88, 89]},
+      "90-95": {"key": "SCRUM-46", "prs": [90, 91, 92, 93, 94, 95]},
+      "96-100": {"key": "SCRUM-30", "prs": [96, 97, 98, 99, 100]}
+    },
     "guardedServiceCI": {
       "556a62500199903ddded484c2d854edbd9c4ffd2": "348f565056276142a3bdd740cc0018e8238269dd",
       "05d584a70615d2b823335cc925b54ff1ad0d3d6d": "0a7914e032d7c66c5f9b615168e01175c0a25e84"
