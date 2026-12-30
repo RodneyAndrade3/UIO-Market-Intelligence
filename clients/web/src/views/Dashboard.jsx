@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import skyline from '../assets/panecillo.png';
 import logo from '../assets/uio-logo.png';
@@ -7,6 +8,7 @@ import { dashboardData } from '../models/studyClient.js';
 import { Icon, StudyMap } from './StudyMap.jsx';
 import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
+import { NewStudy } from './NewStudy.jsx';
 
 const links = [['home', 'Inicio'], ['studies', 'Mis estudios'], ['pin', 'Mapa'], ['chart', 'Informes']];
 
@@ -22,6 +24,7 @@ export function Dashboard({ client, owner, signOut }) {
   const list = useRef(null);
   const last = useRef(null);
   const pending = useRef(null);
+  const newButton = useRef(null);
   const study = page.rows.find(row => row.id === selected) ?? page.rows[0];
   const id = study?.id;
   const summary = data?.id === id && data?.version === version ? data.summary : null;
@@ -65,6 +68,8 @@ export function Dashboard({ client, owner, signOut }) {
     last.current?.scrollIntoView?.({ block: 'nearest' });
   }
   function navigate(where) {
+    // Restore the dashboard before scrolling to one of its sections.
+    if (modal === 'new') flushSync(() => setModal(''));
     if (where === 'home') top.current.scrollIntoView();
     else if (where === 'studies') list.current.scrollIntoView();
     else if (where === 'bell') pending.current.scrollIntoView({ block: 'center' });
@@ -72,13 +77,12 @@ export function Dashboard({ client, owner, signOut }) {
     setView(where);
   }
 
-  return <main className="dash" ref={top}>
-    <div className="dash-sky">
-      <header className="dash-bar">
+  const active = modal === 'new' ? 'studies' : view;
+  const header = <header className="dash-bar">
         <span className="dash-logo"><img src={logo} alt="UIO Market Intelligence" />
           <img src={logo} className="sign-in__brand-lettering" alt="" /></span>
         <nav aria-label="Principal">
-          {links.map(([icon, text]) => <button key={icon} aria-current={icon === view ? 'page' : undefined}
+          {links.map(([icon, text]) => <button key={icon} aria-current={icon === active ? 'page' : undefined}
             disabled={!study && ['pin', 'chart'].includes(icon)} onClick={() => navigate(icon)}>
             <Icon name={icon} />{text}</button>)}
         </nav>
@@ -89,13 +93,27 @@ export function Dashboard({ client, owner, signOut }) {
           <span className="dash-name">{name || 'Mi cuenta'}</span>
           <button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={signOut}><Icon name="exit" /></button>
         </div>
-      </header>
+      </header>;
+
+  if (modal === 'new' && owner) return <NewStudy client={client} header={header}
+    cancel={() => {
+      flushSync(() => setModal(''));
+      newButton.current?.focus();
+    }}
+    created={row => {
+      flushSync(() => refresh(row));
+      last.current?.focus();
+    }} />;
+
+  return <main className="dash" ref={top}>
+    <div className="dash-sky">
+      {header}
       <div className="dash-hero">
         <img src={skyline} alt="" />
         <div>
           <h1>Hola{name && ', ' + name.split(/\s+/)[0]} <Icon name="sun" /></h1>
           <p>Continúa tu investigación de mercado en Quito.</p>
-          {owner && <button className="gold" aria-label="Nuevo estudio" onClick={() => setModal('new')}>
+          {owner && <button ref={newButton} className="gold" aria-label="Nuevo estudio" onClick={() => setModal('new')}>
             <Icon name="plus" />Nuevo estudio</button>}
         </div>
       </div>
@@ -103,7 +121,7 @@ export function Dashboard({ client, owner, signOut }) {
     <div className="dash-content">
       {page.error && <div className="notice" role="alert">No se pudieron actualizar tus estudios.
         <button onClick={() => refresh()}>Reintentar</button></div>}
-      {study && <section className="current-study" ref={last} aria-label="Estudio seleccionado">
+      {study && <section className="current-study" ref={last} tabIndex={-1} aria-label="Estudio seleccionado">
         <div className="study-heading">
           <small>{id === page.rows[0]?.id ? 'Último estudio' : 'Estudio seleccionado'}</small>
           <h2>{study.businessIdea}</h2>

@@ -189,6 +189,19 @@ missing services. A review requires a reason, the current item version and
 study revision. The report summarizes these same records. There is no deployment
 or commercial publication as part of the dashboard.
 
+### Guided study creation
+
+For a study owner, **Nuevo estudio** opens a full page in the shared web,
+Windows and Android client. Each field and the zone information button select
+a Spanish hint and one static pose from the same SVG. Hints are local and do
+not send draft text to a recommendation service. The street illustration is
+schematic. The pilot uses the fixed Quito v1 scope with a 500 m radius.
+
+Creation requires a business idea and an objective. The audience is optional.
+Retrying unchanged input after a failed submission reuses the idempotency key
+while the form is open. Cancel or Escape discards the form. A successful
+submission selects the new study on the dashboard.
+
 ### Local verification
 
 For isolated tests only, set the following environment variables before building
