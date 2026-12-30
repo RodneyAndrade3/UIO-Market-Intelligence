@@ -1,24 +1,39 @@
 package ec.uio.accountsaccess;
 
 import com.sun.net.httpserver.HttpServer;
+import ec.uio.accountsaccess.adapters.in.EnrollmentController;
 import ec.uio.accountsaccess.adapters.in.security.AuthSettings;
 import ec.uio.accountsaccess.adapters.in.security.EnrollmentSettings;
+import ec.uio.accountsaccess.adapters.out.OwnerEnrollment;
 import ec.uio.accountsaccess.adapters.out.SupabaseIdentityDirectory;
 import ec.uio.accountsaccess.application.ResolveAccount;
+import ec.uio.accountsaccess.domain.Account;
 import ec.uio.accountsaccess.domain.ExternalIdentity;
 import ec.uio.accountsaccess.domain.ProviderIdentity;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class SocialEnrollmentTest {
     private static final ExternalIdentity SUBJECT = new ExternalIdentity("https://provider.example.test", UUID.randomUUID());
@@ -37,6 +52,7 @@ class SocialEnrollmentTest {
              "identities":[%s]}
             """.formatted(SUBJECT.subject(), CUTOFF, SOURCE);
     private static HttpServer provider;
+    private static AuthSettings auth;
     private static SupabaseIdentityDirectory directory;
     private static volatile String body;
 
@@ -50,8 +66,9 @@ class SocialEnrollmentTest {
         });
         provider.start();
         String base = "http://127.0.0.1:" + provider.getAddress().getPort();
-        directory = new SupabaseIdentityDirectory(new AuthSettings(SUBJECT.issuer(), base + "/jwks",
-                "authenticated", "RS256", base + "/user", "sb_publishable_test_only"));
+        auth = new AuthSettings(SUBJECT.issuer(), base + "/jwks",
+                "authenticated", "RS256", base + "/user", "sb_publishable_test_only");
+        directory = new SupabaseIdentityDirectory(auth);
     }
 
     @AfterAll static void stop() { provider.stop(0); }
@@ -63,6 +80,48 @@ class SocialEnrollmentTest {
 
     private static void deny(String response, EnrollmentSettings settings) {
         assertThatThrownBy(() -> verify(response, settings)).isInstanceOf(ResolveAccount.AccountUnavailable.class);
+    }
+
+    @Test void enrollmentCreatesOnlyTheVerifiedOwnerAndRejectsUnverifiedProviderData() {
+        var jdbc = mock(JdbcTemplate.class);
+        var enrollment = new OwnerEnrollment(jdbc, identity -> Optional.empty(), identity -> Set.of());
+        var policy = new MockEnvironment().withProperty("uio.auth.google-enrollment", "true")
+                .withProperty("uio.auth.enrollment-since", CUTOFF);
+        var controller = new EnrollmentController(auth, enrollment, policy);
+        var token = Jwt.withTokenValue("test-only").header("alg", "RS256").issuer(SUBJECT.issuer())
+                .subject(SUBJECT.subject().toString()).build();
+        body = USER.replace("email_confirmed_at", "updated_at");
+        assertThat(controller.enroll(token).getStatusCode().value()).isEqualTo(403);
+        verifyNoInteractions(jdbc);
+
+        body = USER;
+        assertThat(controller.enroll(token).getStatusCode().value()).isEqualTo(204);
+        var accountId = ArgumentCaptor.forClass(UUID.class);
+        Mockito.verify(jdbc).update(contains("accounts.account(id,active)"), accountId.capture());
+        Mockito.verify(jdbc).update(contains("accounts.external_identity"), eq(SUBJECT.issuer()),
+                eq(SUBJECT.subject()), eq(accountId.getValue()));
+        Mockito.verify(jdbc).update(contains("'STUDY_OWNER'"), eq(accountId.getValue()));
+        Mockito.verify(jdbc).update(contains("accounts.approved_provider_identity"), eq(SUBJECT.issuer()),
+                eq(SUBJECT.subject()), eq("google"), eq(ID));
+    }
+
+    @Test void repeatingEnrollmentRequiresAnActiveOwnerWithExactlyTheSameApproval() {
+        var jdbc = mock(JdbcTemplate.class);
+        var google = new ProviderIdentity("google", ID);
+        var approved = Set.of(google);
+        var id = UUID.randomUUID();
+        var owner = new Account(id, SUBJECT, true, true, Set.of(Account.Role.STUDY_OWNER));
+        var existing = new OwnerEnrollment(jdbc, identity -> Optional.of(owner), identity -> approved);
+        existing.enroll(SUBJECT, google);
+        assertThatThrownBy(() -> existing.enroll(SUBJECT, new ProviderIdentity("azure", ID)))
+                .isInstanceOf(ResolveAccount.AccountUnavailable.class);
+        for (var account : List.of(new Account(id, SUBJECT, false, true, owner.roles()),
+                new Account(id, SUBJECT, true, true, Set.of(Account.Role.STUDY_OWNER, Account.Role.ADMIN)))) {
+            var denied = new OwnerEnrollment(jdbc, identity -> Optional.of(account), identity -> approved);
+            assertThatThrownBy(() -> denied.enroll(SUBJECT, google))
+                    .isInstanceOf(ResolveAccount.AccountUnavailable.class);
+        }
+        Mockito.verify(jdbc, never()).update(any(String.class), any(Object[].class));
     }
 
     @Test void acceptsAtCutoffAndKeepsFlagsIndependent() {
