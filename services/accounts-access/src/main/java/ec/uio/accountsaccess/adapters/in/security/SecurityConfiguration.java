@@ -119,6 +119,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/prices",
                                 "/api/v1/studies/*/prices/compare").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/suppliers",
+                                "/api/v1/studies/*/suppliers/*").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/notification-outcomes").permitAll()

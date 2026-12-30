@@ -95,21 +95,30 @@ def verify_prices(owner, other):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('destination', choices=['prices'])
+    parser.add_argument('destinations', nargs='+', choices=['prices', 'suppliers'])
     parser.add_argument('--load-output', type=Path)
     parser.add_argument('--offline', action='store_true')
     parser.add_argument('--no-build', action='store_true')
     args = parser.parse_args()
 
-    def verify(_folder, port, tokens, studies, _sql, _evidence_db, _geography_db):
-        http(port, f'/api/v1/studies/{studies[0]}/prices', 401)
-        owner, other = [OwnerEvidence(port, token, study) for token, study in zip(tokens, studies, strict=True)]
-        query = verify_prices(owner, other)
-        if args.load_output:
-            check_load(owner, other, args.destination, query, 4, args.load_output)
+    services = {'prices': 'products-prices', 'suppliers': 'suppliers-quotes'}
+    destinations = [(key, services[key]) for key in dict.fromkeys(args.destinations)]
 
-    run_fixture(not args.no_build, args.offline, evidence_workload=verify,
-                owners=((args.destination, 'products-prices'),))
+    def verify(_folder, port, tokens, studies, _sql, _evidence_db, _geography_db):
+        for route, _ in destinations:
+            http(port, f'/api/v1/studies/{studies[0]}/{route}', 401)
+            owner, other = [OwnerEvidence(port, token, study) for token, study in zip(tokens, studies, strict=True)]
+            if route == 'prices':
+                detail = verify_prices(owner, other)
+                count = 4
+            else:
+                from verify_suppliers import verify_suppliers
+                detail = verify_suppliers(owner, other, publish, set_rights)
+                count = 3
+            if args.load_output:
+                check_load(owner, other, route, detail, count, args.load_output)
+
+    run_fixture(not args.no_build, args.offline, evidence_workload=verify, owners=destinations)
 
 
 if __name__ == '__main__':

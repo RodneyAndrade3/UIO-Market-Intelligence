@@ -10,8 +10,12 @@ import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
 import ec.uio.contracts.studies.v1.Actor;
 import ec.uio.contracts.studies.v1.CreateStudyRequest;
+import ec.uio.contracts.studies.v1.ResolveStudyScopeRequest;
 import ec.uio.contracts.studies.v1.StudiesGrpc;
+import ec.uio.contracts.studies.v1.StudyAccess;
+import ec.uio.contracts.studies.v1.StudyAuthorizationGrpc;
 import ec.uio.contracts.studies.v1.StudyInput;
+import ec.uio.contracts.studies.v1.StudyOperation;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -111,6 +115,7 @@ class StudyFlowTest {
             assertThat(study.path("synthetic").asBoolean()).isTrue();
             assertThat(study.path("audienceStatus").stringValue()).isEqualTo("PROPOSED");
             java.nio.file.Files.writeString(Path.of(required("TEST_TLS_DIR")).getParent().resolve("created-study.json"), first.body());
+            verifySupplierScope(study.path("id").stringValue(), owner, issuer, subject);
             var replay = post(url, token, "rest-key", BODY);
             assertThat(replay.statusCode()).isEqualTo(200);
             assertThat(json.readTree(replay.body())).isEqualTo(study);
@@ -174,13 +179,55 @@ class StudyFlowTest {
             } finally { channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS); }
         }
     }
+    private void verifySupplierScope(String studyId, UUID owner, String issuer, UUID subject) throws Exception {
+        var actor = Actor.newBuilder().setAccountId(owner.toString()).setIssuer(issuer).setSubject(subject.toString())
+                .setActive(true).setVerified(true).addRoles("STUDY_OWNER").build();
+        var access = StudyAccess.newBuilder().setStudyId(studyId).setActor(actor).build();
+        var read = ResolveStudyScopeRequest.newBuilder().setAccess(access)
+                .setOperation(StudyOperation.SUPPLIER_READ).build();
+        var write = read.toBuilder().setOperation(StudyOperation.SUPPLIER_WRITE).build();
+        for (String identity : List.of("suppliers", "prices")) {
+            var clientChannel = channel(identity);
+            try {
+                var stub = StudyAuthorizationGrpc.newBlockingStub(clientChannel).withDeadlineAfter(10, TimeUnit.SECONDS);
+                if (identity.equals("prices")) {
+                    rejectScope(stub, read, Status.Code.PERMISSION_DENIED);
+                    rejectScope(stub, write, Status.Code.PERMISSION_DENIED);
+                    continue;
+                }
+                var scope = stub.resolveStudyScope(read);
+                assertThat(scope.getOwnerAccountId()).isEqualTo(owner.toString());
+                var current = access.toBuilder().setExpected(scope.getRevision()).build();
+                assertThat(stub.resolveStudyScope(write.toBuilder().setAccess(current).build())).isEqualTo(scope);
+                rejectScope(stub, write, Status.Code.INVALID_ARGUMENT);
+                var stale = current.toBuilder().setExpected(scope.getRevision().toBuilder()
+                        .setControlEpoch(scope.getRevision().getControlEpoch() + 1));
+                rejectScope(stub, write.toBuilder().setAccess(stale).build(), Status.Code.FAILED_PRECONDITION);
+                var foreign = access.toBuilder().setActor(actor.toBuilder().setAccountId(UUID.randomUUID().toString()));
+                rejectScope(stub, read.toBuilder().setAccess(foreign).build(), Status.Code.NOT_FOUND);
+                for (var op : List.of(StudyOperation.PRICE_READ, StudyOperation.PRICE_WRITE,
+                        StudyOperation.GEOGRAPHIC_READ, StudyOperation.EVIDENCE_WRITE)) {
+                    rejectScope(stub, read.toBuilder().setOperation(op).build(), Status.Code.PERMISSION_DENIED);
+                }
+            } finally {
+                clientChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static void rejectScope(StudyAuthorizationGrpc.StudyAuthorizationBlockingStub stub,
+                                    ResolveStudyScopeRequest request, Status.Code expected) {
+        assertThatThrownBy(() -> stub.resolveStudyScope(request)).isInstanceOfSatisfying(StatusRuntimeException.class,
+                error -> assertThat(error.getStatus().getCode()).isEqualTo(expected));
+    }
+
     private ManagedChannel channel(String identity) throws Exception {
         var builder = NettyChannelBuilder.forAddress("localhost", Integer.parseInt(required("TEST_STUDIES_PORT")));
         if (identity.equals("plaintext")) return builder.usePlaintext().build();
         Path tls = Path.of(required("TEST_TLS_DIR"));
         var ssl = GrpcSslContexts.forClient().trustManager(tls.resolve("ca.crt").toFile());
         if (!identity.equals("none")) {
-            String name = java.util.Set.of("other", "untrusted").contains(identity) ? identity : "accounts";
+            String name = identity.equals("wrong-server") ? "accounts" : identity;
             ssl.keyManager(tls.resolve(name + ".crt").toFile(), tls.resolve(name + ".key").toFile());
         }
         if (identity.equals("wrong-server")) builder.overrideAuthority("foreign.example.test");
