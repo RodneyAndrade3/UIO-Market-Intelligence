@@ -17,7 +17,13 @@ DOCKER = [dict(component=service, context='services/' + service)
 DOCKER.append(dict(component='web', context='clients/web'))
 DEMO_INFRASTRUCTURE_ROOTS = ('infra/terraform/demo/', 'infra/terraform/modules/demo-private-bucket/')
 # CI, isolated expansion and demo paths do not change the existing QA runtime.
+REDIRECT_REVIEW_FILES = frozenset({
+    'docs/qa-sign-in-redirects.md',
+    'scripts/qa_redirects.py',
+    'scripts/ci_qa_redirects_test.py',
+})
 QA_NON_DEPLOYMENT_FILES = frozenset({
+    *REDIRECT_REVIEW_FILES,
     '.github/commit-policy.json',
     '.github/scripts/commit-policy.cjs',
     '.github/scripts/commit-policy.test.cjs',
@@ -103,6 +109,9 @@ def select(paths, full=False):
             flags.update(foundation=True, notification=True, **{'study-integration': True, 'event-delivery': True})
         elif path in ('scripts/setup_local.py', 'scripts/smoke_local.py'):
             flags['infrastructure'] = True
+        elif path in REDIRECT_REVIEW_FILES:
+            # Offline APK review tests run in the unconditional tooling job.
+            continue
         elif path.startswith('.github/scripts/') or path in ('scripts/ci_tests_test.py', 'scripts/ci_tools.py'):
             # These are covered by the unconditional tooling job.
             continue
