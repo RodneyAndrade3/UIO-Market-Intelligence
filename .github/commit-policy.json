@@ -28,6 +28,139 @@
       "05d584a70615d2b823335cc925b54ff1ad0d3d6d": "0a7914e032d7c66c5f9b615168e01175c0a25e84"
     }
   },
+  "qaTooling": {
+    "base": "679851c1f93a7c8b2043f3688bba65abd51ff8d6",
+    "steps": [
+      {
+        "branch": "release/SCRUM-87-qa-policy",
+        "title": "chore(SCRUM-87): verify incremental QA tooling releases",
+        "files": {".github/workflows/README.md": "dev"}
+      },
+      {
+        "branch": "release/SCRUM-83-qa-regression",
+        "title": "chore(SCRUM-83): verify ownership and publication regressions",
+        "files": {
+          "scripts/test_geography.py": {"gitBlob": "24acd656b4e6de261808f7a8effab77d340c711c"},
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/SocialEnrollmentTest.java": "dev",
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/StudiesListingTest.java": "dev",
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/StudyQueryControllerTest.java": "dev",
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/SurveyControllerTest.java": "dev",
+          "services/geography-competition/src/test/java/ec/uio/geography/adapters/in/EstablishmentQueriesTest.java": "dev",
+          "services/geography-competition/src/test/java/ec/uio/geography/adapters/out/EstablishmentRevisionTest.java": "dev",
+          "services/sources-evidence/src/test/java/ec/uio/evidence/PublicationDestinationTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/adapters/in/StudyOwnerRpcTest.java": "dev",
+          "services/surveys/src/test/java/ec/uio/surveys/adapters/in/SurveyCommandTest.java": "dev"
+        }
+      },
+      {
+        "branch": "release/SCRUM-81-qa-coverage",
+        "title": "chore(SCRUM-81): enforce JaCoCo on changed Java code",
+        "files": {
+          ".github/actions/jacoco-report/action.yml": "dev",
+          ".github/workflows/geography-ci.yml": "dev",
+          ".github/workflows/products-prices-ci.yml": "dev",
+          ".github/workflows/service-ci.yml": {"gitBlob": "997e47161829d077fd37a28a3628293b1a7d7c94"},
+          ".github/workflows/sources-evidence-ci.yml": "dev",
+          ".github/workflows/suppliers-quotes-ci.yml": "dev",
+          ".github/workflows/surveys-ci.yml": "dev",
+          "docs/jacoco.md": {"gitBlob": "27d4a01e0419eb5b76b58f14c84985d79fb2effe"},
+          "scripts/ci_jacoco.py": "dev",
+          "scripts/ci_jacoco_runner_test.py": "dev",
+          "scripts/ci_jacoco_test.py": "dev",
+          "scripts/jacoco.init.gradle": "dev",
+          "scripts/jacoco_runner.py": "dev"
+        }
+      },
+      {
+        "branch": "release/SCRUM-82-qa-sonar",
+        "title": "chore(SCRUM-82): prepare versioned SonarQube reports",
+        "files": {
+          ".github/workflows/sonar-qa.yml": "dev",
+          "docs/sonarqube-qa.md": "dev",
+          "scripts/ci_scope.py": "dev",
+          "scripts/ci_scope_test.py": "dev",
+          "scripts/sonar_qa_coverage.py": "dev",
+          "scripts/sonar_qa_coverage_test.py": "dev",
+          "scripts/sonar_qa_version.py": "dev",
+          "scripts/sonar_qa_version_test.py": "dev",
+          "sonar-project.properties": "dev"
+        }
+      },
+      {
+        "branch": "release/SCRUM-78-qa-infrastructure",
+        "title": "chore(SCRUM-78): prepare the lab infrastructure for seven services",
+        "files": {
+          "infra/terraform/qa/expansion-ec2/README.md": {"gitBlob": "0f8b852568acad58d464fded60a5d7c0fd5f7a97"},
+          "infra/terraform/qa/expansion-ec2/commercial_runtime.py": "dev",
+          "infra/terraform/qa/expansion-ec2/compute.tf": "dev",
+          "infra/terraform/qa/expansion-ec2/deployment.tf": {"gitBlob": "7aff6ea0ef50d082549ca0b12bfcf724e7e9f7c1"},
+          "infra/terraform/qa/expansion-ec2/inputs.tf": {"gitBlob": "07b1d9f8893cbabc3d2baf9af7e06cdfe516ba24"},
+          "infra/terraform/qa/expansion-ec2/launcher.py.tftpl": "dev",
+          "infra/terraform/qa/expansion-ec2/network.tf": {"gitBlob": "9fba7822dd476718eebf0cce32b42ef6d7949d9b"},
+          "infra/terraform/qa/expansion-ec2/outputs.tf": {"gitBlob": "4dbc4f9ff47d86ed3f07106288ce30a8b48593a3"},
+          "infra/terraform/qa/expansion-ec2/owner_runtime.py": "dev",
+          "infra/terraform/qa/expansion-ec2/tests/expansion.tftest.hcl": {"gitBlob": "184559e8b0392c7aa7e4b9747651074290e54728"},
+          "infra/terraform/qa/expansion-ec2/tests/test_owner_operations.py": "dev",
+          "infra/terraform/qa/runtime-ec2/accounts_commercial.py": {"gitBlob": "f7ba2e0c36814cd16b520f6e7a157c356cb49bc0"},
+          "infra/terraform/qa/runtime-ec2/compute.tf": {"gitBlob": "5131f6a75df1a4c38a8f55900180e92821dba668"},
+          "infra/terraform/qa/runtime-ec2/deployment.tf": {"gitBlob": "f26fc21190447fa662b034edacdeef0bb8cc34d8"},
+          "infra/terraform/qa/runtime-ec2/ingress.tf": {"gitBlob": "7e3f7f509aded5bbeb72be709d46355e06d7e142"},
+          "infra/terraform/qa/runtime-ec2/outputs.tf": {"gitBlob": "2aa3727a1018ab510cb8e613870feaafc5bdff27"},
+          "infra/terraform/qa/runtime-ec2/provider.tf": "dev",
+          "infra/terraform/qa/runtime-ec2/tests/ec2.tftest.hcl": {"gitBlob": "2a65c78e796635af5be0c8513ceb31d6d2bd3978"}
+        }
+      },
+      {
+        "branch": "release/SCRUM-79-qa-acceptance",
+        "title": "chore(SCRUM-79): verify the seven-service journey and bounded load",
+        "files": {
+          ".github/workflows/qa-seven-service-checks.yml": "dev",
+          "docs/qa-seven-acceptance.md": "dev",
+          "scripts/qa_seven_probe.py": "dev",
+          "scripts/test_seven_local.py": "dev",
+          "scripts/test_seven_qa.py": "dev",
+          "scripts/test_seven_qa_offline.py": "dev"
+        }
+      },
+      {
+        "branch": "release/SCRUM-80-qa-delivery",
+        "title": "chore(SCRUM-80): gate manual seven-service delivery",
+        "files": {
+          ".github/workflows/qa-four-service-release.yml": "dev",
+          ".github/workflows/qa-seven-service-release.yml": "dev",
+          "infra/terraform/qa/SEVEN_SERVICE_RELEASE.md": {"gitBlob": "d4de19459f0e3814e9eacf2f751e5a37bea89f5e"},
+          "infra/terraform/qa/ci_credentials.py": {"gitBlob": "de0857cf5caf14f94e33e15f91d380810e667832"},
+          "infra/terraform/qa/deploy_qa_expansion.py": "dev",
+          "infra/terraform/qa/deploy_qa_seven.py": {"gitBlob": "df602b3c10172204af64aa9f235d6135f72a3f54"},
+          "infra/terraform/qa/qa_release_gate.py": {"gitBlob": "4a5e5e65c3fd842c0ae0466145a5b97c8e374b7d"},
+          "infra/terraform/qa/test_qa_acceptance.py": "dev",
+          "infra/terraform/qa/test_qa_four_acceptance.py": "dev",
+          "infra/terraform/qa/test_qa_release_expansion.py": {"gitBlob": "7a240c247edf42bf0f4f3e5da1f8b83da41004c1"},
+          "infra/terraform/qa/test_qa_release_seven.py": {"gitBlob": "714ba408c6d63e5fa556e20674cc053a675342b8"}
+        }
+      },
+      {
+        "branch": "release/SCRUM-86-qa-web",
+        "title": "chore(SCRUM-86): prepare private S3 and CloudFront web delivery",
+        "files": {
+          ".github/workflows/qa-web.yml": "dev",
+          ".github/workflows/service-ci.yml": "dev",
+          "docs/qa-web-delivery.md": "dev",
+          "infra/terraform/qa/qa_web_artifact.py": "dev",
+          "infra/terraform/qa/test_qa_web_artifact.py": "dev",
+          "infra/terraform/qa/web-edge/.terraform.lock.hcl": "dev",
+          "infra/terraform/qa/web-edge/README.md": "dev",
+          "infra/terraform/qa/web-edge/provider.tf": "dev",
+          "infra/terraform/qa/web-edge/spa.js": "dev",
+          "infra/terraform/qa/web-edge/tests/spa.test.cjs": "dev",
+          "infra/terraform/qa/web-edge/tests/web-edge.tftest.hcl": "dev",
+          "infra/terraform/qa/web-edge/web.tf": "dev",
+          "scripts/ci_qa_web_publish_test.py": "dev",
+          "scripts/qa_web_publish.py": "dev"
+        }
+      }
+    ]
+  },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",
