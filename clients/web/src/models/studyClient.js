@@ -10,10 +10,10 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     return '/' + id;
   };
 
-  async function call(path, { body, revision, key, signal } = {}) {
+  async function call(path, { body, revision, key, signal, method } = {}) {
     if (!valid()) throw new Error('La sesión ha cambiado.');
     const headers = { Authorization: 'Bearer ' + session.access_token };
-    if (body) headers['Content-Type'] = 'application/json';
+    if (body) headers['Content-Type'] = typeof body === 'string' ? 'text/csv' : 'application/json';
     if (key) headers['Idempotency-Key'] = key;
     if (revision) Object.assign(headers, {
       'X-Study-Version': String(revision.studyVersion),
@@ -23,7 +23,7 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     });
     const response = await request(base + path, {
       headers, signal, cache: 'no-store', credentials: 'omit', redirect: 'error',
-      method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+      method: method || (body ? 'POST' : 'GET'), body: typeof body === 'string' ? body : body && JSON.stringify(body),
     });
     if (!valid()) throw new Error('La sesión ha cambiado.');
     if (response.status === 401) expire();
@@ -37,6 +37,19 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
   const ownerLocations = import.meta.env.VITE_OWNER_LOCATIONS === 'true';
   return {
     displayName, ownerLocations,
+    suppliers: (id, offset, signal) => call(root(id) + '/suppliers?limit=50&offset=' + offset, { signal }),
+    async publishSupplier(id, scope, attempt) {
+      const { publish } = await import('./publication.js');
+      return publish(call, root(id), scope.revision, { ...attempt, rows: [attempt.supplier] });
+    },
+    async publishPrices(id, scope, attempt) {
+      const { publish } = await import('./publication.js');
+      return publish(call, root(id), scope.revision, attempt);
+    },
+    prices: (id, page, signal) => call(root(id) + '/prices?size=50&page=' + page, { signal }),
+    compare: (id, product, page, signal) => call(root(id) + '/prices/compare?' + new URLSearchParams({
+      productId: product.productId, unit: product.unit, currency: 'USD', size: 50, page,
+    }), { signal }),
     async list(offset, signal) {
       const page = await call('?offset=' + offset, { signal });
       if (!Array.isArray(page.studies)) throw new Error('No se pudo consultar la lista de estudios.');
