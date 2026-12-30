@@ -366,6 +366,7 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
 
         gradle('geography-competition', 'publicationTest', offline=offline, env={
             **os.environ, 'GEO_TEST_TLS': str(tls), 'GEO_TEST_PORT': str(geography_grpc),
+            'GEO_TEST_DB_PORT': str(geography_db_port), 'GEO_TEST_DB_PASSWORD': password,
             'GEO_TEST_STUDIES_PORT': str(studies_grpc),
             'GEO_TEST_STUDY': studies[0], 'GEO_TEST_FOREIGN_STUDY': studies[1],
             'GEO_TEST_ACTOR': users[0]['account'], 'GEO_TEST_SUBJECT': users[0]['subject'], 'GEO_TEST_ISSUER': ISSUER})
