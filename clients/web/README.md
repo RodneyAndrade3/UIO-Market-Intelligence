@@ -185,8 +185,8 @@ price and supplier evidence, including records awaiting review. Supplier
 entries count quotes, not distinct commercial entities. Each feed prioritizes
 pending items and caps the preview at 100. The UI indicates truncation and
 missing services. A review requires a reason, the current item version and
-study revision. The report summarizes these same records. There is no deployment
-or commercial publication as part of the dashboard.
+study revision. The report summarizes these same records. Commercial publication requires
+separate confirmation in a price or supplier form.
 
 ### Guided study creation
 
@@ -224,6 +224,35 @@ Retrying unchanged input after a failed submission reuses the idempotency key
 while the form is open. Cancel or Escape discards the form. A successful
 submission selects the new study on the dashboard.
 
+### Prices and suppliers
+
+For an owner of a synthetic Quito v1 Draft, **Comparar precios** and
+**Proveedores y cotizaciones** open the shared commercial views. Prices are
+also available from **Análisis de competencia**. Both workflows use the
+existing authenticated study API through MS-01. The pilot remains at 500 m.
+
+* Capture prices for an accepted or corrected establishment by hand, by local
+  Spanish OCR, or with the ten-column CSV template. Review up to 50 products at
+  a time. Images stay on the device. Vite bundles the worker, WebAssembly and
+  Spanish language data. Native builds expand the language file before packaging.
+* Each form requires source metadata, an observation date and permission to
+  store, display and redistribute the observations. Model use is disabled.
+  MS-04 registers the source, prepares any CSV, verifies evidence and dispatches
+  publication. An unchanged retry in the open form reuses the same identifiers.
+  Only a matching receipt confirms publication.
+* MS-05 supplies normalized prices, exclusions and summary statistics. A missing
+  amount needs a reason and remains distinct from zero. When service access
+  fails, refresh the view before adding more records.
+* MS-06 supplies averages by input, kind, minimum quantity, unit, currency,
+  coverage, delivery and payment terms. The API does not identify participants
+  in each aggregate. The offer list stays separate. A current verified USD
+  offer can be used to simulate the cost of one ingredient per serving. An
+  optional MS-05 sales median uses at least two eligible observations.
+* External menus are off by default. Only set the public build variable
+  `VITE_MENU_CATALOG_URL` for an approved HTTPS JSON feed without credentials.
+  Explicit requests omit the session and referrer. Matching and permission
+  checks run locally. Manual capture remains available during catalog outages.
+
 ### Local verification
 
 For isolated tests only, set the following environment variables before building
@@ -237,15 +266,19 @@ $env:VITE_API_ORIGIN = 'https://gateway.example.test'
 npm.cmd --prefix clients/web run build
 npm.cmd --prefix clients/web run build:native
 node scripts/dashboard_browser.cjs
-python scripts/test_dashboard.py
+node scripts/commercial_browser.cjs
+python scripts/test_dashboard.py --commercial
 ```
 
 The first runner uses controlled HTTP responses at five browser sizes and saves
-screenshots under `.local/dashboard`. The second routes the built web client
-to four local services, disposable stores and a synthetic identity provider.
-Neither runner installs native applications or accesses QA.
+screenshots under `.local/dashboard`. The second checks the price and supplier
+screens, OCR and Windows CSP with simulated responses. Both run in the isolated
+Client Browser CI workflow. Leave `VITE_MENU_CATALOG_URL` unset for these tests.
+The Python runner routes the web client to six local services, disposable
+stores and a synthetic identity provider. Omit `--commercial` to use the
+original four-service flow. No native application installation is required.
 
 To exercise a future owner-location backend with mocked responses only,
 set `VITE_OWNER_LOCATIONS=true`, repeat the two builds above and run
 `node scripts/dashboard_browser.cjs --owner-locations`. Rebuild with that
-variable unset before running the four-service test against the current API.
+variable unset before running the service test against the current API.

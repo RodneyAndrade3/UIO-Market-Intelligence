@@ -86,6 +86,7 @@ const path = require('node:path');
     assert.equal(await button('Ver Cafetería de prueba').count(), 0);
     await button('Volver al estudio').click();
     await button('Validar 1 local').waitFor();
+    if (process.env.CHECK_COMMERCIAL === '1') await require('./dashboard_commercial.cjs')(page, button);
     console.log('PASS pilot discovery, map, context, detail and revision through MS-03');
     await button('Cerrar sesión').click();
     console.log('PASS dashboard authenticated discovery, price and place reviews, isolation, persistence and creation');
