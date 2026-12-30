@@ -84,6 +84,9 @@ class AuthenticationTest {
 
     @Configuration @EnableWebMvc @EnableWebSecurity
     static class WebConfig {
+        @Bean ec.uio.accountsaccess.application.ListStudiesGateway listStudiesGateway() {
+            return (actor, offset) -> new ec.uio.accountsaccess.application.ListStudiesGateway.Page(java.util.List.of(), false);
+        }
         @Bean CreateStudyGateway createStudyGateway() {
             return (actor, key, input, correlation) -> new CreateStudyGateway.Result(new CreateStudyGateway.Study(
                     "synthetic-test-id", actor.id().toString(), "Draft", input.businessIdea(), input.objective(),

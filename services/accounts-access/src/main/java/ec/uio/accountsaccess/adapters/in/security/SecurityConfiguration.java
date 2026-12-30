@@ -115,6 +115,7 @@ public class SecurityConfiguration {
                                 "/actuator/health/liveness").permitAll()
                         .requestMatchers("/api/v1/studies/*/evidence/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/account", "/openapi.yaml").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/studies").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/geography/**").hasRole("STUDY_OWNER")

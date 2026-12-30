@@ -1,6 +1,9 @@
 package ec.uio.accountsaccess.adapters.in;
 
 import ec.uio.accountsaccess.application.CreateStudyGateway;
+import ec.uio.accountsaccess.application.ListStudiesGateway;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import ec.uio.accountsaccess.domain.Account;
 import io.grpc.StatusRuntimeException;
 import java.util.Map;
@@ -18,7 +21,20 @@ import tools.jackson.databind.JsonNode;
 @RestController
 public class StudiesController {
     private final CreateStudyGateway gateway;
-    public StudiesController(CreateStudyGateway gateway) { this.gateway = gateway; }
+    private final ListStudiesGateway listing;
+    public StudiesController(CreateStudyGateway gateway, ListStudiesGateway listing) {
+        this.gateway = gateway;
+        this.listing = listing;
+    }
+
+    @GetMapping("/api/v1/studies")
+    public ResponseEntity<?> list(@AuthenticationPrincipal Account account,
+                                  @RequestParam(defaultValue = "0") int offset) {
+        if (!account.canSignIn() || !account.roles().contains(Account.Role.STUDY_OWNER)) return error(403, "STUDY_OWNER_REQUIRED");
+        if (offset < 0) return error(400, "INVALID_OFFSET");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(listing.list(account, offset));
+    }
+
     @PostMapping("/api/v1/studies")
     public ResponseEntity<?> create(@AuthenticationPrincipal Account account,
                                     @RequestHeader(value = "Idempotency-Key", required = false) String key,

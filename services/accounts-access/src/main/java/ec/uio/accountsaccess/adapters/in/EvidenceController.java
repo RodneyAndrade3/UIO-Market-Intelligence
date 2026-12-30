@@ -55,6 +55,12 @@ public final class EvidenceController {
         return json(actor, studyId, id, Action.ENTER, request);
     }
 
+    @GetMapping("/items")
+    ResponseEntity<?> items(@AuthenticationPrincipal Account actor, @PathVariable UUID studyId,
+                            HttpServletRequest request) {
+        return call(envelope(actor, studyId, studyId, Action.LIST_ITEMS, request));
+    }
+
     @GetMapping("/items/{id}")
     ResponseEntity<?> item(@AuthenticationPrincipal Account actor, @PathVariable UUID studyId,
                            @PathVariable UUID id, HttpServletRequest request) {

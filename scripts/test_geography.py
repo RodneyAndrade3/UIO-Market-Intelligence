@@ -153,9 +153,10 @@ def geography_load(api, sql, geography_db, output):
                                  'maximumNewDiscoveriesInLoadFixturePerStudy': 10}})
 
 
-def main(build, offline, load_output_dir=None, evidence_workload=None):
+def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard_workload=None):
+    with_evidence = evidence_workload or dashboard_workload
     if build:
-        services = (*SERVICES, 'sources-evidence') if evidence_workload else SERVICES
+        services = (*SERVICES, 'sources-evidence') if with_evidence else SERVICES
         for service in services:
             gradle(service, 'check', 'bootJar', offline=offline)
     scratch = ROOT / '.local'
@@ -193,7 +194,7 @@ def main(build, offline, load_output_dir=None, evidence_workload=None):
         accounts_db, accounts_db_port = db('accounts_db')
         _, studies_db_port = db('studies_db')
         geography_db, geography_db_port = db('geography_db', 'postgis/postgis:15-3.4-alpine')
-        if evidence_workload:
+        if with_evidence:
             evidence_db, evidence_db_port = db('evidence_db')
         _, provider_port = container('provider', 9000, 'node:22.22.2-alpine', {
             'SYNTHETIC_USERS': json.dumps(users), 'SYNTHETIC_PASSWORD': password,
@@ -229,7 +230,7 @@ def main(build, offline, load_output_dir=None, evidence_workload=None):
                 'GEOGRAPHY_GRPC_PORT': str(geography_grpc), 'GEOGRAPHY_SOURCE_SCENARIO': scenario}, scenario)
         running = geography('COMPLETE')
         evidence_settings = {}
-        if evidence_workload:
+        if with_evidence:
             evidence_grpc = port()
             service('sources-evidence', 'evidence_db', evidence_db_port, 'evidence', port(), {
                 'STUDIES_GRPC_HOST': 'localhost', 'STUDIES_GRPC_PORT': str(studies_grpc),
@@ -263,9 +264,18 @@ def main(build, offline, load_output_dir=None, evidence_workload=None):
             return http(accounts_port, '/api/v1/studies' + path, status, body, headers)
 
         studies = [api('', 201, owner=i, body=STUDY, key='create')[0]['id'] for i in range(2)]
+        if dashboard_workload:
+            dashboard_workload(accounts_port, tokens, studies, provider_port, password)
+            return
         if evidence_workload:
             evidence_workload(folder, accounts_port, tokens, studies, sql, evidence_db, geography_db)
             return
+        api('', 401, owner=None)
+        for owner, expected in enumerate(studies):
+            page = api('?offset=0', 200, owner=owner)[0]
+            assert [row['id'] for row in page['studies']] == [expected] and not page['hasMore']
+            assert not api('?offset=1', 200, owner=owner)[0]['studies']
+        print('PASS dashboard list is authenticated and owner scoped', flush=True)
         geo = [f'/{study}/geography' for study in studies]
         scope = api(geo[0] + '/scope', 200)[0]
         revision = scope['revision']
@@ -308,6 +318,10 @@ def main(build, offline, load_output_dir=None, evidence_workload=None):
         v1_max, _ = discover(201, 'v1-max', radiusM=500)
         v1_matches = {item['featureId'] for item in v1_max['matches']}
         assert v1_matches == {'cafe-1', 'cafe-2', 'campus-1'}, v1_matches
+        api(geo[0] + '/establishments', 404, owner=1)
+        places = api(geo[0] + '/establishments', 200)[0]
+        assert not places['truncated'] and len(places['items']) == 2
+        assert all(place['category'] == 'cafeteria' for place in places['items'])
         repeated, headers = discover(200, 'repeat')
         assert repeated == run1 and headers['Idempotency-Replayed'] == 'true'
         discover(409, 'repeat', radiusM=101)
@@ -325,6 +339,8 @@ def main(build, offline, load_output_dir=None, evidence_workload=None):
         api(geo[1] + path, 404, owner=1)
         review = dict(expectedVersion=1, decision='CORRECTED', reason='Synthetic review', correctedName='Corrected cafe')
         reviewed, _ = api(geo[0] + path + '/reviews', 200, body=review, key='review', extra=pins)
+        current = api(geo[0] + '/establishments', 200)[0]['items']
+        assert [place['decision'] for place in current] == ['PENDING', 'CORRECTED']
         assert reviewed['version'] == 2 and reviewed['reviewedBy'] == users[0]['account']
         assert reviewed['name'] == 'Corrected cafe' and reviewed['attribution'] == candidate['attribution']
         api(geo[0] + path + '/reviews', 409, body=review, key='stale-review', extra=pins)

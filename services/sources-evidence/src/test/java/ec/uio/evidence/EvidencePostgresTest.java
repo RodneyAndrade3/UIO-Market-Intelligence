@@ -113,6 +113,9 @@ class EvidencePostgresTest {
         assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.read(new Access(actor, foreignStudy, null), evidence));
         var wrongOwner = new Actor(randomUUID(), actor.issuer(), randomUUID(), actor.roles(), actor.correlationId());
         assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.read(new Access(wrongOwner, study, null), evidence));
+        assertKind(EvidenceProblem.Kind.NOT_FOUND, () -> service.list(new Access(wrongOwner, study, null)));
+        assertEquals(evidence, service.list(access).items().getFirst().id());
+        assertEquals(Review.PENDING, service.list(access).items().getFirst().review());
         service.review(access, evidence, 1, Decision.VERIFY, "Compared with the receipt", null);
         service.review(access, evidence, 2, Decision.CORRECT, "Promotion confirmed", price(BigDecimal.ZERO));
         assertKind(EvidenceProblem.Kind.CONFLICT,
@@ -120,6 +123,7 @@ class EvidencePostgresTest {
         var discarded = service.review(access, evidence, 3, Decision.DISCARD, "Receipt withdrawn", null);
         assertEquals(List.of(Review.PENDING, Review.VERIFIED, Review.PENDING, Review.DISCARDED),
                 discarded.history().stream().map(item -> item.review()).toList());
+        assertEquals(List.of(), service.list(access).items());
         assertNull(discarded.history().getFirst().value().price().amount());
         assertEquals(BigDecimal.ZERO, discarded.current().value().price().amount());
         assertEquals("Receipt withdrawn", discarded.current().reason());
@@ -216,6 +220,7 @@ class EvidencePostgresTest {
         UUID command = randomUUID();
         service.requestPublication(access, command, item, false);
         service.rights(access, source, 2, new Rights(true, true, true, true, "synthetic", NOW, false));
+        assertEquals(List.of(), service.list(access).items());
         assertKind(EvidenceProblem.Kind.DENIED, () -> service.retryPublication(access, command));
         assertKind(EvidenceProblem.Kind.DENIED, () -> service.read(access, item));
         assertKind(EvidenceProblem.Kind.DENIED,

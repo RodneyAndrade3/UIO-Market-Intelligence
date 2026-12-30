@@ -1,6 +1,5 @@
 package ec.uio.accountsaccess.adapters.out;
 
-import ec.uio.accountsaccess.application.CreateStudyGateway;
 import ec.uio.accountsaccess.application.NotificationResultGateway;
 import io.grpc.ManagedChannel;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
@@ -25,7 +24,7 @@ public class StudiesClientConfiguration {
         return NettyChannelBuilder.forAddress(host, port).sslContext(GrpcSslContexts.forClient()
                 .trustManager(trustCertificate).keyManager(certificate, privateKey).build()).build();
     }
-    @Bean CreateStudyGateway createStudyGateway(@Lazy @Qualifier("studiesChannel") ManagedChannel channel) { return new GrpcStudyGateway(channel); }
+    @Bean GrpcStudyGateway createStudyGateway(@Lazy @Qualifier("studiesChannel") ManagedChannel channel) { return new GrpcStudyGateway(channel); }
     @Bean NotificationResultGateway notificationResultGateway(@Lazy @Qualifier("studiesChannel") ManagedChannel channel) {
         return new GrpcNotificationResultGateway(channel);
     }
