@@ -414,7 +414,7 @@ function toolingFixture(stage) {
     for (const [path, source] of Object.entries(steps[i].files)) {
       const entry = {type: 'blob', mode: '100644', path, sha: sha(5000 + dev.length)};
       if (source === 'dev') dev.push(entry);
-      snapshot.set(path, source === 'dev' ? entry : {...entry, sha: source});
+      snapshot.set(path, source === 'dev' ? entry : {...entry, sha: source.gitBlob});
     }
   }
   f.head = structuredClone([...snapshot.values()]);

@@ -188,7 +188,7 @@ async function verifyQaTask(api, pull, context, commits) {
       if (i === stage) sameTree(base, expected, 'QA before tooling change');
       if (i === 0) installPolicy(expected);
       for (const [path, source] of Object.entries(tooling.steps[i].files)) {
-        const entry = source === 'dev' ? approved.get(path) : 'blob:100644:' + source;
+        const entry = source === 'dev' ? approved.get(path) : 'blob:100644:' + source?.gitBlob;
         requireCondition(/^blob:100644:[a-f0-9]{40}$/u.test(entry), 'Missing or invalid tooling input: ' + path);
         expected.set(path, entry);
       }

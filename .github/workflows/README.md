@@ -323,7 +323,7 @@ line, the current QA parent and a single matching commit as above.
 The policy reconstructs both complete trees from the application snapshot.
 The first step installs the reviewed policy files and these instructions.
 A file marked `dev` must match the exact blob on the current green dev commit.
-Other values pin the Git blob for the seven-service version of a shared file.
+Each `gitBlob` field pins the Git object for the seven-service version of a shared file.
 This preserves the deployment guard during the coverage change and the
 standalone release scripts during the infrastructure changes. Review the
 actual diffs and Actions results before merging each step.
