@@ -112,6 +112,22 @@ public final class EvidenceService {
         });
     }
 
+    public record Item(UUID id, int version, EvidenceValue.Type type, Review review) {}
+    public record Inbox(List<Item> items, boolean truncated) {}
+
+    public Inbox list(Access access) {
+        return inStudy(access, Operation.READ, (records, scope) -> {
+            var rows = records.current();
+            var now = clock.instant();
+            var items = rows.stream().limit(100)
+                    .filter(row -> row.source().rights().allows(Use.STORAGE, now)
+                            && row.source().rights().allows(Use.DISPLAY, now))
+                    .map(Study.Current::evidence)
+                    .map(item -> new Item(item.id(), item.version(), item.value().type(), item.review())).toList();
+            return new Inbox(items, rows.size() > 100);
+        });
+    }
+
     public EvidenceView read(Access access, UUID id) {
         return inStudy(access, Operation.READ, (records, scope) -> {
             Evidence evidence = evidence(records, id);

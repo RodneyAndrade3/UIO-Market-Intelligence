@@ -107,6 +107,18 @@ class JdbcGeographyStore implements GeographyStore, SpatialQueries {
     }
 
     @Override
+    public java.util.List<Establishment> latest(UUID study, String category) {
+        return jdbc.sql("""
+                SELECT record FROM (
+                  SELECT DISTINCT ON (id) id, record FROM geography.establishment_revision
+                  WHERE study_id = :study ORDER BY id, version DESC
+                ) latest WHERE record->>'category' = :category AND record->>'decision' <> 'REJECTED'
+                ORDER BY (record->>'decision' = 'PENDING') DESC, id LIMIT 101
+                """).param("study", study).param("category", category).query(String.class).list()
+                .stream().map(value -> json.readValue(value, Establishment.class)).toList();
+    }
+
+    @Override
     public Optional<Establishment> establishment(UUID study, UUID id) {
         return jdbc.sql("""
                 SELECT record FROM geography.establishment_revision WHERE study_id = :study AND id = :id

@@ -71,6 +71,23 @@ public final class JdbcEvidenceStore implements EvidenceStore {
         }
 
         @Override
+        public List<Current> current() {
+            return jdbc.query("""
+                    select r.document, src.document from evidence.current_key k
+                    join evidence.revision r using (study_id, id, version)
+                    cross join lateral (
+                      select document from evidence.source_version s
+                      where s.study_id = r.study_id and s.source_id = r.source_id
+                      order by s.version desc limit 1
+                    ) src
+                    where k.study_id = ? and k.type in ('PRICE', 'SUPPLIER')
+                      and r.document->>'review' <> 'DISCARDED'
+                    order by (r.document->>'review' = 'PENDING') desc, k.id limit 101
+                    """, (row, index) -> new Current(read(row.getString(1), Evidence.class),
+                            read(row.getString(2), Source.class)), studyId);
+        }
+
+        @Override
         public Optional<Evidence> evidence(UUID id) {
             return jdbc.query("""
                     select r.document from evidence.revision r join evidence.current_key k using (study_id, id, version)

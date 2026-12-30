@@ -34,6 +34,11 @@ final class GeographyGrpcService extends GeographyGrpc.GeographyImplBase {
     }
 
     @Override
+    public void listEstablishments(StudyAccess request, StreamObserver<GeographyRepresentation> observer) {
+        reply(observer, () -> envelope(useCases.listEstablishments(access(request)), false));
+    }
+
+    @Override
     public void getScope(StudyAccess request, StreamObserver<AuthorizedStudyScope> observer) {
         reply(observer, () -> GrpcStudyAuthorizer.scopeMessage(useCases.scope(access(request))));
     }
