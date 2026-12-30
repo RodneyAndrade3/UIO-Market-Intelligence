@@ -1,0 +1,113 @@
+name: QA web delivery
+
+on:
+  pull_request:
+    branches: [dev, qa]
+    paths:
+      - '.github/workflows/qa-web.yml'
+      - '.github/workflows/service-ci.yml'
+      - 'infra/terraform/qa/web-edge/**'
+      - 'infra/terraform/modules/demo-private-bucket/**'
+      - 'infra/terraform/qa/*qa_web*.py'
+      - 'infra/terraform/qa/qa_release_gate.py'
+      - 'scripts/*qa_web*.py'
+  workflow_dispatch:
+    inputs:
+      qa_sha:
+        description: Approved full commit SHA at the tip of qa
+        required: true
+        type: string
+      operation:
+        description: Check the existing QA infrastructure or publish the approved web build
+        type: choice
+        options: [verify, publish]
+        default: verify
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'uio-qa-service-deployment' || format('qa-web-check-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  validation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test QA build verification and publication with simulated clients
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_web_artifact.py' -v
+          python3 -m unittest discover -s scripts -p 'ci_qa_web_publish_test.py' -v
+      - name: Validate the private web origin with a mocked AWS provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=infra/terraform/qa/web-edge
+          node --test "$root/tests/spa.test.cjs"
+          curl --fail --silent --show-error --location https://releases.hashicorp.com/terraform/1.14.8/terraform_1.14.8_linux_amd64.zip --output "$RUNNER_TEMP/terraform.zip"
+          echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
+          tf="$RUNNER_TEMP/terraform"
+          "$tf" -chdir="$root" fmt -check -recursive
+          "$tf" -chdir="$root" init -backend=false -input=false -lockfile=readonly
+          "$tf" -chdir="$root" validate
+          "$tf" -chdir="$root" test
+
+  delivery:
+    needs: validation
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'RodneyAndrade3/UIO-Market-Intelligence' &&
+      github.ref == 'refs/heads/qa' && github.sha == inputs.qa_sha &&
+      vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_TEN_ENABLED != 'true' &&
+      vars.UIO_QA_BASELINE_AUTODEPLOY != 'true' &&
+      (inputs.operation == 'verify' || inputs.operation == 'publish')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: qa
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify protected approval and download the exact passing QA artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UIO_QA_WEB_RELEASE_SHA: ${{ secrets.UIO_QA_WEB_RELEASE_SHA }}
+          UIO_QA_WEB_ENABLED: ${{ vars.UIO_QA_WEB_ENABLED }}
+          UIO_QA_TEN_ENABLED: ${{ vars.UIO_QA_TEN_ENABLED }}
+          UIO_QA_BASELINE_AUTODEPLOY: ${{ vars.UIO_QA_BASELINE_AUTODEPLOY }}
+          REQUESTED_QA_SHA: ${{ inputs.qa_sha }}
+          VITE_SUPABASE_URL: ${{ vars.UIO_QA_WEB_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.UIO_QA_WEB_PUBLISHABLE_KEY }}
+        run: python3 infra/terraform/qa/qa_web_artifact.py
+      - name: Check the target and publish only on explicit request
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_EC2_METADATA_DISABLED: 'true'
+          QA_ACCOUNT: ${{ secrets.UIO_QA_ACCOUNT_ID }}
+          DISTRIBUTION: ${{ vars.UIO_QA_WEB_DISTRIBUTION_ID }}
+          API_HOST: ${{ vars.UIO_QA_WEB_API_HOST }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SESSION_TOKEN" && test -n "$AWS_SECRET_ACCESS_KEY" || exit 1
+          args=()
+          case "$OPERATION" in
+            verify) ;;
+            publish) args+=(--publish) ;;
+            *) exit 1 ;;
+          esac
+          python3 scripts/qa_web_publish.py --dist "$RUNNER_TEMP/qa-web-dist" \
+            --sha "$GITHUB_SHA" --account "$QA_ACCOUNT" --distribution "$DISTRIBUTION" \
+            --api-host "$API_HOST" "${args[@]}"
