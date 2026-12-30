@@ -313,6 +313,24 @@ Review each PR separately. Never advance QA before its checks and human approval
    #80. The configured workflow blob pairs apply that same guard before and
    after #80. Any missing, extra or edited path or mode fails validation.
 
+## QA tooling after the application review (SCRUM-87)
+
+Start from the reviewed QA commit `679851c`. Follow the ordered `qaTooling.steps`
+in `.github/commit-policy.json`. Each entry gives the only accepted source branch,
+PR title and set of changed files for that step. Keep the full `Dev source`
+line, the current QA parent and a single matching commit as above.
+
+The policy reconstructs both complete trees from the application snapshot.
+The first step installs the reviewed policy files and these instructions.
+A file marked `dev` must match the exact blob on the current green dev commit.
+Each `gitBlob` field pins the Git object for the seven-service version of a shared file.
+This preserves the deployment guard during the coverage change and the
+standalone release scripts during the infrastructure changes. Review the
+actual diffs and Actions results before merging each step.
+
+Run the regression tests, then introduce JaCoCo and SonarQube separately.
+Review the lab configuration, local acceptance checks and manual delivery
+workflow before adding the private web origin. No step requires a live lab.
 Later tooling outside this reviewed history needs a separate policy review.
 The preview does not grant merge permissions, enable deployments or create tags.
 

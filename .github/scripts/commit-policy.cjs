@@ -2,6 +2,8 @@
 
 const policy = require('../commit-policy.json');
 const tasks = policy.qaTasks;
+const tooling = policy.qaTooling;
+const toolingIndex = branch => tooling.steps.findIndex(step => step.branch === branch);
 const taskRelease = /^release\/(SCRUM-[1-9][0-9]*)-qa-pr-([1-9][0-9]*(?:-[1-9][0-9]*)?)$/u;
 const guardBranch = 'release/SCRUM-80-qa-deployment-opt-in';
 const serviceCI = '.github/workflows/service-ci.yml';
@@ -34,7 +36,10 @@ function pullContext(pull, repository) {
     requireCondition(pull.head.repo?.full_name === repository, 'Only the project repository can submit a QA task.');
     const task = taskRelease.exec(pull.head.ref);
     const group = task && tasks.groups[task[2]];
-    if (pull.head.ref === tasks.branch) {
+    const stage = toolingIndex(pull.head.ref);
+    if (stage >= 0) {
+      requireCondition(pull.title === tooling.steps[stage].title, 'Unexpected QA tooling task title.');
+    } else if (pull.head.ref === tasks.branch) {
       requireCondition(pull.base.sha === tasks.base && pull.title === tasks.title, 'Invalid policy bootstrap.');
     } else if (pull.head.ref === guardBranch) {
       requireCondition(pull.title === 'chore(SCRUM-80): require opt-in for QA deployment', 'Invalid deployment guard.');
@@ -103,7 +108,7 @@ async function verifyPromotionMerge(api, commit, repository) {
   const match = /^Merge pull request #([1-9][0-9]*) from ([A-Za-z0-9-]+)\/(\S+)$/u.exec(firstLine);
   const legacy = policy.historicalPromotion;
   const historical = repository === legacy.repository && commit.sha === legacy.sha;
-  requireCondition(historical || (match && match[2] === owner && (['dev', 'qa', tasks.branch, guardBranch].includes(match[3]) || taskRelease.test(match[3]))),
+  requireCondition(historical || (match && match[2] === owner && (['dev', 'qa', tasks.branch, guardBranch].includes(match[3]) || taskRelease.test(match[3]) || toolingIndex(match[3]) >= 0)),
     'Merge commits must be verified GitHub promotion merges; arbitrary merges are not exempt.');
   const merged = await api(`/pulls/${historical ? legacy.pullNumber : match[1]}`);
   const mergedContext = pullContext(merged, repository);
@@ -173,6 +178,23 @@ async function verifyQaTask(api, pull, context, commits) {
     }
     return files;
   };
+  const stage = toolingIndex(pull.head.ref);
+  if (stage >= 0) {
+    // Rebuild from the fixed application snapshot, never from the proposed PR.
+    // A pinned blob represents the reviewed seven-service variant of a shared file.
+    requireCondition(stage > 0 || pull.base.sha === tooling.base, 'Start tooling from the approved QA commit.');
+    const expected = await gitFiles(api, tooling.base);
+    for (let i = 0; i <= stage; i++) {
+      if (i === stage) sameTree(base, expected, 'QA before tooling change');
+      if (i === 0) installPolicy(expected);
+      for (const [path, source] of Object.entries(tooling.steps[i].files)) {
+        const entry = source === 'dev' ? approved.get(path) : 'blob:100644:' + source?.gitBlob;
+        requireCondition(/^blob:100644:[a-f0-9]{40}$/u.test(entry), 'Missing or invalid tooling input: ' + path);
+        expected.set(path, entry);
+      }
+    }
+    return sameTree(head, expected, 'QA after tooling change');
+  }
   if (pull.head.ref === tasks.branch) {
     return sameTree(head, installPolicy(base), 'Policy bootstrap');
   }
