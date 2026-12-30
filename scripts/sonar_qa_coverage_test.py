@@ -62,6 +62,22 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(target.read_text(), "SF:clients/web/src/main.jsx\nLH:1\nend_of_record\n"
                          "SF:clients/web/src/model.js\nLH:0\nend_of_record\n")
 
+    def test_baseline_always_runs_acceptance_and_release_checks_without_empty_discovery(self):
+        self.assertEqual(list(coverage.python_suites({"scripts/ci_scope_test.py"})), [
+            ("scripts", "ci_*_test.py"),
+            ("infra/terraform/qa", "test_qa*acceptance.py"),
+            ("infra/terraform/qa", "test_qa_release_*.py"),
+        ])
+
+    def test_each_installed_probe_gets_a_nonempty_discovery_command(self):
+        files = {"scripts/test_seven_qa.py", "scripts/test_seven_qa_offline.py",
+                 "scripts/test_extra_qa_offline.py"}
+        suites = list(coverage.python_suites(files))
+        self.assertIn(("scripts", "test_seven_qa_offline.py"), suites)
+        self.assertIn(("scripts", "test_extra_qa_offline.py"), suites)
+        with self.assertRaisesRegex(ValueError, "test_seven_qa_offline"):
+            list(coverage.python_suites(files - {"scripts/test_seven_qa_offline.py"}))
+
     def test_python_requires_all_tracked_files_and_a_portable_source_root(self):
         document = ('<coverage lines-covered="1"><sources><source>/previous</source></sources>'
                     '<class filename="scripts/unit.py"/></coverage>')

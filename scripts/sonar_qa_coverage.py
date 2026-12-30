@@ -104,6 +104,22 @@ def web(work):
     normalize_lcov(project, project / "coverage/lcov.info", OUTPUT / "web/lcov.info")
 
 
+def python_suites(sources):
+    # A staged QA branch can contain the baseline before any expansion probes.
+    # Always run the baseline and require an offline suite for every installed probe.
+    scripts = {Path(name).name for name in sources if Path(name).parent == Path("scripts")}
+    offline = {name for name in scripts if name.startswith("test_") and name.endswith("_qa_offline.py")}
+    required = {name[:-3] + "_offline.py" for name in scripts
+                if name.startswith("test_") and name.endswith("_qa.py")}
+    if required - offline:
+        raise ValueError("Missing offline QA tests: " + ", ".join(sorted(required - offline)))
+    yield "scripts", "ci_*_test.py"
+    yield "infra/terraform/qa", "test_qa*acceptance.py"
+    for name in sorted(offline):
+        yield "scripts", name
+    yield "infra/terraform/qa", "test_qa_release_*.py"
+
+
 def python(work):
     sources = tracked("*.py")
     # Include unimported scripts, even in directories without __init__.py. Paths stay relative to the checkout.
@@ -116,8 +132,7 @@ def python(work):
     def coverage(*args):
         subprocess.run([sys.executable, "-m", "coverage", *args], cwd=ROOT, env=env, check=True)
 
-    for directory, pattern in (("scripts", "ci_*_test.py"), ("scripts", "test_*_qa_offline.py"),
-                               ("infra/terraform/qa", "test_qa_release_*.py")):
+    for directory, pattern in python_suites(sources):
         coverage("run", "--append", "-m", "unittest", "discover", "-s", directory, "-p", pattern)
     xml = work / "coverage.xml"
     coverage("xml", "-o", str(xml))
