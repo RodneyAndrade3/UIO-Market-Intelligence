@@ -397,6 +397,76 @@ for (const mutation of ['valid', 'unsigned', 'wrong merge', 'wrong title', 'diff
   });
 }
 
+function toolingFixture(stage) {
+  const f = qaFixture();
+  const {pr, overlay, trees, refs} = f;
+  const {steps, base} = policy.qaTooling;
+  const dev = trees.get(devSha).tree;
+  const initial = structuredClone(trees.get(tasks.base));
+  trees.set(base, initial);
+  pr.base.sha = refs.qa = overlay.parents[0].sha = stage ? sha(750) : base;
+  pr.head.ref = steps[stage].branch;
+  pr.title = overlay.commit.message = steps[stage].title;
+  const snapshot = new Map(initial.tree.map(entry => [entry.path, entry]));
+  for (let i = 0; i <= stage; i++) {
+    if (i === stage && stage) trees.set(pr.base.sha, {tree: [...snapshot.values()], truncated: false});
+    if (!i) for (const entry of dev.filter(e => tasks.policyFiles.includes(e.path))) snapshot.set(entry.path, entry);
+    for (const [path, source] of Object.entries(steps[i].files)) {
+      const entry = {type: 'blob', mode: '100644', path, sha: sha(5000 + dev.length)};
+      if (source === 'dev') dev.push(entry);
+      snapshot.set(path, source === 'dev' ? entry : {...entry, sha: source});
+    }
+  }
+  f.head = structuredClone([...snapshot.values()]);
+  trees.get(pr.head.sha).tree = f.head;
+  return f;
+}
+
+for (const [i, step] of policy.qaTooling.steps.entries()) {
+  test('QA verifies the exact transition for ' + step.branch, async () => {
+    const {api, pr, head} = toolingFixture(i);
+    assert.match(await validatePull(api, pr, repository), /qa-task/);
+    head.push({path: 'services/analysis/server', type: 'blob', mode: '100644', sha: sha(82)});
+    await assert.rejects(validatePull(api, pr, repository), /QA after/);
+    head.pop();
+    head.at(-1).mode = '100755';
+    await assert.rejects(validatePull(api, pr, repository), /QA after/);
+  });
+}
+
+test('QA tooling checks the signed merge source and parents in subsequent reviews', async () => {
+  const {pr} = toolingFixture(2);
+  const {merge} = mergeFixture();
+  pr.state = 'closed';
+  pr.merged = true;
+  pr.merge_commit_sha = merge.sha;
+  merge.parents = [{sha: pr.base.sha}, {sha: pr.head.sha}];
+  merge.commit.message = 'Merge pull request #9 from RodneyAndrade3/' + pr.head.ref + '\n\n' + pr.title;
+  const main = promotion('main');
+  const api = fixture([merge], main, {merged: pr}).api;
+  await validatePull(api, main, repository);
+  merge.parents[1].sha = sha(93);
+  await assert.rejects(validatePull(api, main, repository), /parents/);
+});
+
+test('QA tooling cannot skip a prerequisite or modify a pinned variant', async () => {
+  const {api, pr, trees, head} = toolingFixture(2);
+  const base = trees.get(pr.base.sha).tree;
+  const previous = base.pop();
+  await assert.rejects(validatePull(api, pr, repository), /QA before/);
+  base.push(previous);
+  head.find(e => e.path === '.github/workflows/service-ci.yml').sha = sha(443);
+  await assert.rejects(validatePull(api, pr, repository), /QA after/);
+});
+
+test('QA tooling requires current reviewed dev, exact title and known branch', async () => {
+  const {api, pr, green} = toolingFixture(1);
+  assert.throws(() => pullContext({...pr, title: tasks.title}, repository), /tooling/);
+  assert.throws(() => pullContext({...pr, head: {...pr.head, ref: pr.head.ref + '-extra'}}, repository));
+  green.conclusion = 'failure';
+  await assert.rejects(validatePull(api, pr, repository), /green Service CI/);
+});
+
 function nextTask(guard = false, groupName) {
   const f = qaFixture();
   const {pr, overlay, trees, head, refs} = f;
