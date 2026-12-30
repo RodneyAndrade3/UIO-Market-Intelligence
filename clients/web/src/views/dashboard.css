@@ -33,7 +33,7 @@
 .dash button:disabled { opacity: .55; cursor: default; }
 .dash button:not(:disabled):hover { background-color: #3779cc1a; }
 .dash :focus-visible { outline: 3px solid #4482ea; outline-offset: 2px; }
-.dash svg { width: 1.38em; height: 1.38em; flex: none; }
+.dash svg:not(:where(.leaflet-overlay-pane > svg)) { width: 1.38em; height: 1.38em; flex: none; }
 .dash .gold, .dash .navy { padding: .8rem 1.45rem; font-weight: 750; font-size: 1.1rem; }
 .dash .gold { background: var(--gold); color: var(--ink); }
 .dash .gold:not(:disabled):hover { background: #ffda68; }

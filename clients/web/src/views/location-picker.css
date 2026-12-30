@@ -1,0 +1,73 @@
+.location-layout {
+  display: grid; gap: 1rem; position: relative; margin: -1.35rem var(--edge) 0;
+  grid-template-columns: minmax(0, 1.55fr) minmax(23rem, 1fr);
+  grid-template-areas: "map settings" "map tip" "map actions";
+  font-size: clamp(1rem, 1.22vw, 1.17rem);
+}
+.location-surface { padding: 1.1em; border-radius: var(--radius); background: white; border: 1px solid var(--line); box-shadow: 0 5px 18px #1f4c9010; }
+.location-search { grid-area: map; display: flex; flex-direction: column; gap: .75rem; }
+.location-search form { max-width: none; margin: 0; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; }
+.location-search input { color: var(--ink); padding: .8em; border: 1px solid #90a7c9; border-radius: .7rem; }
+.location-search input:focus-visible { outline: 3px solid var(--gold); outline-offset: 0; }
+.location-search .navy { padding: .6em 1em; font-size: 1em; }
+.location-search p, .location-settings h2 { display: flex; gap: .5em; align-items: center; }
+.location-results { max-height: 10rem; overflow: auto; }
+.location-results button { text-align: left; width: 100%; justify-content: start; font-weight: 500; }
+.location-search .street-map { flex: 1; min-height: 19rem; }
+.location-search small, .location-settings p, .radius-ends { color: #425778; }
+.location-search p { font-size: .94em; }
+.location-search p svg { color: #1758cf; }
+.location-settings { grid-area: settings; padding: 1.3em; }
+.location-settings h2 { font-size: 1.5em; margin-bottom: .6em; }
+.location-settings h2 svg { width: 1.15em; height: 1.15em; }
+.location-settings p { font-variant-numeric: tabular-nums; font-size: .93em; margin-top: .25em; }
+.location-settings label, .radius-ends { display: flex; justify-content: space-between; align-items: center; }
+.location-settings label { border-top: 1px solid #bbcee5; padding-top: .8em; margin-top: 1.1em; font-size: 1.05em; font-weight: 700; }
+.location-settings output { font-size: 1.25em; font-weight: 800; }
+.location-settings input { width: 100%; margin: 0; display: block; padding: 0; accent-color: #ffc020; cursor: pointer; height: 44px; }
+.radius-ends { font-size: .87em; font-weight: 600; }
+.location-layout .new-advice { grid-template-columns: 38% 1fr; }
+.location-layout .new-advice h3 { font-size: 1.12em; }
+.location-layout .new-advice p { font-size: .92em; }
+.location-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1.95fr; gap: .7em; padding: .8em; }
+.location-actions p { grid-column: 1/-1; font-size: .9em; }
+.location-actions button:first-of-type { border: 1px solid #97adce; }
+.location-actions .gold { font-size: 1em; padding: .7em .5em; }
+.new-zone .choose-zone { color: #154fa5; text-decoration: underline; }
+.new-zone small { color: #425778; }
+@media (max-width: 52rem) {
+  .location-layout {
+    margin-top: -.85rem; gap: .7rem; grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "map" "settings" "tip" "actions";
+  }
+  .location-search, .location-actions { padding: .65rem; }
+  .location-search form input { padding-inline: .6em; }
+  .location-search .navy { padding: .5em .75em; }
+  .location-search .street-map { min-height: clamp(15rem, 34dvh, 25rem); }
+  .location-settings { padding: .9rem; }
+  .location-settings h2 { font-size: 1.2em; }
+  .location-settings label { margin-top: .6em; padding-top: .5em; }
+  .location-layout .new-advice { margin-inline: 0; grid-template-columns: min(32%,8rem) 1fr; }
+  .location-actions { grid-template-columns: 1fr 2.4fr; }
+  .location-actions .gold { font-size: .94rem; }
+  .location-page .new-hero h1 { font-size: clamp(1.1rem, 5vw, 1.9rem); }
+  .location-page .new-hero > img { max-width: 36%; }
+}
+@media (max-width: 24rem) {
+  .location-actions .gold svg { display: none; }
+  .location-search input { font-size: .96rem; }
+  .location-page .new-hero > img { max-width: 31%; }
+}
+
+.location-settings input[type=range] {
+  appearance: none; border: 0;
+  background: linear-gradient(to right, var(--gold) var(--progress), #d1dbeb var(--progress)) center / 100% 7px no-repeat;
+}
+.location-settings input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 22px; height: 22px; background: var(--gold); border: 2px solid white;
+  border-radius: 50%; box-shadow: 0 1px 5px #04133845;
+}
+.location-settings input[type=range]::-moz-range-thumb {
+  width: 20px; height: 20px; background: var(--gold); border: 2px solid white;
+  border-radius: 50%; box-shadow: 0 1px 5px #04133845;
+}
