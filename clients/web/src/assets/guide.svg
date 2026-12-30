@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="296" height="226" viewBox="77 612 296 226" role="img" aria-labelledby="guide-title">
-  <title id="guide-title">Guía de UIO señalando las tareas pendientes</title>
+  <title id="guide-title">Guía de UIO Market Intelligence</title>
+  <style>
+    .pose { display: none; }
+    .pose:target { display: inline; }
+    .pose:target ~ .point { display: none; }
+  </style>
   <defs>
     <linearGradient id="hair" x2=".8" y2="1">
       <stop stop-color="#002a57"/>
@@ -29,9 +34,27 @@
     <path fill="url(#hair)" d="M179 728c-9 9-33 12-41 1-11 3-20-7-18-20 1-11 12-16 18-24 8-11 4-30 19-44 13-13 35-17 51-10 18 8 28 21 26 40l-4 16-42 23z"/>
     <path stroke="#085795" stroke-width="1.35" d="M136 727c-8-10-4-20 5-28m7-45q3-9 10-15"/>
 
+    <!-- The sleeve and wrist stay aligned across the static poses. -->
+    <g id="wave" class="pose">
+      <path fill="url(#skin)" d="M299 750l5-14c-3-8-6-20-4-29l2-14q2-6 6-1l1 15 4-5 2-27q4-7 7 0l1 23 7-29q5-5 7 2l-5 30 10-23q6-4 7 3l-9 26 10-14q6-4 6 4l-15 30q-5 11-18 17l-8 23z"/>
+      <path stroke-width="2.3" d="M309 707q9 3 11 15m-6-14q9-5 21 2"/>
+      <path stroke="#164376" d="M302 677q-10 7-12 20m3-25-6 8m66 45q8-7 10-19"/>
+    </g>
+    <g id="present" class="pose">
+      <path fill="url(#skin)" d="M296 753l6-12q3-9 10-16l10-13q6-4 7 2l-6 14 15-3 19-11q6-3 6 4l-4 4q10-4 9 3l-12 13q-6 8-15 11l-17 4-9 14z"/>
+      <path stroke-width="2.5" d="M323 728l22-1q7 3 0 7l-16 4m30-16-10 7m-2 4 9-4"/>
+      <path fill="#ffcf00" stroke-width="2.4" d="M346 673q2 15 13 17-11 3-13 16-3-13-14-16 11-2 14-17zM316 683l2 7 7 2-7 3-2 7-3-7-6-3 6-2z"/>
+    </g>
+    <g id="up" class="pose">
+      <path fill="url(#skin)" d="M299 750l9-18q1-10 11-18 10-9 11-24 4-9 10-1 5 7-2 26l18 2q10 3 4 11 3 6-2 10 2 6-4 9 1 7-8 7l-21-3-10 17z"/>
+      <path stroke-width="2.5" d="M360 728l-14-2m12 12-14-2m10 11-12-2m-7-29q-6 11-15 13"/>
+      <path d="M317 689l-7-9m20-7v-9m19 24 8-9"/>
+    </g>
+    <g class="point" id="point">
     <path fill="url(#skin)" d="M299 750c6-5 8-12 13-22 4-10 11-15 24-15l27-4c8-1 9 5 2 7l-17 4c7 0 7 7 2 9 3 2 2 6-1 8 3 6-4 8-11 8-5 3-10 4-15 4l-7 16z"/>
     <path fill="#f8ce9c" stroke="none" d="M321 747q9 0 14-4c-5-3-4-8-1-10l-1-6c-1 5-5 10-11 12 8 0 8 3-1 8"/>
     <path stroke-width="2.55" d="M337 714c5 1 6 4 11 7 3 3 0 8-7 6l-8-3c-1 6-5 10-10 12m14-10c-3 5-1 7 5 6l8-2m-13 2c-5 5 2 8 12 5m-13 1c-2 3-1 6 4 7"/>
+    </g>
     <path fill="url(#jacket)" d="M80 844c3-26 20-64 31-85 6-12 11-14 28-18l30-7 37-1c14 5 30 6 36 11 7 6 18 26 33 39l25-40q10 13 26 21c-10 21-20 42-31 57-9 13-22 9-42-2l-2 24z"/>
     <path fill="#ffa800" stroke="none" d="M254 795c-2-14-10-25-14-29 8 21 7 34 7 68l3 4 2-21c11 8 28 13 35 9-20 0-30-11-33-19z"/>
     <path stroke-width="2.9" d="M275 783q-5 6-2 17m2-17 4 14m-26 22c4-26 2-30-11-54l-15-5 6-6-25-22M138 763l8 34m-14 8-5 18q-15-6-25 2m2 6q8-8 24-8"/>
