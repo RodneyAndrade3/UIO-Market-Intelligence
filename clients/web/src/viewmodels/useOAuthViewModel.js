@@ -7,5 +7,5 @@ const emptySnapshot = () => empty;
 export function useOAuthViewModel(model) {
   const state = useSyncExternalStore(model?.subscribe ?? noSubscription, model?.getSnapshot ?? emptySnapshot);
   useEffect(() => { if (model) { void model.start(); return () => model.stop(); } }, [model]);
-  return { ...state, signIn: model?.signIn };
+  return { ...state, signIn: model?.signIn, cancel: model?.cancel };
 }
