@@ -257,7 +257,7 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   Existing commits already reachable from the target branch are outside the range.
 - Squash task PRs using the validated title. The final merge dialog is still subject
   to review; a future, manually edited squash message cannot be checked by a PR event.
-- Direct promotions are only same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
+- Outside the reserved QA baseline below, direct promotions are same-repository `dev` -> `qa` and `qa` -> `main`. Their exact
   title form is `chore(SCRUM-N): promote dev to qa` or
   `chore(SCRUM-N): promote qa to main`. The key identifies the coordinating Jira task;
   promoted commits retain their own task keys. Use a GitHub merge commit, without
@@ -270,6 +270,10 @@ The versioned source is `.github/commit-policy.json`; both workflows use
   PR #35 used a custom merge message before this rule was applied to its history.
   The policy pins its repository, SHA, PR, refs, title, and full message. The same
   signature and parent checks still apply.
+- The signed GitHub squash of #104 at `b361f60e5fa2e4b3f6da7a56ad843ea7d0bff14d` carries a 95-character
+  title followed by the GitHub suffix ` (#104)`. For that exact commit in a promotion, verify the
+  merged PR, its original title and the signature before checking the title without the suffix.
+  All new subjects retain the 100-character limit.
 - Reverts use `revert(SCRUM-N): subject`. Rewrite the automatic `Revert "..."`
   subject (for example, use `git revert --no-commit` followed by a Conventional
   commit). The generated body may be retained. There is no blanket revert exemption.
@@ -277,7 +281,58 @@ The versioned source is `.github/commit-policy.json`; both workflows use
 The policy checks syntax and key consistency, not Jira existence, English grammar,
 semantic quality, merge strategy selection, issue relevance or application correctness.
 Those remain review responsibilities. Old nonconforming history newly introduced
-by a promotion fails; there is no legacy-history allowlist.
+by a promotion fails unless it satisfies the exact historical checks above.
+
+## One task per QA pull request (SCRUM-85)
+
+Keep MS-08 through MS-10 and their clients on dev. For each PR, branch from the
+current QA tip, make one linear commit with the exact PR title, and include one
+line `Dev source: <full SHA>` identifying the latest green Service CI push on dev.
+Review each PR separately. Never advance QA before its checks and human approval.
+
+1. At QA `fc83c7a`, copy only the four configured policy files from dev. Use
+   the branch and title in `qaTasks`.
+2. In `release/SCRUM-80-qa-deployment-opt-in`, use
+   `chore(SCRUM-80): require opt-in for QA deployment`. Replace only the
+   deploy-qa condition with the reviewed opt-in condition from #138.
+3. Replay the original dev PRs in order from #68 through #104, one Jira task per
+   QA review. Use `release/SCRUM-40-qa-pr-68` and `chore(SCRUM-40): promote PR 68 to qa`
+   for the login, then substitute the corresponding issue key and PR number.
+   Combine consecutive changes for a single issue only in these reviewed groups.
+
+   | Task | Original PRs | QA files |
+   | --- | --- | ---: |
+   | SCRUM-45 MS-05 | #84 through #89 | 82 |
+   | SCRUM-46 MS-06 | #90 through #95 | 68 |
+   | SCRUM-30 MS-07 | #96 through #100 | 59 |
+
+   Use the branch suffix -qa-pr-84-89 and title "chore(SCRUM-45): promote PRs 84-89 to qa"
+   for the first group. The preview checks each original key, number and parent
+   and compares both complete trees against the pinned dev history.
+   Preserve the four policy files and deployment guard, including when replaying
+   #80. The configured workflow blob pairs apply that same guard before and
+   after #80. Any missing, extra or edited path or mode fails validation.
+
+## QA tooling after the application review (SCRUM-87)
+
+Start from the reviewed QA commit `679851c`. Follow the ordered `qaTooling.steps`
+in `.github/commit-policy.json`. Each entry gives the only accepted source branch,
+PR title and set of changed files for that step. Keep the full `Dev source`
+line, the current QA parent and a single matching commit as above.
+
+The policy reconstructs both complete trees from the application snapshot.
+The first step installs the reviewed policy files and these instructions.
+A file marked `dev` must match the exact blob on the current green dev commit.
+Each `gitBlob` field pins the Git object for the seven-service version of a shared file.
+This preserves the deployment guard during the coverage change and the
+standalone release scripts during the infrastructure changes. Review the
+actual diffs and Actions results before merging each step.
+
+Run the regression tests, then introduce JaCoCo and SonarQube separately.
+Review the lab configuration, local acceptance checks and manual delivery
+workflow before adding the private web origin. No step requires a live lab.
+Later tooling outside this reviewed history needs a separate policy review.
+The preview does not grant merge permissions, enable deployments or create tags.
 
 ## Trusted gate and proposed-policy preview
 
@@ -313,8 +368,9 @@ an older pending run with the newest one. Only a successful current-head check
 should satisfy branch protection. As with any asynchronous PR check, an edit has
 an event-to-run delay; review the latest run after editing the title.
 
-`commit-policy-preview.yml` runs the proposed policy and tests from the PR head
-with read-only permissions. It reports **`Commit policy preview`**, runs on the
+`commit-policy-preview.yml` uses read-only permissions. QA PRs read the policy from dev.
+Main batches read it from QA. Other PRs use the proposed policy from their head.
+It reports **`Commit policy preview`**, runs on the
 same PR activities, and never publishes the authoritative check. It permits
 review of policy changes before trusting them. GitHub may skip this ordinary
 `pull_request` preview for skip directives or merge conflicts; it is not the
