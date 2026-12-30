@@ -212,18 +212,23 @@ and the educational-reference review. CI/CD, AWS deployment, authentication,
 business contracts and the actual n8n notification are separate backlog work.
 ## Foundation acceptance
 
-From `test/SCRUM-26-foundation-acceptance`, install the locked web dependencies
-with `npm ci --no-audit --no-fund` in `clients/web`, then run
-`npx playwright install chromium` there (Linux CI adds `--with-deps`). Use Java 25,
-Docker Linux containers, Python 3.10+ and OpenSSL as for the existing runners.
+Use Java 25, Docker Linux containers, Python 3.10+ and OpenSSL.
+To reproduce the CI job with 500 measured requests, run
+`python scripts/test_foundation.py --api-only --load-duration 100`.
+This mode signs in through the synthetic provider and calls the API directly.
+It skips the web container, Chromium, browser assertions and screenshots.
+
+For a manual browser run, install the locked web dependencies with
+`npm ci --no-audit --no-fund` in `clients/web`, then run
+`npx playwright install chromium` there. From the repository root, run either command below.
 
 ```sh
 python scripts/test_foundation.py
 python scripts/test_foundation.py --load-duration 100
 ```
 
-The default is a short 30-second load check. The second command runs the
-15-minute RNF-001 baseline; do not treat the short result as sustained acceptance.
+The default is a short 30-second load check. The second command runs for
+100 seconds. Use `--load-duration 900` for the 15-minute RNF-001 baseline.
 Both runs create disposable, uniquely named containers, databases, an n8n volume,
 temporary credentials and mTLS material under ignored `.local/foundation-*`.
 They reuse the SCRUM-24 bootstrap, production workflow, adapters and validators.

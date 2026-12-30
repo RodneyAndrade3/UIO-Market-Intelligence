@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -48,8 +49,9 @@ def snapshot_cleanup_probe(folder):
 
 
 class Foundation:
-    def __init__(self, duration):
+    def __init__(self, duration, *, api_only=False):
         self.duration = duration
+        self.api_only = api_only
         self.source_sha = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip()
         self.source_dirty = bool(subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True).stdout.strip())
         self.users = [dict(subject=str(uuid.uuid4()), identity=str(uuid.uuid4()),
@@ -75,7 +77,9 @@ class Foundation:
                   (context['studies_port'], 8081, 'studies:8080'),
                   (context['n8n_port'], 5678, 'n8n:5678'),
                   (context['destination_port'], 8090, 'automation:8090'),
-                  (self.web_port, 80, 'web:80'), (self.provider_port, 9000, 'provider:9000')]
+                  (self.provider_port, 9000, 'provider:9000')]
+        if not self.api_only:
+            routes.append((self.web_port, 80, 'web:80'))
         config = context['folder'] / 'ingress.conf'
         config.write_text('events {}\nhttp { access_log off; resolver 127.0.0.11 valid=1s;\n' + ''.join(
             f'server {{ listen {inside}; location / {{ set $target http://{target}; proxy_pass $target; }} }}\n'
@@ -114,11 +118,47 @@ class Foundation:
                      'SUPABASE_USER_URI': 'http://127.0.0.1:9000/auth/v1/user',
                      'SUPABASE_JWT_ALGORITHM': 'RS256'}
 
+    def api_study(self, c):
+        # Keep the same owner and key as the browser flow for the replay checks.
+        req = urllib.request.Request(self.api + '/api/v1/studies', data=json.dumps(STUDY).encode(),
+                                     headers={'Content-Type': 'application/json',
+                                              'Authorization': 'Bearer ' + self.tokens[0],
+                                              'Idempotency-Key': 'browser-foundation'})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            assert response.status == 201
+            study = json.load(response)
+            correlation = response.headers['X-Correlation-Id']
+        assert correlation and study['ownerAccountId'] == self.users[0]['account']
+
+        def delivered():
+            status, page = self.request(c['destination'], headers=c['auth'])
+            if status != 200 or 'Synthetic internal study registration received' not in page:
+                return False
+            assert page.count('<p>') == 1
+            (c['folder'] / 'controlled-notifications.html').write_text(page, encoding='utf-8')
+            return True
+
+        c['wait'](delivered, 'First study notification did not reach the controlled destination')
+        return {'study': study, 'correlationId': correlation}
+
+    def browser_study(self, c):
+        run, env, folder = c['run'], c['env'], c['folder']
+        web_image = 'uio/foundation-web:' + c['suffix']
+        print('Building the production web assets for real Chromium acceptance', flush=True)
+        run(['docker', 'build', '-t', web_image, '--build-arg',
+             f'VITE_SUPABASE_URL=http://127.0.0.1:{self.provider_port}', '--build-arg',
+             'VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_test_only', 'clients/web'], cwd=ROOT, capture_output=True)
+        c['start']('web', ['-p', f'127.0.0.1:{self.web_port}:80'], web_image)
+        env.update(FOUNDATION_WEB=f'http://127.0.0.1:{self.web_port}', FOUNDATION_OUTPUT=str(folder),
+                   FOUNDATION_DESTINATION=c['destination'], FOUNDATION_STUDY=json.dumps(STUDY))
+        run(['node', str(ROOT / 'scripts/foundation_browser.cjs')], cwd=ROOT)
+        return json.loads((folder / 'browser-study.json').read_text())
+
     def execute(self, c):
         self.context = c
         print('Real services and n8n ready; provisioning isolated synthetic identities', flush=True)
         run, sql, case, wait, request = (c[k] for k in ('run', 'sql', 'case', 'wait', 'request'))
-        folder, env = c['folder'], c['env']
+        folder = c['folder']
         self.api = f'http://127.0.0.1:{c["accounts_port"]}'
         self.provider_url = f'http://127.0.0.1:{self.provider_port}/auth/v1/token?grant_type=password'
         self.sql, self.request = sql, request
@@ -129,17 +169,11 @@ class Foundation:
                 f"INSERT INTO accounts.account_role VALUES ('{user['account']}','{'OPERATOR' if user == self.denied else 'STUDY_OWNER'}'); "
                 f"INSERT INTO accounts.approved_provider_identity VALUES ('{issuer}','{user['subject']}','email','{user['identity']}');")
         self.tokens = [self.login(user) for user in self.users]
-        web_image = 'uio/foundation-web:' + c['suffix']
-        print('Building the production web assets for real Chromium acceptance', flush=True)
-        run(['docker', 'build', '-t', web_image, '--build-arg',
-             f'VITE_SUPABASE_URL=http://127.0.0.1:{self.provider_port}', '--build-arg',
-             'VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_test_only', 'clients/web'], cwd=ROOT, capture_output=True)
-        c['start']('web', ['-p', f'127.0.0.1:{self.web_port}:80'], web_image)
-        env.update(FOUNDATION_WEB=f'http://127.0.0.1:{self.web_port}', FOUNDATION_OUTPUT=str(folder),
-                   FOUNDATION_DESTINATION=c['destination'], FOUNDATION_STUDY=json.dumps(STUDY))
-        case('chromium_login_api_creation_and_real_n8n_visible_destination', lambda:
-             run(['node', str(ROOT / 'scripts/foundation_browser.cjs')], cwd=ROOT))
-        first = json.loads((folder / 'browser-study.json').read_text())
+        first = {}
+        if self.api_only:
+            case('authenticated_rest_creation_and_real_n8n_destination', lambda: first.update(self.api_study(c)))
+        else:
+            case('chromium_login_api_creation_and_real_n8n_visible_destination', lambda: first.update(self.browser_study(c)))
         study_id = first['study']['id']
         self.first = self.command_for(study_id)
         c['completed'](self.first)
@@ -282,7 +316,7 @@ class Foundation:
         self.traces.insert(0, self.trace(self.first))
         (folder / 'foundation-trace.json').write_text(json.dumps({
             'synthetic': True, 'environment': 'local disposable containers',
-            'creationSurface': 'existing browser login then REST API; no study-creation screen',
+            'creationSurface': 'authenticated REST API' if self.api_only else 'existing browser login then REST API; no study-creation screen',
             'traces': self.traces, 'recoverySeconds': self.recovery_seconds,
             'scope': {'paidRuntimeCalls': False, 'runtimeNetworkInternal': self.internal_network,
                       'geography': 'SYNTHETIC_UNVERIFIED', 'audience': 'hypothesis',
