@@ -1,0 +1,20 @@
+syntax = "proto3";
+package uio.geography.v1;
+option java_package = "ec.uio.contracts.geography.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Only MS-05 may check price references. No establishment details are disclosed.
+service EstablishmentLookup {
+  rpc ValidateEstablishments(ValidateEstablishmentsRequest) returns (ValidateEstablishmentsReply);
+}
+
+message ValidateEstablishmentsRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  repeated string establishment_ids = 2; // 1..1000
+}
+
+message ValidateEstablishmentsReply {
+  repeated string active_ids = 1;
+}

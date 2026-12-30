@@ -10,6 +10,7 @@ on:
       - 'services/geography-competition/**'
       - 'services/studies/**'
       - 'contracts/protobuf/uio/evidence/**'
+      - 'contracts/protobuf/uio/prices/v1/prices.proto'
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/geography/**'
       - '.github/workflows/sources-evidence-ci.yml'
@@ -84,9 +85,14 @@ jobs:
             services/sources-evidence/gradle.lockfile
       - name: Verify protobuf snapshots and test with PostgreSQL
         env:
+          EVIDENCE_TEST_TLS_DIR: ${{ runner.temp }}/evidence-tls
           EVIDENCE_TEST_DB_URL: jdbc:postgresql://localhost:${{ job.services.postgres.ports['5432'] }}/evidence_db
         run: |
           set -eu
+          python3 scripts/study_tls.py --output "$EVIDENCE_TEST_TLS_DIR"
+          for file in evidence/v1/source_rights.proto prices/v1/prices.proto; do
+            cmp "contracts/protobuf/uio/$file" "services/sources-evidence/src/main/proto/${file##*/}"
+          done
           canonical=contracts/protobuf/uio/evidence/v1/evidence.proto
           cmp "$canonical" services/accounts-access/src/main/proto/evidence.proto
           cmp "$canonical" services/sources-evidence/src/main/proto/evidence.proto

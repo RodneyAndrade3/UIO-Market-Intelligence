@@ -1,0 +1,22 @@
+syntax = "proto3";
+package uio.evidence.v1;
+option java_package = "ec.uio.contracts.evidence.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// MS-05 and MS-06 only. Decisions apply to this read and must never be cached.
+service SourceRights {
+  rpc VisibleSources(VisibleSourcesRequest) returns (VisibleSourcesReply);
+}
+
+message VisibleSourcesRequest {
+  uio.studies.v1.StudyAccess access = 1; // Owner with the revision resolved for this read.
+  repeated string source_ids = 2; // 0..1000 distinct UUIDs in the study.
+}
+
+message VisibleSourcesReply {
+  // Only requested sources currently permitting storage, display and redistribution.
+  // Unknown, foreign and denied sources are all omitted.
+  repeated string visible_source_ids = 1;
+}

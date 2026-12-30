@@ -96,6 +96,8 @@ retains typed rows and diagnostics. Confirmation rejects all rows together if an
 are invalid or if a concurrent import created a duplicate. The source observation date
 applies to every row in its batch. Use separate sources for distinct observation dates.
 Price observations distinguish the amount, promotion, tax status and unknown reason.
+The price CSV accepts the ten columns below or those same columns followed by
+`category,characteristics`. Both extra fields are optional in JSON.
 Supplier quotes also distinguish price and quote terms, including validity, delivery and conditions.
 Identical observations and quotes are duplicates. Empty amounts require an explicit reason
 and remain null. An amount of zero is preserved.
@@ -128,8 +130,20 @@ The MS-02 StudyAuthorization and MS-03 EstablishmentPublication protobuf snapsho
 come from [414a5d3](https://github.com/RodneyAndrade3/UIO-Market-Intelligence/commit/414a5d393577d3d7a406e217bbb54dc6a103fdbc).
 The establishment transport uses the owning contract's name, activity, optional
 coordinates, evidence/source versions, observation date and attribution. The supplied
-address remains in local evidence. MS-05 and MS-06 must validate opaque references
-against their owning services when their production contracts are implemented.
+address remains in local evidence.
+
+### Price publication and source visibility
+
+Set `PRICES_GRPC_HOST` and optionally `PRICES_GRPC_PORT` (default 9091) to route
+verified prices to MS-05 over mutual TLS. Without a configured host the command
+stays pending. The receipt must match the study, command and every evidence
+revision before MS-04 confirms publication. An unknown price carries a reason.
+
+Only the MS-05 workload can call `SourceRights.VisibleSources` here. Each read
+requires the expected study revision and up to 1,000 distinct source IDs.
+Current storage, display and redistribution rights must all permit use.
+Revoked, expired and unknown sources are omitted. This check grants no model
+permission. Recheck on every read.
 
 ## Verification
 
@@ -141,6 +155,8 @@ bash services/accounts-access/gradlew -p services/accounts-access check
 docker build -t uio/sources-evidence:local services/sources-evidence
 ```
 
+Generate temporary identities with `python scripts/study_tls.py --output .local/evidence-tls`
+and set `EVIDENCE_TEST_TLS_DIR` to that directory's absolute path.
 For the real PostgreSQL tests, start a disposable PostgreSQL database named
 `evidence_db`, then pass its JDBC URL and credentials via `EVIDENCE_TEST_DB_URL`,
 `EVIDENCE_TEST_DB_USER` and `EVIDENCE_TEST_DB_PASSWORD`. Run
@@ -152,4 +168,5 @@ The CI workflow provides a disposable server and publishes JUnit reports.
 | MS-04 and PostgreSQL | Real migrations, concurrent confirmation, promotion and quote variants, duplicate rollback, audit revisions and durable publication outcomes |
 | StudyAuthorization | Contract double, including owner and exact resource-to-study checks and local rights revocation |
 | MS-03 establishments | Protobuf contract and definitive versus uncertain result classification tested over gRPC. The combined check also runs both services with the real study authority and disposable databases |
-| MS-05 prices and MS-06 suppliers | Typed destination doubles with missing prices and repeated receipts. No production endpoint is configured |
+| MS-05 prices | mTLS source visibility and revocation, typed publication and receipt validation with a simulated price owner |
+| MS-06 suppliers | Typed destination double only |

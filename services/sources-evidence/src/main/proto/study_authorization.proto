@@ -26,6 +26,8 @@ enum StudyOperation {
   GEOGRAPHIC_WRITE = 2;
   EVIDENCE_READ = 3;
   EVIDENCE_WRITE = 4;
+  PRICE_READ = 5;
+  PRICE_WRITE = 6;
 }
 
 message ResolveStudyScopeRequest {

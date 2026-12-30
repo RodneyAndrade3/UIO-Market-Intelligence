@@ -7,6 +7,7 @@ import ec.uio.geography.domain.Geography.Establishment;
 import ec.uio.geography.domain.Geography.Point;
 import ec.uio.geography.domain.Geography.Problem;
 import ec.uio.geography.domain.Geography.Published;
+import ec.uio.geography.domain.Geography.Scope;
 import ec.uio.geography.domain.Geography.Rejection;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Objects;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -125,6 +127,24 @@ class JdbcGeographyStore implements GeographyStore, SpatialQueries {
                 ORDER BY version DESC LIMIT 1
                 """).param("study", study).param("id", id).query(String.class).optional()
                 .map(value -> json.readValue(value, Establishment.class));
+    }
+
+    @Override
+    public List<UUID> activeEstablishments(Scope scope, List<UUID> ids) {
+        // Filter after choosing the latest revision so a rejection cannot expose an older approval.
+        return jdbc.sql("""
+                SELECT id FROM (
+                    SELECT DISTINCT ON (id) id, record, position
+                    FROM geography.establishment_revision WHERE study_id = :study AND id IN (:ids)
+                    ORDER BY id, version DESC
+                ) current_rows
+                WHERE record->>'decision' IN ('ACCEPTED', 'CORRECTED') AND record->>'category' = :activity
+                AND (position IS NULL OR ST_DWithin(position,
+                    ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :radius))
+                ORDER BY id
+                """).param("study", scope.studyId()).param("ids", ids).param("activity", scope.activityCode())
+                .param("lon", scope.center().longitude()).param("lat", scope.center().latitude())
+                .param("radius", scope.maxRadiusM()).query(UUID.class).list();
     }
 
     @Override
