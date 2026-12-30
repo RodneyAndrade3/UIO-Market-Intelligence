@@ -1,0 +1,82 @@
+syntax = "proto3";
+package uio.prices.v1;
+option java_package = "ec.uio.contracts.prices.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Restricted to MS-04. A batch is applied atomically and a retry returns its original receipt.
+service PricePublication {
+  rpc ApplyPrices(ApplyPricesRequest) returns (PriceReceipt);
+}
+
+message ApplyPricesRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string command_id = 2;
+  repeated PublishedPrice prices = 3;
+}
+
+message PublishedPrice {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string source_id = 3;
+  int64 source_version = 4;
+  int64 policy_version = 5;
+  string attribution = 6;
+  string observed_on = 7; // ISO local date
+  string method = 8; // MANUAL or CSV
+  string establishment_id = 9;
+  string product = 10;
+  string category = 11;
+  string characteristics = 12;
+  string presentation = 13;
+  string quantity = 14; // decimal string
+  string unit = 15;
+  string currency = 16;
+  oneof value {
+    string amount = 17; // decimal string, including zero
+    string unknown_reason = 18;
+  }
+  optional bool promotion = 19;
+  string tax_status = 20;
+}
+
+message PriceReceipt {
+  string command_id = 1;
+  string study_id = 2;
+  string receipt_id = 3;
+  string committed_at = 4;
+  repeated AppliedPrice prices = 5;
+}
+
+message AppliedPrice {
+  string evidence_id = 1;
+  int64 evidence_version = 2;
+  string price_id = 3;
+}
+
+// Restricted to MS-01. All pages are zero-based, with size 1..50.
+service Prices {
+  rpc ListPrices(ListPricesRequest) returns (PriceRepresentation);
+  rpc ComparePrices(ComparePricesRequest) returns (PriceRepresentation);
+}
+
+message ListPricesRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  int32 page = 2;
+  int32 size = 3;
+}
+
+message ComparePricesRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string product_id = 2;
+  string currency = 3; // default USD
+  string unit = 4; // default kg, l or unit according to the product
+  int32 page = 5;
+  int32 size = 6;
+}
+
+// MS-05 owns the JSON projection. MS-01 passes it through.
+message PriceRepresentation {
+  string json = 1;
+}

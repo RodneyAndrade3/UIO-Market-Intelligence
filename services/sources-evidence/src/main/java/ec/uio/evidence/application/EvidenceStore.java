@@ -15,6 +15,7 @@ public interface EvidenceStore {
 
     interface Study {
         Optional<Source> source(UUID id);
+        List<Source> currentSources(List<UUID> ids);
         Optional<Source> source(UUID id, int version);
         void add(Source source);
         record Current(Evidence evidence, Source source) {}

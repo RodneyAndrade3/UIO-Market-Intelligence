@@ -33,7 +33,6 @@ public final class EstablishmentDestination implements Destination {
     @Override
     public Outcome apply(Publication command, Actor actor) {
         if (command.type() != Type.ESTABLISHMENT) {
-            // MS-05 and MS-06 have no published endpoints yet.
             return new Pending();
         }
         var request = ApplyEstablishmentsRequest.newBuilder().setCommandId(command.commandId().toString())

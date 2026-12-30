@@ -1,5 +1,15 @@
 package ec.uio.evidence;
 
+import ec.uio.contracts.evidence.v1.EvidenceRequest;
+import ec.uio.contracts.evidence.v1.SourceRightsGrpc;
+import ec.uio.contracts.evidence.v1.SourcesEvidenceGrpc;
+import ec.uio.contracts.evidence.v1.VisibleSourcesRequest;
+import ec.uio.contracts.prices.v1.AppliedPrice;
+import ec.uio.contracts.prices.v1.ApplyPricesRequest;
+import ec.uio.contracts.prices.v1.PricePublicationGrpc;
+import ec.uio.contracts.prices.v1.PriceReceipt;
+import ec.uio.contracts.studies.v1.StudyAccess;
+import ec.uio.contracts.studies.v1.StudyRevision;
 import ec.uio.evidence.adapters.out.JdbcEvidenceStore;
 import ec.uio.evidence.application.Destination;
 import ec.uio.evidence.application.EvidenceService;
@@ -26,8 +36,15 @@ import ec.uio.evidence.domain.Records.Receipt;
 import ec.uio.evidence.domain.Records.Review;
 import ec.uio.evidence.domain.Records.Rights;
 import ec.uio.evidence.domain.Records.SourceDetails;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
+import io.grpc.stub.StreamObserver;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -91,6 +108,128 @@ class EvidencePostgresTest {
         JdbcTemplate jdbc = new JdbcTemplate(data);
         var tx = new TransactionTemplate(new DataSourceTransactionManager(data));
         store = new JdbcEvidenceStore(jdbc, tx, new EvidenceConfiguration().evidenceJson());
+    }
+
+    @Test
+    void mtlsSeparatesSourceRightsFromEvidenceCommands() throws Exception {
+        var tls = Path.of(System.getenv("EVIDENCE_TEST_TLS_DIR"));
+        var config = new EvidenceConfiguration();
+        var server = config.evidenceServer(service, config.evidenceJson(), 0, tls.resolve("evidence.crt").toFile(),
+                tls.resolve("evidence.key").toFile(), tls.resolve("ca.crt").toFile()).start();
+        try {
+            var source = createSource(Method.MANUAL, rights(true, true, false)).toString();
+            var owner = ec.uio.contracts.studies.v1.Actor.newBuilder().setAccountId(actor.accountId().toString())
+                    .setIssuer(actor.issuer()).setSubject(actor.subject().toString()).setActive(true).setVerified(true)
+                    .addAllRoles(actor.roles()).build();
+            var envelope = StudyAccess.newBuilder().setStudyId(study.toString()).setActor(owner)
+                    .setExpected(StudyRevision.newBuilder().setStudyVersion(1).setControlEpoch(1)
+                            .setScopeReference("synthetic-quito").setScopeVersion(1)).build();
+            var request = VisibleSourcesRequest.newBuilder().setAccess(envelope).addSourceIds(source).build();
+            for (String name : List.of("accounts", "geography", "other", "prices")) {
+                var channel = EvidenceConfiguration.channel("127.0.0.1", server.getPort(),
+                        tls.resolve(name + ".crt").toFile(), tls.resolve(name + ".key").toFile(),
+                        tls.resolve("ca.crt").toFile());
+                try {
+                    var reader = SourceRightsGrpc.newBlockingStub(channel).withDeadlineAfter(10, TimeUnit.SECONDS);
+                    if (name.equals("prices")) {
+                        assertEquals(List.of(source), reader.visibleSources(request).getVisibleSourceIdsList());
+                        service.rights(access, UUID.fromString(source), 1, rights(true, false, true));
+                        assertTrue(reader.visibleSources(request).getVisibleSourceIdsList().isEmpty());
+                        var inactive = envelope.toBuilder().setActor(owner.toBuilder().setActive(false));
+                        assertEquals(Status.Code.NOT_FOUND, assertThrows(StatusRuntimeException.class,
+                                () -> reader.visibleSources(request.toBuilder().setAccess(inactive).build()))
+                                .getStatus().getCode());
+                        assertEquals(Status.Code.UNAUTHENTICATED, assertThrows(StatusRuntimeException.class,
+                                () -> SourcesEvidenceGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
+                                        .execute(EvidenceRequest.getDefaultInstance())).getStatus().getCode());
+                    } else {
+                        assertEquals(Status.Code.UNAUTHENTICATED, assertThrows(StatusRuntimeException.class,
+                                () -> reader.visibleSources(request)).getStatus().getCode());
+                    }
+                } finally {
+                    channel.shutdownNow();
+                }
+            }
+        } finally {
+            server.shutdownNow();
+        }
+    }
+
+    @Test
+    void priceDispatchRequiresMatchingReceiptAndPreservesUnknownAmount() throws Exception {
+        var tls = Path.of(System.getenv("EVIDENCE_TEST_TLS_DIR"));
+        var context = GrpcSslContexts.forServer(tls.resolve("prices.crt").toFile(), tls.resolve("prices.key").toFile())
+                .trustManager(tls.resolve("ca.crt").toFile()).clientAuth(ClientAuth.REQUIRE).build();
+        var requests = new java.util.concurrent.CopyOnWriteArrayList<ApplyPricesRequest>();
+        var remote = new PricePublicationGrpc.PricePublicationImplBase() {
+            @Override
+            public void applyPrices(ApplyPricesRequest request, StreamObserver<PriceReceipt> reply) {
+                requests.add(request);
+                var item = request.getPrices(0);
+                reply.onNext(PriceReceipt.newBuilder().setCommandId(request.getCommandId())
+                        .setStudyId(requests.size() == 1 ? otherStudy.toString() : request.getAccess().getStudyId())
+                        .setCommittedAt(NOW.toString()).setReceiptId(randomUUID().toString())
+                        .addPrices(AppliedPrice.newBuilder().setEvidenceId(item.getEvidenceId())
+                                .setEvidenceVersion(item.getEvidenceVersion()).setPriceId(randomUUID().toString()))
+                        .build());
+                reply.onCompleted();
+            }
+        };
+        var server = NettyServerBuilder.forAddress(new java.net.InetSocketAddress("127.0.0.1", 0))
+                .sslContext(context).addService(remote).build().start();
+        try {
+            var client = new PricePublicationConfiguration();
+            var channel = client.evidencePricesChannel("127.0.0.1", server.getPort(),
+                    tls.resolve("evidence.crt").toFile(), tls.resolve("evidence.key").toFile(), tls.resolve("ca.crt").toFile());
+            try {
+                var publisher = new EvidenceService(store, authority, client.priceDestination(channel), CLOCK);
+                var source = createSource(Method.MANUAL, rights(true, true, false));
+                var item = randomUUID();
+                var command = randomUUID();
+                service.enter(access, item, source, price(null));
+                service.review(access, item, 1, Decision.VERIFY, "Missing price verified", null);
+                publisher.requestPublication(access, command, item, false);
+                assertEquals(PublicationState.PENDING, publisher.retryPublication(access, command).state());
+                var confirmed = publisher.retryPublication(access, command);
+                assertEquals(PublicationState.CONFIRMED, confirmed.state());
+                assertEquals(confirmed, publisher.retryPublication(access, command));
+                assertEquals(2, requests.size());
+                assertEquals(requests.getFirst(), requests.getLast());
+                var sent = requests.getFirst().getPrices(0);
+                assertFalse(sent.hasAmount());
+                assertEquals("Not observed", sent.getUnknownReason());
+                assertEquals(item.toString(), sent.getEvidenceId());
+                assertEquals(source.toString(), sent.getSourceId());
+                assertEquals(study.toString(), requests.getFirst().getAccess().getStudyId());
+            } finally {
+                channel.shutdownNow();
+            }
+        } finally {
+            server.shutdownNow();
+        }
+    }
+
+    @Test
+    void visibilityUsesOnlyCurrentRightsInTheAuthorizedStudy() {
+        var enabled = rights(true, true, false);
+        var one = createSource(Method.MANUAL, enabled);
+        var two = createSource(Method.CSV, enabled);
+        var ids = List.of(one, two, randomUUID());
+        var version = 1;
+        for (var blocked : List.of(rights(false, true, true), rights(true, false, true),
+                new Rights(false, true, true, true, "storage", null, false),
+                new Rights(true, true, true, true, "expired", NOW, false),
+                new Rights(true, true, true, true, "revoked", null, true))) {
+            service.rights(access, one, version++, blocked);
+            assertEquals(List.of(two), service.visibleSources(access, ids));
+        }
+        service.rights(access, one, version, enabled);
+        assertEquals(Set.of(one, two), Set.copyOf(service.visibleSources(access, ids)));
+        assertTrue(service.visibleSources(new Access(actor, otherStudy, REVISION), ids).isEmpty());
+        assertKind(EvidenceProblem.Kind.NOT_FOUND,
+                () -> service.visibleSources(new Access(actor, foreignStudy, REVISION), ids));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.visibleSources(access, List.of(one, one)));
+        assertKind(EvidenceProblem.Kind.INVALID, () -> service.visibleSources(new Access(actor, study, null), ids));
     }
 
     @Test

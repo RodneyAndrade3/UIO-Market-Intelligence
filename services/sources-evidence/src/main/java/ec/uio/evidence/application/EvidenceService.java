@@ -88,6 +88,21 @@ public final class EvidenceService {
         });
     }
 
+    public List<UUID> visibleSources(Access access, List<UUID> ids) {
+        if (ids.size() > 1000 || new HashSet<>(ids).size() != ids.size()
+                || access.expected() == null) {
+            throw invalid("Expected study revision and 0..1000 distinct source IDs required");
+        }
+        return inStudy(access, Operation.READ, (records, scope) -> {
+            if (ids.isEmpty()) return List.of();
+            var sources = records.currentSources(ids);
+            var now = clock.instant();
+            return sources.stream().filter(source -> source.rights().allows(Use.STORAGE, now)
+                    && source.rights().allows(Use.DISPLAY, now)
+                    && source.rights().allows(Use.REDISTRIBUTION, now)).map(Source::id).toList();
+        });
+    }
+
     public EvidenceView enter(Access access, UUID id, UUID sourceId, EvidenceValue value) {
         require(id, sourceId, value);
         return inStudy(access, Operation.WRITE, (records, scope) -> {
@@ -304,7 +319,7 @@ public final class EvidenceService {
 
     private PublicationRow publicationRow(Study records, Evidence item, boolean batch, Authorized scope) {
         Source current = source(records, item.sourceId());
-        check(current, Use.STORAGE, Use.REDISTRIBUTION);
+        checkPublicationRights(current, item.value().type());
         if (item.review() != Review.VERIFIED || (item.batchId() != null) != batch) {
             throw conflict("Verify all evidence and publish imports as a whole batch");
         }
@@ -313,9 +328,16 @@ public final class EvidenceService {
         return new PublicationRow(item, provenance, current.version());
     }
 
+    private void checkPublicationRights(Source source, EvidenceValue.Type type) {
+        check(source, Use.STORAGE, Use.REDISTRIBUTION);
+        if (type == EvidenceValue.Type.PRICE) {
+            check(source, Use.DISPLAY);
+        }
+    }
+
     private void checkPublication(Study records, Publication publication) {
         for (PublicationRow row : publication.rows()) {
-            check(source(records, row.source().id()), Use.STORAGE, Use.REDISTRIBUTION);
+            checkPublicationRights(source(records, row.source().id()), publication.type());
         }
     }
 

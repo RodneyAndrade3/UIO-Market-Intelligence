@@ -2,9 +2,11 @@ package ec.uio.evidence;
 
 import ec.uio.evidence.adapters.in.EvidenceRpc;
 import ec.uio.evidence.adapters.in.ServiceIdentityInterceptor;
+import ec.uio.evidence.adapters.in.SourceRightsRpc;
 import ec.uio.evidence.adapters.out.EstablishmentDestination;
 import ec.uio.evidence.adapters.out.JdbcEvidenceStore;
 import ec.uio.evidence.adapters.out.StudyContract;
+import ec.uio.evidence.application.Destination;
 import ec.uio.evidence.application.EvidenceService;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -16,6 +18,7 @@ import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import java.io.File;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.Optional;
 import javax.net.ssl.SSLException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,9 +59,17 @@ public class EvidenceConfiguration {
     @Bean
     EvidenceService evidenceService(JdbcTemplate jdbc, TransactionTemplate tx, JsonMapper json,
                                     @Qualifier("evidenceStudiesChannel") ManagedChannel studies,
-                                    @Qualifier("evidenceGeographyChannel") ManagedChannel geography) {
+                                    @Qualifier("evidenceGeographyChannel") ManagedChannel geography,
+                                    @Qualifier("priceDestination") Optional<Destination> prices) {
+        Destination pending = (publication, actor) -> new Destination.Pending();
+        var establishments = new EstablishmentDestination(geography);
+        Destination router = (publication, actor) -> switch (publication.type()) {
+            case ESTABLISHMENT -> establishments.apply(publication, actor);
+            case PRICE -> prices.orElse(pending).apply(publication, actor);
+            case SUPPLIER -> new Destination.Pending();
+        };
         return new EvidenceService(new JdbcEvidenceStore(jdbc, tx, json), new StudyContract(studies),
-                new EstablishmentDestination(geography), Clock.systemUTC());
+                router, Clock.systemUTC());
     }
 
     @Bean(initMethod = "start", destroyMethod = "shutdownNow")
@@ -69,10 +80,12 @@ public class EvidenceConfiguration {
         var tls = GrpcSslContexts.forServer(certificate, key).trustManager(ca).clientAuth(ClientAuth.REQUIRE).build();
         return NettyServerBuilder.forPort(port).sslContext(tls).maxInboundMessageSize(5_100_000)
                 .addService(ServerInterceptors.intercept(new EvidenceRpc(evidence, json),
-                        new ServiceIdentityInterceptor("spiffe://uio/ms-01"))).build();
+                        new ServiceIdentityInterceptor("spiffe://uio/ms-01")))
+                .addService(ServerInterceptors.intercept(new SourceRightsRpc(evidence),
+                        new ServiceIdentityInterceptor("spiffe://uio/ms-05"))).build();
     }
 
-    private ManagedChannel channel(String host, int port, File certificate, File key, File ca) throws SSLException {
+    static ManagedChannel channel(String host, int port, File certificate, File key, File ca) throws SSLException {
         var tls = GrpcSslContexts.forClient().trustManager(ca).keyManager(certificate, key).build();
         return NettyChannelBuilder.forAddress(host, port).sslContext(tls).build();
     }

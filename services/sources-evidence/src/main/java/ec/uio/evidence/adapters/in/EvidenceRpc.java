@@ -52,17 +52,19 @@ public final class EvidenceRpc extends SourcesEvidenceGrpc.SourcesEvidenceImplBa
         observer.onCompleted();
     }
 
-    private EvidenceResponse handle(EvidenceRequest request) {
-        var input = request.getActor();
+    static Actor actor(ec.uio.contracts.studies.v1.Actor input) {
         if (!input.getActive() || !input.getVerified()) {
             throw EvidenceProblem.hidden();
         }
-        Actor actor = new Actor(uuid(input.getAccountId()), input.getIssuer(), uuid(input.getSubject()),
+        return new Actor(uuid(input.getAccountId()), input.getIssuer(), uuid(input.getSubject()),
                 Set.copyOf(input.getRolesList()), input.getCorrelationId());
+    }
+
+    private EvidenceResponse handle(EvidenceRequest request) {
         var revision = request.getExpected();
         Fence expected = request.hasExpected() ? new Fence(revision.getStudyVersion(), revision.getControlEpoch(),
                 revision.getScopeReference(), revision.getScopeVersion()) : null;
-        Access access = new Access(actor, uuid(request.getStudyId()), expected);
+        Access access = new Access(actor(request.getActor()), uuid(request.getStudyId()), expected);
         UUID id = uuid(request.getResourceId());
         return switch (request.getAction()) {
             case REGISTER_SOURCE -> {
@@ -113,7 +115,7 @@ public final class EvidenceRpc extends SourcesEvidenceGrpc.SourcesEvidenceImplBa
         return value;
     }
 
-    private static UUID uuid(String input) {
+    static UUID uuid(String input) {
         UUID id = UUID.fromString(input);
         if (!id.toString().equalsIgnoreCase(input)) {
             throw EvidenceProblem.invalid("Invalid UUID");

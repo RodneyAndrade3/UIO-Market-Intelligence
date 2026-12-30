@@ -51,7 +51,13 @@ public final class CsvPreparation {
         int line = 1;
         try (var parser = CSVFormat.RFC4180.parse(new StringReader(csv))) {
             var iterator = parser.iterator();
-            if (!iterator.hasNext() || !iterator.next().toList().equals(columns)) {
+            var header = iterator.hasNext() ? iterator.next().toList() : List.<String>of();
+            if (type == Type.PRICE && header.size() == columns.size() + 2) {
+                columns = new ArrayList<>(columns);
+                columns.add("category");
+                columns.add("characteristics");
+            }
+            if (!header.equals(columns)) {
                 return List.of(new ImportRow(1, null, "Expected header: " + String.join(",", columns)));
             }
             while (true) {
@@ -103,7 +109,8 @@ public final class CsvPreparation {
                         decimal(row.get(3)), decimal(row.get(4))), null, null);
                 case PRICE -> new EvidenceValue(null, new Price(row.get(0), row.get(1), decimal(row.get(2)),
                         row.get(3), row.get(4), decimal(row.get(5)), row.get(6), UUID.fromString(row.get(7)),
-                        booleanValue(row.get(8)), TaxStatus.valueOf(row.get(9))), null);
+                        booleanValue(row.get(8)), TaxStatus.valueOf(row.get(9)),
+                        count == 12 ? row.get(10) : null, count == 12 ? row.get(11) : null), null);
                 case SUPPLIER -> new EvidenceValue(null, null, new Supplier(row.get(0), row.get(1), row.get(2),
                         row.get(3), row.get(4), row.get(5), decimal(row.get(6)), row.get(7), decimal(row.get(8)),
                         row.get(9), date(row.get(10)), row.get(11), row.get(12)));

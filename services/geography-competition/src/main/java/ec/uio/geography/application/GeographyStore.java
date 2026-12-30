@@ -3,7 +3,9 @@ package ec.uio.geography.application;
 import ec.uio.geography.domain.Geography.Discovery;
 import ec.uio.geography.domain.Geography.Establishment;
 import ec.uio.geography.domain.Geography.Published;
+import ec.uio.geography.domain.Geography.Scope;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -17,6 +19,7 @@ public interface GeographyStore {
     Optional<Discovery> discovery(UUID study, UUID id);
     java.util.List<Establishment> latest(UUID study, String category);
     Optional<Establishment> establishment(UUID study, UUID id);
+    List<UUID> activeEstablishments(Scope scope, List<UUID> ids);
     void insertCandidate(Establishment value);
     void appendEstablishment(Establishment value);
     boolean savePublicationItem(UUID study, UUID establishment, Published item);
