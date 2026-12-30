@@ -1,0 +1,43 @@
+syntax = "proto3";
+package uio.surveys.v1;
+option java_package = "ec.uio.contracts.surveys.v1";
+option java_multiple_files = true;
+
+import "study_authorization.proto";
+
+// Only MS-01 may submit calls over the authenticated internal channel.
+// UTF-8 JSON payloads follow the strict command shapes in the MS-07 README.
+enum OwnerAction {
+  UNSPECIFIED = 0;
+  LIST = 1;
+  CREATE = 2;
+  READ = 3;
+  EDIT = 4;
+  APPROVE = 5;
+  PUBLISH = 6;
+  CLOSE = 7;
+  REVOKE = 8;
+  SUMMARY = 9;
+}
+
+message OwnerRequest {
+  uio.studies.v1.StudyAccess access = 1;
+  string id = 2;
+  OwnerAction action = 3;
+  bytes payload = 4;
+}
+
+message PublicRequest {
+  string token = 1;
+  bool submit = 2;
+  bytes payload = 3;
+}
+
+message SurveyReply {
+  bytes payload = 1;
+}
+
+service Surveys {
+  rpc Owner(OwnerRequest) returns (SurveyReply);
+  rpc PublicForm(PublicRequest) returns (SurveyReply);
+}

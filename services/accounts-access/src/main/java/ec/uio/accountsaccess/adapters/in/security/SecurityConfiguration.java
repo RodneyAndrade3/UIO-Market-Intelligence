@@ -113,6 +113,12 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/readiness",
                                 "/actuator/health/liveness").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/surveys/form",
+                                "/api/v1/public/surveys/responses").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/studies/*/surveys",
+                                "/api/v1/studies/*/surveys/**").hasRole("STUDY_OWNER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/studies/*/surveys",
+                                "/api/v1/studies/*/surveys/**").hasRole("STUDY_OWNER")
                         .requestMatchers("/api/v1/studies/*/evidence/**").hasRole("STUDY_OWNER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/account", "/openapi.yaml").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/studies").hasRole("STUDY_OWNER")
