@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Icon, StudyMap } from './StudyMap.jsx';
+
+const StreetMap = lazy(() => import('./StreetMap.jsx'));
 
 const headings = { all: 'Mis estudios', pin: 'Mapa de competencia',
   chart: 'Informe del estudio', continue: 'Continuar estudio' };
 
-export function StudyActions({ client, study, modal, info, close, refresh, page, choose, loadMore }) {
+export function StudyActions({ client, study, modal, info, close, refresh, page, analyze, choose, loadMore }) {
   const dialog = useRef(null);
   const receipt = useRef({});
   const [busy, setBusy] = useState(false);
@@ -29,7 +31,7 @@ export function StudyActions({ client, study, modal, info, close, refresh, page,
     try {
       const result = await operation(receipt.current.key);
       if (['FAILED', 'PARTIAL', 'EMPTY'].includes(result.outcome)) {
-        setError({ EMPTY: 'La búsqueda no encontró locales.', PARTIAL: 'Resultados parciales. Actualiza para verlos.',
+        setError({ EMPTY: study.synthetic ? 'La búsqueda no encontró locales.' : 'Aún no hay locales registrados en esta zona.', PARTIAL: 'Resultados parciales. Actualiza para verlos.',
           FAILED: 'La fuente no respondió. Actualiza antes de hacer otra búsqueda.' }[result.outcome]);
       } else refresh();
     } catch (cause) {
@@ -51,7 +53,9 @@ export function StudyActions({ client, study, modal, info, close, refresh, page,
       <h3>{study.businessIdea}</h3><p>{study.objective}</p>
       <p>{study.synthetic && 'Datos sintéticos · '}Quito {scope && '· ' + scope.maxRadiusM + ' m'}</p>
       {modal === 'pin' && <>
-        <StudyMap info={info} />
+        {scope && client.ownerLocations && !study.synthetic ? <Suspense fallback={<p>Cargando mapa…</p>}>
+          <StreetMap point={scope.center} radius={scope.maxRadiusM} places={info.places} />
+        </Suspense> : <StudyMap info={info} />}
         {scope && <p>Centro WGS84 · {scope.center.latitude}, {scope.center.longitude}. Norte arriba. Solo se ubican locales con coordenadas.</p>}
         <ol>{info.places?.map(p => <li key={p.id}>{p.name} · {p.position
           ? [p.position.latitude, p.position.longitude].join(', ') : 'Sin coordenadas'}<br />{p.attribution}</li>)}</ol>
@@ -65,7 +69,9 @@ export function StudyActions({ client, study, modal, info, close, refresh, page,
       </>}
       {modal === 'continue' && <>
         {study.proposedAudience && <p>Público propuesto · {study.proposedAudience}</p>}
-        {scope && <><p>Cada búsqueda de cafeterías consume una consulta del cupo diario.</p>
+        {!study.synthetic && <p>Revisa los locales registrados y busca cafeterías cercanas dentro de tu zona.</p>}
+        {scope && <button className="gold" onClick={analyze}>Análisis de competencia</button>}
+        {study.synthetic && scope && <><p>Cada búsqueda de cafeterías consume una consulta del cupo diario.</p>
           <button className="gold" disabled={busy}
             onClick={() => save(scope, key => client.discover(study.id, scope, key))}>Buscar competidores</button></>}
         <p>Revisa los pendientes de este estudio con la guía del panel.</p>
@@ -89,7 +95,7 @@ export function StudyActions({ client, study, modal, info, close, refresh, page,
 StudyActions.propTypes = {
   client: PropTypes.object.isRequired, study: PropTypes.object, modal: PropTypes.string.isRequired,
   info: PropTypes.object.isRequired, page: PropTypes.object.isRequired, close: PropTypes.func.isRequired,
-  refresh: PropTypes.func.isRequired, choose: PropTypes.func.isRequired, loadMore: PropTypes.func.isRequired,
+  analyze: PropTypes.func.isRequired, refresh: PropTypes.func.isRequired, choose: PropTypes.func.isRequired, loadMore: PropTypes.func.isRequired,
 };
 
 function Review({ client, item, study, scope, busy, submit }) {

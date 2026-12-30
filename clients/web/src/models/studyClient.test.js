@@ -70,3 +70,32 @@ it('discards in-flight data after sign-out and prevents stale actions', async ()
   expect(request).toHaveBeenCalledTimes(2);
   model.stop();
 });
+
+it('rejects the custom location before sending a request when disabled', async () => {
+  vi.stubEnv('VITE_OWNER_LOCATIONS', 'false');
+  try {
+    const request = vi.fn();
+    const client = adapter(request);
+    expect(client.ownerLocations).toBe(false);
+    await expect(client.create({ location: { latitude: -0.2, longitude: -78.5, radiusM: 750 } }, 'x'))
+      .rejects.toThrow('no está habilitada');
+    expect(request).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
+});
+
+it('requires valid owner coordinates and never retries a failed custom location as a pilot', async () => {
+  vi.stubEnv('VITE_OWNER_LOCATIONS', 'true');
+  try {
+    const request = vi.fn(async () => ({ ok: false, status: 400 }));
+    const client = adapter(request);
+    const location = { latitude: -0.2, longitude: -78.5, radiusM: 750 };
+    for (const invalid of [null, { ...location, latitude: 8 }, { ...location, radiusM: 3001 }]) {
+      await expect(client.create({ location: invalid }, 'x')).rejects.toThrow('fuera de rango');
+    }
+    await expect(client.create({ location: { ...location, label: 'Local only' } }, 'x')).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+      location, geographicVersion: 1, geographicReference: 'owner:quito',
+    });
+  } finally { vi.unstubAllEnvs(); }
+});

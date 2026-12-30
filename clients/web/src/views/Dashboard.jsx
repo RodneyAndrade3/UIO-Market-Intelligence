@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import skyline from '../assets/panecillo.png';
@@ -10,6 +10,8 @@ import { StudyActions } from './StudyActions.jsx';
 import './dashboard.css';
 import { NewStudy } from './NewStudy.jsx';
 
+const Competition = lazy(() => import('./Competition.jsx'));
+
 const links = [['home', 'Inicio'], ['studies', 'Mis estudios'], ['pin', 'Mapa'], ['chart', 'Informes']];
 
 export function Dashboard({ client, owner, signOut }) {
@@ -18,6 +20,7 @@ export function Dashboard({ client, owner, signOut }) {
   const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState('');
   const [modal, setModal] = useState('');
+  const [analysis, setAnalysis] = useState(null);
   const [view, setView] = useState('home');
   const [data, setData] = useState(null);
   const top = useRef(null);
@@ -69,7 +72,7 @@ export function Dashboard({ client, owner, signOut }) {
   }
   function navigate(where) {
     // Restore the dashboard before scrolling to one of its sections.
-    if (modal === 'new') flushSync(() => setModal(''));
+    if (modal === 'new' || modal === 'competition') flushSync(() => setModal(''));
     if (where === 'home') top.current.scrollIntoView();
     else if (where === 'studies') list.current.scrollIntoView();
     else if (where === 'bell') pending.current.scrollIntoView({ block: 'center' });
@@ -77,7 +80,7 @@ export function Dashboard({ client, owner, signOut }) {
     setView(where);
   }
 
-  const active = modal === 'new' ? 'studies' : view;
+  const active = modal === 'new' || modal === 'competition' ? 'studies' : view;
   const header = <header className="dash-bar">
         <span className="dash-logo"><img src={logo} alt="UIO Market Intelligence" />
           <img src={logo} className="sign-in__brand-lettering" alt="" /></span>
@@ -94,6 +97,19 @@ export function Dashboard({ client, owner, signOut }) {
           <button title="Cerrar sesión" aria-label="Cerrar sesión" onClick={signOut}><Icon name="exit" /></button>
         </div>
       </header>;
+
+  if (modal === 'competition' && study && info.scope) {
+    return <Suspense fallback={<p role="status">Cargando análisis…</p>}>
+      <Competition key={id} {...{ client, header, study, summary }}
+        discovery={analysis?.studyId === id ? analysis : null}
+        onDiscovery={setAnalysis}
+        onPlaces={locations => setData({ id, version, summary: { ...summary, locations } })}
+        back={() => {
+          flushSync(() => setModal(''));
+          last.current?.focus();
+        }} />
+    </Suspense>;
+  }
 
   if (modal === 'new' && owner) return <NewStudy client={client} header={header}
     cancel={() => {
@@ -150,8 +166,10 @@ export function Dashboard({ client, owner, signOut }) {
             <div className="task-list">
               {info.tasks.map(task => <button key={task.icon} onClick={() => setModal(task.icon)}>
                 <Icon name={task.icon} />{task.label}<Icon name="arrow" /></button>)}
-              {info.places?.length === 0 && info.scope && <button onClick={() => setModal('continue')}>
+              {study.synthetic && info.places?.length === 0 && info.scope && <button onClick={() => setModal('continue')}>
                 <Icon name="store" />Buscar competidores <Icon name="arrow" /></button>}
+              {info.scope && <button onClick={() => setModal('competition')}>
+                <Icon name="store" />Análisis de competencia <Icon name="arrow" /></button>}
             </div>
             {!info.partial && !info.truncated && !info.tasks.length && info.places.length > 0 && <p>No tienes revisiones pendientes en esta vista.</p>}
           </>}
@@ -174,7 +192,7 @@ export function Dashboard({ client, owner, signOut }) {
       </section>
     </div>
     {modal && <StudyActions key={modal} {...{ client, modal, study, info, page, refresh }} close={() => setModal('')}
-      choose={row => { setSelected(row.id); setModal(''); navigate('home'); }}
+      analyze={() => setModal('competition')} choose={row => { setSelected(row.id); setModal(''); navigate('home'); }}
       loadMore={() => { setPage(prev => ({ ...prev, loading: true })); setOffset(offset + 50); }} />}
   </main>;
 }

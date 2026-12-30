@@ -1,3 +1,5 @@
+import { inQuito } from './location.js';
+
 // The bearer and the verified origin stay in this session-scoped adapter.
 export function createStudyClient(request, endpoint, session, valid, expire) {
   const base = endpoint.replace(/\/account$/, '/studies');
@@ -32,17 +34,28 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     return result;
   }
 
+  const ownerLocations = import.meta.env.VITE_OWNER_LOCATIONS === 'true';
   return {
-    displayName,
+    displayName, ownerLocations,
     async list(offset, signal) {
       const page = await call('?offset=' + offset, { signal });
       if (!Array.isArray(page.studies)) throw new Error('No se pudo consultar la lista de estudios.');
       return page;
     },
-    create: (input, key) => call('', { key, body: {
-      businessIdea: input.businessIdea, objective: input.objective, proposedAudience: input.proposedAudience,
-      geographicReference: 'synthetic:quito-pilot', geographicVersion: 1,
-    } }),
+    async create({ businessIdea, objective, proposedAudience, location }, key) {
+      const body = { businessIdea, objective, proposedAudience, geographicVersion: 1 };
+      if (location !== undefined) {
+        if (!ownerLocations) throw new Error('La selección de ubicación no está habilitada.');
+        if (!location || !inQuito(location) || !Number.isInteger(location.radiusM)
+            || location.radiusM < 100 || location.radiusM > 3000) throw new Error('Ubicación o radio fuera de rango.');
+        const { latitude, longitude, radiusM } = location;
+        body.geographicReference = 'owner:quito';
+        body.location = { latitude, longitude, radiusM };
+      } else {
+        body.geographicReference = 'synthetic:quito-pilot';
+      }
+      return call('', { key, body });
+    },
     async summary(id, signal) {
       const path = root(id);
       const [scope, locations, evidence] = await Promise.all(
@@ -53,6 +66,11 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
     discover: (id, scope, key) => call(root(id) + '/geography/discoveries', {
       key, revision: scope.revision,
       body: { center: scope.center, activityCode: scope.activityCode, radiusM: scope.maxRadiusM },
+    }),
+    places: id => call(root(id) + '/geography/establishments'),
+    place: (id, item, signal) => call(root(id) + '/geography/establishments' + root(item.id), { signal }),
+    addPlace: (id, scope, { name, position, sourceReference }, key) => call(root(id) + '/geography/establishments', {
+      key, revision: scope.revision, body: { name, position, activityCode: scope.activityCode, sourceReference },
     }),
     evidence: (id, item, signal) => call(root(id) + '/evidence/items' + root(item.id), { signal }),
     review(id, scope, item, accept, reason, key) {

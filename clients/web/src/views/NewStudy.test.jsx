@@ -18,6 +18,7 @@ const enter = (input, value) => fireEvent.input(input, { target: { value } });
 
 it('provides contextual advice locally without changing the draft', () => {
   const { create, idea, objective, audience } = setup();
+  expect(screen.queryByRole('button', { name: 'Elegir ubicación' })).toBeNull();
   enter(idea, 'Café');
   for (const [control, advice] of [[objective, 'Un buen objetivo'], [audience, '¿Para quién es?'],
     [screen.getByText('Datos sintéticos de cafeterías'), 'Una zona fija'], [idea, 'Tu idea de negocio']]) {

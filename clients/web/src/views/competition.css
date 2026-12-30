@@ -1,0 +1,84 @@
+.competition-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.36fr) minmax(24rem, 1fr);
+  grid-template-areas: "map list" "map tip";
+  gap: 1rem; position: relative; margin: -1.4rem var(--edge) 0;
+  font-size: clamp(1rem, 1.18vw, 1.2rem);
+}
+.pilot-note { padding: .55em .8em; border-radius: .6em; background: #fff1bd; font-size: .93em; }
+.area-map { grid-area: map; display: flex; flex-direction: column; gap: .8em; }
+.area-map h2, .map-key, .map-key span, .source-details, .nearby-head, .nearby-tabs, .competition-tools {
+  display: flex; align-items: center; gap: .65em;
+}
+.area-map h2 { font-size: 1.45em; }
+.area-map h2 span { border-left: 1px solid #92a5c1; padding-left: .7em; font-size: .87em; }
+.area-map .street-map { flex: 1; min-height: 20rem; }
+.competitor-pin { color: white; text-align: center; font: 750 15px/29px "Segoe UI", sans-serif; }
+.competitor-pin::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--ink); border: 2px solid white; border-radius: 50% 50% 0 50%;
+  box-shadow: 3px 2px 4px #04133844; transform: rotate(45deg);
+}
+.competitor-pin:hover::before, .competitor-pin:focus::before { background: #1d50a5; }
+.map-key { flex-wrap: wrap; gap: 1.25em; font-weight: 600; }
+.map-key span::before { content: ""; background: var(--ink); width: 1em; height: 1em; border-radius: 50%; }
+.map-key span:first-child::before { background: var(--gold); }
+.source-details { align-items: start; flex-wrap: wrap; color: #3c5176; }
+.source-details small:empty { display: none; }
+.source-details:has(:only-child:empty) { display: none; }
+.source-details summary { cursor: pointer; font-size: .88em; font-weight: 600; }
+.nearby { grid-area: list; min-width: 0; overflow-wrap: anywhere; padding: .6em 1em .8em; }
+.nearby-head { justify-content: space-between; }
+.nearby-head h2 { font-size: 1.45em; }
+.nearby-head button { min-width: 44px; border: 1px solid #99accb; }
+.nearby-head button[aria-expanded=true] { background: #fff0ba; }
+.nearby-tabs { border-bottom: 1px solid var(--line); }
+.nearby-tabs button { border-bottom: 3px solid transparent; border-radius: 0; font-size: .95em; }
+.nearby-tabs button[aria-pressed=true] { border-color: var(--gold); }
+.nearby-filter { display: grid; margin-block: .6rem; gap: .4rem; }
+.nearby-filter input, .nearby-filter select {
+  width: 100%; min-width: 0; font: inherit; background: white; color: var(--ink);
+  border: 1px solid #9cb1d2; border-radius: .6rem; padding: .65em;
+}
+.nearby-list { max-height: 15.5rem; overflow: auto; scrollbar-width: thin; }
+.nearby-list .competition-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; text-align: left;
+  border-radius: 0; width: 100%; min-height: 3rem;
+  padding: .5em .15em; gap: .75rem; font-size: 1.05em;
+}
+.competition-row + .competition-row { border-top: 1px solid var(--line); }
+.nearby-list .competition-row:focus-visible { outline-offset: -3px; }
+.competition-row span:first-child {
+  background: var(--ink); color: white; text-align: center; font-size: .88em;
+  min-width: 1.8em; padding-inline: .25em; line-height: 1.8em; border-radius: 2em;
+}
+.competition-row span:nth-child(3) { font-weight: 500; font-size: .94em; max-width: 6.5em; }
+.competition-row small { display: block; color: #41547a; font-weight: 500; }
+.competition-row svg { width: 1.1em; }
+.nearby p { padding-block: .5em; }
+.nearby [role=alert] { color: #912538; }
+.competition-tools { margin-top: .5em; flex-wrap: wrap; }
+.competition-tools button { flex: auto; border: 1px solid #93abcb; font-size: .93em; padding: .5em; }
+.competition-tools .navy { border: 0; }
+.nearby > small { display: block; color: #41547a; margin-top: .5em; }
+.competition-layout .new-advice { grid-template-columns: min(39%, 12rem) 1fr; }
+.competition .study-dialog label { min-width: 0; }
+@media (max-width: 52rem) {
+  .competition .new-hero h1 { font-size: clamp(1rem, 4.85vw, 1.85rem); }
+  .competition .new-hero > img { max-width: 25%; }
+  .competition-layout {
+    margin-top: -.9rem; gap: .7rem; grid-template-columns: minmax(0,1fr);
+    grid-template-areas: "map" "tip" "list";
+  }
+  .area-map { padding: .7rem; gap: .6rem; }
+  .area-map h2, .nearby-head h2 { font-size: 1.2rem; }
+  .area-map .street-map { min-height: clamp(13rem, 29dvh, 21rem); }
+  .map-key { gap: .95rem; font-size: .89rem; }
+  .map-key span { gap: .4rem; }
+  .competition-layout .new-advice { margin: 0; grid-template-columns: min(32%, 8rem) 1fr; }
+  .nearby { padding: .65rem .75rem; }
+  .competition-row span:nth-child(3) { max-width: 5em; }
+  .nearby-list .competition-row { gap: .48rem; font-size: 1rem; min-height: 44px; }
+  .competition-tools { gap: .4rem; }
+  .competition-tools button { font-size: .87rem; gap: .25rem; }
+}
