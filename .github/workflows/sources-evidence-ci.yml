@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [dev, qa, main]
     paths:
+      - 'scripts/ci_scope.py'
       - 'services/sources-evidence/**'
       - 'services/accounts-access/**'
       - 'services/geography-competition/**'
@@ -29,7 +30,26 @@ env:
   UIO_CI_GRADLE_MIRROR: '1'
 
 jobs:
+  changes:
+    name: Select affected evidence checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      evidence-check: ${{ steps.scope.outputs.evidence-check }}
+      evidence-load: ${{ steps.scope.outputs.evidence-load }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          CI_SUMMARY_GATES: 'evidence-check evidence-load'
+        run: python3 scripts/ci_scope.py
+
   evidence:
+    needs: changes
+    if: needs.changes.outputs.evidence-check != 'false'
     name: MS-04 build, PostgreSQL and OCI image
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -98,6 +118,8 @@ jobs:
         run: printf '[Evidence service unit and PostgreSQL tests](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
 
   evidence-load:
+    needs: changes
+    if: needs.changes.outputs.evidence-load != 'false'
     name: MS-04 load through the four-service REST and gRPC flow
     runs-on: ubuntu-24.04
     timeout-minutes: 30

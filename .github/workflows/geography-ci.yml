@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [dev, qa]
     paths:
+      - 'scripts/ci_scope.py'
       - '.github/workflows/geography-ci.yml'
       - '.env.example'
       - 'compose*.yaml'
@@ -29,7 +30,25 @@ env:
   UIO_CI_GRADLE_MIRROR: '1'
 
 jobs:
+  changes:
+    name: Select affected geography checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      geography-check: ${{ steps.scope.outputs.geography-check }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          CI_SUMMARY_GATES: 'geography-check'
+        run: python3 scripts/ci_scope.py
+
   geography:
+    needs: changes
+    if: needs.changes.outputs.geography-check != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
