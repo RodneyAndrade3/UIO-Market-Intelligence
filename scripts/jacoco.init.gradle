@@ -1,0 +1,23 @@
+import org.gradle.api.tasks.testing.Test
+
+// The CI runner renders these paths for exactly one service and job.
+def service = new File(new URI('@PROJECT@')).canonicalFile
+def work = new File(new URI('@WORK@'))
+def agent = new File(work, 'agent.jar')
+
+gradle.beforeProject { project ->
+    if (project.projectDir.canonicalFile == service) {
+        project.tasks.withType(Test).configureEach { task ->
+            // Keep the data outside build/ across clean, test and postgresTest invocations.
+            def dest = new File(work, "${task.name}-${UUID.randomUUID()}.exec")
+            task.outputs.upToDateWhen { false }
+            task.outputs.cacheIf { false }
+            task.jvmArgs "-javaagent:${agent}=destfile=${dest},append=true,includes=ec.uio.*:db.migration.*,excludes=ec.uio.contracts.*"
+            task.doFirst {
+                if (agent.bytes.digest('SHA-256') != '@AGENT_SHA256@') {
+                    throw new GradleException('JaCoCo agent SHA-256 mismatch')
+                }
+            }
+        }
+    }
+}

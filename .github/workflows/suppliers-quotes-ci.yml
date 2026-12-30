@@ -5,6 +5,10 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/suppliers-quotes/**'
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'contracts/protobuf/uio/suppliers/**'
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
@@ -27,6 +31,10 @@ on:
     branches: [dev, qa, main]
     paths:
       - 'services/suppliers-quotes/**'
+      - '.github/actions/jacoco-report/**'
+      - 'scripts/jacoco.init.gradle'
+      - 'scripts/jacoco_runner.py'
+      - 'scripts/ci_jacoco.py'
       - 'contracts/protobuf/uio/suppliers/**'
       - 'contracts/protobuf/uio/studies/**'
       - 'contracts/protobuf/uio/evidence/v1/source_rights.proto'
@@ -71,6 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -90,6 +99,9 @@ jobs:
           docker compose -f compose.yaml -f compose.geography.yaml -f compose.evidence.yaml \
             -f compose.prices.yaml -f compose.suppliers.yaml config --no-interpolate --services
           python3 scripts/study_tls.py --output "$RUNNER_TEMP/supplier-tls"
+      - name: Attach JaCoCo to existing Gradle tests
+        id: jacoco
+        run: python3 scripts/jacoco_runner.py prepare suppliers-quotes
       - name: Verify supplier revisions, retries, mTLS and source rights
         working-directory: services/suppliers-quotes
         env:
@@ -98,6 +110,11 @@ jobs:
           SUPPLIERS_TEST_DB_USER: suppliers_test
           SUPPLIERS_TEST_DB_PASSWORD: synthetic-ci-only
         run: ./gradlew --no-daemon build postgresTest
+      - name: JaCoCo coverage and changed-code gate
+        if: always() && steps.jacoco.outcome == 'success'
+        uses: ./.github/actions/jacoco-report
+        with:
+          service: suppliers-quotes
       - name: Build the MS-06 container from the tested JAR
         working-directory: services/suppliers-quotes
         run: |

@@ -282,6 +282,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -296,8 +297,18 @@ jobs:
         run: |
           mkdir -p "$HOME/.gradle"
           tar --extract --gzip --no-same-owner --file .local/ci/dependencies/gradle.tar.gz --directory "$HOME/.gradle"
+      - name: Attach JaCoCo to existing Gradle tests
+        # The dedicated PR jobs for MS-03 and MS-04 also include their database suites.
+        if: github.event_name != 'pull_request' || (matrix.service != 'geography-competition' && matrix.service != 'sources-evidence')
+        id: jacoco
+        run: python3 scripts/jacoco_runner.py prepare "$SERVICE"
       - name: Independently lint, test and build with strict dependency locks
         run: python3 scripts/ci_retry.py -- bash "services/$SERVICE/gradlew" -p "services/$SERVICE" --no-daemon --console=plain clean check bootJar
+      - name: JaCoCo coverage and changed-code gate
+        if: always() && steps.jacoco.outcome == 'success'
+        uses: ./.github/actions/jacoco-report
+        with:
+          service: ${{ matrix.service }}
       - name: Report executed tests or explicitly unavailable suites
         if: always()
         run: python3 scripts/ci_tests.py java "services/$SERVICE"

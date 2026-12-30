@@ -1,0 +1,32 @@
+name: JaCoCo service coverage
+description: Render bytecode coverage, check changed lines and publish per-service evidence.
+inputs:
+  service:
+    description: Gradle service directory under services
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Render the existing Gradle test sessions and check changed code
+      shell: bash
+      env:
+        TARGET_SERVICE: ${{ inputs.service }}
+        JACOCO_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        python3 scripts/jacoco_runner.py report "$TARGET_SERVICE"
+        python3 scripts/ci_jacoco.py "$TARGET_SERVICE"
+    - name: Publish coverage even when below the threshold
+      if: always()
+      id: coverage
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: jacoco-${{ inputs.service }}
+        path: services/${{ inputs.service }}/build/reports/jacoco/
+        if-no-files-found: error
+        retention-days: 7
+    - name: Link coverage
+      if: always() && steps.coverage.outputs.artifact-url != ''
+      shell: bash
+      env:
+        COVERAGE_URL: ${{ steps.coverage.outputs.artifact-url }}
+      run: printf '[Download JaCoCo HTML and XML](%s)\n' "$COVERAGE_URL" >> "$GITHUB_STEP_SUMMARY"
