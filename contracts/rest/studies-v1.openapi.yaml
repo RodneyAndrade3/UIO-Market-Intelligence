@@ -201,6 +201,70 @@ paths:
         '404': {description: Unknown or inaccessible resource}
         '503': {description: Price query unavailable}
         '504': {description: Price query timed out}
+  /api/v1/studies/{studyId}/suppliers:
+    get:
+      operationId: listStudySuppliers
+      summary: List visible suppliers and compare quotes with matching terms
+      parameters:
+        - {in: path, name: studyId, required: true, schema: {type: string, format: uuid}}
+        - {in: query, name: input, description: Exact normalized input name, schema: {type: string, maxLength: 1024}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200':
+          description: A page of suppliers and comparisons across all visible matches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [studyId, total, limit, offset, suppliers, comparisons]
+                properties:
+                  studyId: {type: string, format: uuid}
+                  total: {type: integer, minimum: 0}
+                  limit: {type: integer}
+                  offset: {type: integer}
+                  suppliers: {type: array, items: {$ref: '#/components/schemas/Supplier'}}
+                  comparisons:
+                    type: array
+                    items:
+                      type: object
+                      required: [terms, count, average]
+                      properties:
+                        terms: {type: object}
+                        count: {type: integer, minimum: 1}
+                        average: {type: number}
+        '400': {description: Invalid filter or pagination}
+        '401': {description: Authentication required}
+        '403': {description: Study owner required}
+        '404': {description: Unknown or inaccessible study}
+        '503': {description: Supplier query unavailable}
+        '504': {description: Supplier query timed out}
+  /api/v1/studies/{studyId}/suppliers/{supplierId}:
+    get:
+      operationId: getStudySupplier
+      summary: Get current supplier quotes and visible evidence history
+      parameters:
+        - {in: path, name: studyId, required: true, schema: {type: string, format: uuid}}
+        - {in: path, name: supplierId, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Supplier and quote revisions allowed by current source permissions
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Supplier'
+                  - type: object
+                    required: [studyId, history]
+                    properties:
+                      studyId: {type: string, format: uuid}
+                      history: {type: array, items: {$ref: '#/components/schemas/SupplierQuote'}}
+        '400': {description: Invalid identifier}
+        '401': {description: Authentication required}
+        '403': {description: Study owner required}
+        '404': {description: Unknown or inaccessible study or supplier}
+        '503': {description: Supplier query unavailable}
+        '504': {description: Supplier query timed out}
   /api/v1/studies/{studyId}/evidence/items:
     get:
       operationId: listStudyEvidence
@@ -219,6 +283,31 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    Supplier:
+      type: object
+      required: [supplierId, name, location, quotes]
+      properties:
+        supplierId: {type: string, format: uuid}
+        name: {type: string}
+        location: {type: string}
+        quotes: {type: array, items: {$ref: '#/components/schemas/SupplierQuote'}}
+    SupplierQuote:
+      type: object
+      required: [evidenceId, evidenceVersion, sourceId, input, currency, kind, verification, expired]
+      properties:
+        evidenceId: {type: string, format: uuid}
+        evidenceVersion: {type: integer}
+        sourceId: {type: string, format: uuid}
+        input: {type: string}
+        currency: {type: string}
+        unit: {type: string}
+        minimumQuantity: {type: number}
+        amount: {type: [number, 'null']}
+        unknownReason: {type: [string, 'null']}
+        validThrough: {type: [string, 'null'], format: date}
+        kind: {type: string, enum: [QUOTE_NEEDED, PUBLISHED_OFFER, CONFIRMED_QUOTE]}
+        verification: {type: string, enum: [VERIFIED, REVIEW_DUE]}
+        expired: {type: boolean}
     DashboardFeed:
       type: object
       required: [items, truncated]

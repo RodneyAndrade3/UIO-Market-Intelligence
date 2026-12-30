@@ -330,7 +330,7 @@ public final class EvidenceService {
 
     private void checkPublicationRights(Source source, EvidenceValue.Type type) {
         check(source, Use.STORAGE, Use.REDISTRIBUTION);
-        if (type == EvidenceValue.Type.PRICE) {
+        if (type != EvidenceValue.Type.ESTABLISHMENT) {
             check(source, Use.DISPLAY);
         }
     }

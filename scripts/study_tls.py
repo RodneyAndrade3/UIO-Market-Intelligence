@@ -26,6 +26,7 @@ def generate(folder, openssl=None):
         ('geography', 'DNS:geography-competition,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-03', 'serverAuth,clientAuth'),
         ('evidence', 'DNS:sources-evidence,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-04', 'serverAuth,clientAuth'),
         ('prices', 'DNS:products-prices,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-05', 'serverAuth,clientAuth'),
+        ('suppliers', 'DNS:suppliers-quotes,DNS:localhost,IP:127.0.0.1,URI:spiffe://uio/ms-06', 'serverAuth,clientAuth'),
         ('other', 'URI:spiffe://uio/ms-99', 'clientAuth'),
     ):
         run('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', name + '.key', '-out', name + '.csr',

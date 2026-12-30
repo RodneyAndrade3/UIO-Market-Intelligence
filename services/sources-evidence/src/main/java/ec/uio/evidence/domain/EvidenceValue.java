@@ -40,7 +40,8 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
             case SUPPLIER -> key(supplier.name, supplier.input, supplier.location, supplier.coverage,
                     supplier.contactReference, supplier.unit, supplier.minimumQuantity, supplier.currency,
                     supplier.amount, supplier.unknownReason, supplier.validThrough, supplier.delivery,
-                    supplier.conditions, observedOn);
+                    supplier.conditions, observedOn)
+                    + (supplier.confirmationReference == null ? "" : key(supplier.confirmationReference));
         };
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -106,7 +107,15 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
 
     public record Supplier(String name, String input, String location, String coverage, String contactReference,
                            String unit, BigDecimal minimumQuantity, String currency, BigDecimal amount,
-                           String unknownReason, LocalDate validThrough, String delivery, String conditions) {
+                           String unknownReason, LocalDate validThrough, String delivery, String conditions,
+                           String confirmationReference) {
+        public Supplier(String name, String input, String location, String coverage, String contactReference,
+                        String unit, BigDecimal minimumQuantity, String currency, BigDecimal amount,
+                        String unknownReason, LocalDate validThrough, String delivery, String conditions) {
+            this(name, input, location, coverage, contactReference, unit, minimumQuantity, currency, amount,
+                    unknownReason, validThrough, delivery, conditions, null);
+        }
+
         public Supplier {
             name = required(name, "name");
             input = required(input, "input");
@@ -120,6 +129,11 @@ public record EvidenceValue(Establishment establishment, Price price, Supplier s
             unknownReason = validateUnknown(amount, unknownReason);
             delivery = optional(delivery);
             conditions = optional(conditions);
+            confirmationReference = optional(confirmationReference);
+            if (confirmationReference != null && (amount == null || validThrough == null
+                    || !confirmationReference.matches("quote:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"))) {
+                throw invalid("A confirmed quote requires a quote:<uuid> reference, amount and validity");
+            }
         }
     }
 
