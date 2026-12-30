@@ -40,6 +40,7 @@ final class StudyAuthorizationGrpcService extends StudyAuthorizationGrpc.StudyAu
             case EVIDENCE_READ, EVIDENCE_WRITE -> "spiffe://uio/ms-04";
             case PRICE_READ, PRICE_WRITE -> "spiffe://uio/ms-05";
             case SUPPLIER_READ, SUPPLIER_WRITE -> "spiffe://uio/ms-06";
+            case SURVEY_READ, SURVEY_WRITE -> "spiffe://uio/ms-07";
             default -> throw Status.INVALID_ARGUMENT.withDescription("INVALID_STUDY_OPERATION").asRuntimeException();
         };
         if (!requiredIdentity.equals(ServiceIdentityInterceptor.IDENTITY.get())) {
@@ -60,7 +61,8 @@ final class StudyAuthorizationGrpcService extends StudyAuthorizationGrpc.StudyAu
         var revision = StudyRevision.newBuilder().setStudyVersion(study.version()).setControlEpoch(study.epoch())
                 .setScopeReference(study.reference()).setScopeVersion(study.scopeVersion()).build();
         if ((operation == StudyOperation.GEOGRAPHIC_WRITE || operation == StudyOperation.EVIDENCE_WRITE
-                || operation == StudyOperation.PRICE_WRITE || operation == StudyOperation.SUPPLIER_WRITE)
+                || operation == StudyOperation.PRICE_WRITE || operation == StudyOperation.SUPPLIER_WRITE
+                || operation == StudyOperation.SURVEY_WRITE)
                 && !access.hasExpected()) {
             throw Status.INVALID_ARGUMENT.withDescription("STUDY_REVISION_REQUIRED").asRuntimeException();
         }
