@@ -253,6 +253,37 @@ existing authenticated study API through MS-01. The pilot remains at 500 m.
   Explicit requests omit the session and referrer. Matching and permission
   checks run locally. Manual capture remains available during catalog outages.
 
+### Surveys (SCRUM-30)
+
+An authenticated study owner opens **Encuestas** from a synthetic
+Quito pilot study in Draft state.
+Manual drafts support recruitment details, an optional justified target and
+up to 20 questions. Approval requires a saved revision and explicit audience
+confirmation. Publication is separate and requires a future closing time.
+Owners see the sharing link only in the successful publication view. Save it
+before navigating away. Closing the form or revoking its link blocks new
+responses. Summary results show counts and percentages without raw answers.
+
+The web app shares from its own HTTPS origin (loopback HTTP is for local
+development only). For Android and Windows configure `VITE_SURVEY_WEB_ORIGIN`
+as the project's public HTTPS web origin, without a path, credentials or query.
+The native app can also use `VITE_REGISTRATION_WEB_ORIGIN` if both share the
+same web site. Without a web origin native publication is disabled to avoid
+issuing links that would point back at the device.
+
+Respondents open `/#/survey/<token>` in a web browser. The app removes the
+fragment before displaying the form and posts the capability only in JSON to
+`/api/v1/public/surveys/form` and `/api/v1/public/surveys/responses`. It skips
+account initialization on that route and sends no account credentials. The
+gateway must allow these POST routes and must never log their request bodies.
+Participation requires acceptance of notice v1. If a reply is lost, retry in
+the same tab to reuse the original request ID and answers. Closing or refreshing
+the tab discards the attempt.
+
+If MS-01 has its optional survey routes disabled, the owner view shows the
+unavailable state and offers a refresh. It cannot save local drafts in that
+state. Public forms require the same gateway on the web origin.
+
 ### Local verification
 
 For isolated tests only, set the following environment variables before building
@@ -263,20 +294,27 @@ Use local Node, Chromium for Playwright, Docker, Java 25 and cached Gradle depen
 $env:VITE_SUPABASE_URL = 'https://auth.example.test'
 $env:VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_dashboard_fixture'
 $env:VITE_API_ORIGIN = 'https://gateway.example.test'
+$env:VITE_SURVEY_WEB_ORIGIN = 'https://web.example.test'
 npm.cmd --prefix clients/web run build
 npm.cmd --prefix clients/web run build:native
 node scripts/dashboard_browser.cjs
 node scripts/commercial_browser.cjs
+node scripts/dashboard_surveys.cjs --synthetic
 python scripts/test_dashboard.py --commercial
+python scripts/test_survey_client.py
 ```
 
 The first runner uses controlled HTTP responses at five browser sizes and saves
 screenshots under `.local/dashboard`. The second checks the price and supplier
-screens, OCR and Windows CSP with simulated responses. Both run in the isolated
-Client Browser CI workflow. Leave `VITE_MENU_CATALOG_URL` unset for these tests.
-The Python runner routes the web client to six local services, disposable
+screens, OCR and Windows CSP with simulated responses. The synthetic survey check runs
+the owner and participant flows with in-memory responses and no services.
+All three run in Client Browser CI. Leave `VITE_MENU_CATALOG_URL` unset for these tests.
+The Python dashboard runner routes the web client to six local services, disposable
 stores and a synthetic identity provider. Omit `--commercial` to use the
-original four-service flow. No native application installation is required.
+original four-service flow. The survey runner starts MS-01 through MS-04
+plus MS-07 and a synthetic identity provider. Both survey checks cover a
+disabled gateway, sharing, consent, retry after a lost response and closure.
+No native application installation is required.
 
 To exercise a future owner-location backend with mocked responses only,
 set `VITE_OWNER_LOCATIONS=true`, repeat the two builds above and run
