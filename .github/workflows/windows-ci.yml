@@ -29,6 +29,10 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
       CARGO_INCREMENTAL: '0'
+      VITE_NATIVE_OAUTH: 'true'
+      VITE_REGISTRATION_WEB_ORIGIN: https://login.example.test
+      VITE_GOOGLE_ENROLLMENT: 'true'
+      VITE_MICROSOFT_ENROLLMENT: 'true'
       VITE_API_ORIGIN: https://api.example.test
       VITE_SUPABASE_URL: https://project.example.test
       VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_isolated_test_only
@@ -57,6 +61,15 @@ jobs:
           npm run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git diff --exit-code -- src-tauri/Cargo.lock
+      - name: Test Google and Microsoft callbacks on Windows
+        run: |
+          $report = cargo test --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol --bin uio-market-intelligence -- --test-threads=1 --format=pretty
+          $result = $LASTEXITCODE
+          $report | Write-Output
+          if ($result -ne 0) { exit $result }
+          $passed = @($report -match '^test oauth::tests::\w+ \.\.\. ok$')
+          if ($passed.Count -lt 5) { throw 'Expected at least five successful Windows OAuth tests' }
+          "- Windows OAuth tests passed $($passed.Count)" >> $env:GITHUB_STEP_SUMMARY
       - name: Verify packaged outputs and record checksums
         run: |
           $config = Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json
