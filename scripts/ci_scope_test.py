@@ -247,6 +247,17 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(result['qa-baseline-deploy'], 'false')
         self.assertTrue(all(result[job] == 'true' for job in JOBS))
 
+    def test_sonar_only_qa_changes_run_checks_without_deploying(self):
+        paths = ['.github/workflows/sonar-qa.yml', 'sonar-project.properties', 'docs/sonarqube-qa.md',
+                 'scripts/sonar_qa_coverage.py', 'scripts/sonar_qa_coverage_test.py',
+                 'scripts/sonar_qa_version.py', 'scripts/sonar_qa_version_test.py']
+        with patch('ci_scope.changed_paths', return_value=paths):
+            result = plan('push', {}, 'refs/heads/qa')
+        self.assertEqual(result['qa-baseline-deploy'], 'false')
+        self.assertTrue(all(result[job] == 'true' for job in JOBS))
+        with patch('ci_scope.changed_paths', return_value=paths + ['services/accounts-access/build.gradle']):
+            self.assertEqual(plan('push', {}, 'refs/heads/qa')['qa-baseline-deploy'], 'true')
+
     def test_commit_policy_promotion_runs_full_qa_ci_without_redeploying_the_baseline(self):
         paths = [
             '.github/commit-policy.json',
