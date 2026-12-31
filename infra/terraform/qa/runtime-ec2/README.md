@@ -106,3 +106,13 @@ ALB, NAT, RDS, public IPv4, keys and storage may remain billable outside the fou
 CI validates `bootstrap`, `retained`, the unchanged EKS `runtime` and `runtime-ec2` with locked AWS 6.40.0/Terraform 1.14.8 and mock plans. Python tests check bootstrap resource boundaries, state/topology fences, exact private two-host inventory, owner configuration, real synthetic certificate DNS/key/SPIFFE checks and liveness supervision. Mock plans cover the closed public DNS handoff and pinned official-image mode. `python scripts/test_studies.py --qa-partial` remains the application/PostgreSQL TLS/mTLS/durable-outbox integration check. These checks do not establish AMI/SSM installation, live permissions, routing, capacity or QA acceptance.
 
 Before a real runtime plan, review the [reconciled Academy bootstrap](../bootstrap/README.md), reconcile protected state and complete private inputs. Before creation, confirm effective permissions including SSM documents/associations, private Route 53 and PassRole; AMI provenance; published ECR digests; pinned bundle versions; owner DB initialization/recovery; QA identity; backup custody; monitoring. Public DNS/certificate can follow the closed ALB DNS handoff, but must precede public API acceptance. Confirm 4 free EC2 vCPUs plus replacement headroom, one additional EIP, RDS/ALB quotas, budget and operating window. Inventory found no project repositories or populated owner bundles; quota reads were denied and three practice EIPs were already allocated. Do not release those addresses. The separately approved bootstrap partially executed; runtime apply/destroy, image publication, IAM exceptions, public DNS changes and qa/main promotion require their own authorization.
+
+### Optional QA web listener
+
+With the seven-service gateway and approved HTTPS hostname configured, set
+`enable_web_nginx=true` to forward GET and HEAD for the reviewed SPA paths,
+`/index.html`, `/assets/*` and `/ocr/*` to MS-01 on private HTTP port 8088.
+The ALB checks `/_qa_web_health` directly. Verify `web_target_group_arn`
+is healthy after installing the approved release. The existing API rules
+and default 404 remain in effect. Disable the flag to remove web forwarding
+and close the port. See [private artifacts](../web-nginx/README.md).
