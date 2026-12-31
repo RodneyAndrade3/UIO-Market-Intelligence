@@ -13,7 +13,7 @@ import qa_release_gate as gate
 
 
 SHA = "e" * 40
-ACCOUNT = "000000004171"
+ACCOUNT = "000000003748"
 DOMAIN = "uio-qa.internal"
 
 
@@ -32,6 +32,33 @@ class ReleaseGateTests(unittest.TestCase):
                 gate.require_approved_head(dict(self.env(), **{field: bad}), lambda _: self.fail("unexpected API"))
         with self.assertRaisesRegex(ValueError, "no longer the current"):
             gate.require_approved_head(self.env(), lambda _: {"object": {"sha": "f" * 40}})
+
+    def test_seven_dispatch_needs_its_own_scope_opt_in_and_protected_commit(self):
+        env = dict(self.env(), QA_RELEASE_SCOPE="seven", ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE="true",
+                   UIO_QA_SEVEN_ENABLED="true", UIO_QA_SEVEN_RELEASE_SHA=SHA)
+        self.assertEqual(gate.require_approved_head(env, lambda _: {"object": {"sha": SHA}}, seven=True), SHA)
+        for change in ({"UIO_QA_SEVEN_RELEASE_SHA": ""}, {"UIO_QA_SEVEN_ENABLED": "false"},
+                       {"UIO_QA_TEN_ENABLED": "TRUE"}, {"ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE": "false"},
+                       {"QA_RELEASE_SCOPE": "four"}, {"GITHUB_REF": "refs/heads/dev"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gate.require_approved_head(dict(env, **change), lambda _: self.fail("unexpected API"), seven=True)
+        with self.assertRaises(ValueError):
+            gate.require_approved_head(env, lambda _: self.fail("unexpected API"))
+
+    def test_retired_lab_and_other_account_with_same_suffix_are_rejected(self):
+        env = dict(self.env(), UIO_QA_RELEASE_MANIFEST_KEY=release.BASELINE,
+                   UIO_QA_ACCOUNT_ID="000000004171", UIO_QA_RELEASE_BUCKET="uio-qa-recovery-fixture")
+        with patch.object(release, "require_approved_head", return_value=SHA), patch.object(release, "read_aws") as aws:
+            for retired in ("000000004171", "000000002681", "000000004309"):
+                with self.subTest(retired=retired), self.assertRaisesRegex(ValueError, "approved QA account"):
+                    release.run(dict(env, UIO_QA_ACCOUNT_ID=retired), None, None, {})
+            aws.assert_not_called()
+            env["UIO_QA_ACCOUNT_ID"] = ACCOUNT
+            other = "123456783748"
+            aws.return_value = {"Account": other, "Arn": f"arn:aws:sts::{other}:assumed-role/voclabs/test"}
+            with self.assertRaisesRegex(ValueError, "different account"):
+                release.run(env, None, None, {})
+            aws.assert_called_once_with("sts", "get-caller-identity")
 
     def test_no_artifacts_from_untrusted_failed_or_stale_builds(self):
         good = {"id": 100, "head_sha": SHA, "head_branch": "qa", "event": "push",

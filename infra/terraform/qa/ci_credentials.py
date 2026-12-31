@@ -6,7 +6,14 @@ from deploy_qa import verify_context
 
 
 def main():
-    verify_context(os.environ)
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        from qa_release_gate import require_approved_head
+        scope = os.environ.get("QA_RELEASE_SCOPE")
+        if scope not in ("four", "seven"):
+            raise ValueError("Unknown manual release scope.")
+        require_approved_head(os.environ, seven=scope == "seven")
+    else:
+        verify_context(os.environ)
     if any(not os.environ.get(k) for k in ('AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN')):
         raise ValueError('Renew the temporary AWS Academy credentials in the qa environment before deploying.')
     root=Path(os.environ['RUNNER_TEMP']).resolve();path=root/'uio-qa-aws-credentials'

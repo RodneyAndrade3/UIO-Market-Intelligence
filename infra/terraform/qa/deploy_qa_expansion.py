@@ -21,7 +21,7 @@ ACCEPTED_KEY = "qa/ec2/expansion/accepted-runtime.json"
 DIGEST = r"sha256:[a-f0-9]{64}"
 INSTANCE = r"i-[a-f0-9]{17}"
 VERSION = r"[a-zA-Z0-9-]{32,64}"
-QA_ACCOUNT = r"[0-9]{8}4171"
+QA_ACCOUNT = r"[0-9]{8}3748"
 
 
 def require(condition, message):
@@ -36,13 +36,13 @@ def get_object(bucket, key, account, folder):
     return json.loads(path.read_text(encoding="utf-8")), meta["ETag"]
 
 
-def validate_manifest(manifest, account, domain):
+def validate_manifest(manifest, account, domain, *, expected_owners=EXPANSION_OWNERS):
     require(re.fullmatch(QA_ACCOUNT, account)
             and manifest["environment"] == "qa" and manifest["expected_account_id"] == account
             and manifest["aws_region"] == REGION
             and re.fullmatch(rf"arn:aws:kms:{REGION}:{account}:key/[a-f0-9-]{{36}}",
                              manifest["data_key_arn"])
-            and set(manifest["owners"]) == set(EXPANSION_OWNERS),
+            and set(manifest["owners"]) == set(expected_owners),
             "The approved expansion manifest differs from the QA target.")
     owners = manifest["owners"]
     require(len({item["instance_id"] for item in owners.values()}) == len(owners),
@@ -158,14 +158,14 @@ def send_release(spec, digest, current_sha):
     return command["Command"]["CommandId"]
 
 
-def verify_running(registry, hosts, digests, baseline, gateway_env, current_sha):
+def verify_running(registry, hosts, digests, baseline, gateway_env, current_sha, *, owner_env=None):
     commands = {}
     for owner, instance in hosts.items():
         current_sha()
         source = host_probe(owner, f"{registry}/uio/qa/{owner}@{digests[owner]}",
                             studies_delivery=baseline.get("enable_studies_broker_delivery", False),
                             accounts_callback=baseline.get("enable_qa_notification_callback", False),
-                            gateway_environment=gateway_env if owner == "accounts-access" else ())
+                            gateway_environment=gateway_env if owner == "accounts-access" else (owner_env or {}).get(owner, ()))
         encoded = base64.b64encode(source.encode()).decode()
         command = read_aws("ssm", "send-command", "--instance-ids", instance,
                            "--document-name", "AWS-RunShellScript", "--timeout-seconds", "60",
