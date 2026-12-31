@@ -1,0 +1,23 @@
+services:
+  qa-web:
+    image: nginx:1.28.2-alpine
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=101,gid=101
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${QA_WEB_ROOT:-/srv/qa-web}:/srv/qa-web:ro
+    ports:
+      - "${QA_WEB_BIND_IP:?Set the private MS-01 IP}:8088:8088"
+    restart: unless-stopped
+    pids_limit: 32
+    mem_limit: 96m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/_qa_web_health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
