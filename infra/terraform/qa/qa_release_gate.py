@@ -21,14 +21,22 @@ def github(path):
         return json.load(response)
 
 
-def require_approved_head(env, api=github):
+def require_approved_head(env, api=github, *, seven=False):
+    scope = "seven" if seven else "four"
+    approval = "UIO_QA_SEVEN_RELEASE_SHA" if seven else "UIO_QA_EXPANSION_RELEASE_SHA"
+    if env.get("QA_RELEASE_SCOPE", "four") != scope:
+        raise ValueError("QA dispatch scope mismatch.")
+    if seven and env.get("ALLOW_SYNTHETIC_SEVEN_ACCEPTANCE") != "true":
+        raise ValueError(f"The {scope}-service dispatch requires explicit acceptance approval.")
+    if seven and (env.get("UIO_QA_SEVEN_ENABLED") != "true" or env.get("UIO_QA_TEN_ENABLED", "").lower() == "true"):
+        raise ValueError("Seven-service QA must be enabled exclusively.")
     sha = env.get("GITHUB_SHA", "")
     if (env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
             or env.get("GITHUB_REF") != "refs/heads/qa"
             or env.get("GITHUB_REPOSITORY") != REPOSITORY
             or not re.fullmatch("[0-9a-f]{40}", sha)
             or env.get("REQUESTED_QA_SHA") != sha
-            or env.get("UIO_QA_EXPANSION_RELEASE_SHA") != sha):
+            or env.get(approval) != sha):
         raise ValueError("Explicit manual QA dispatch and protected approval for this exact commit are required.")
     if api("git/ref/heads/qa")["object"]["sha"] != sha:
         raise ValueError("The approved QA commit is no longer the current qa head.")
