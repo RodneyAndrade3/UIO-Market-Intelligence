@@ -2,7 +2,7 @@ mock_provider "aws" {
   override_during = plan
 
   mock_data "aws_caller_identity" {
-    defaults = { account_id = "000000004171" }
+    defaults = { account_id = "000000003748" }
   }
   mock_data "aws_route53_zone" {
     defaults = { zone_id = "Z123EXPANSION000" }
@@ -21,25 +21,25 @@ mock_provider "aws" {
   }
   mock_data "aws_iam_instance_profile" {
     defaults = {
-      arn      = "arn:aws:iam::000000004171:instance-profile/LabInstanceProfile"
-      role_arn = "arn:aws:iam::000000004171:role/LabRole"
+      arn      = "arn:aws:iam::000000003748:instance-profile/LabInstanceProfile"
+      role_arn = "arn:aws:iam::000000003748:role/LabRole"
     }
   }
   mock_resource "aws_db_instance" {
     defaults = {
       address            = "uio-qa-fixture.abcdef.us-east-1.rds.amazonaws.com"
       port               = 5432
-      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-1:000000004171:secret:rds-fixture" }]
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:us-east-1:000000003748:secret:rds-fixture" }]
     }
   }
   mock_resource "aws_instance" {
     defaults = { id = "i-00000000000000001", private_ip = "10.42.10.100" }
   }
   mock_resource "aws_ecr_repository" {
-    defaults = { repository_url = "000000004171.dkr.ecr.us-east-1.amazonaws.com/uio/qa/fixture" }
+    defaults = { repository_url = "000000003748.dkr.ecr.us-east-1.amazonaws.com/uio/qa/fixture" }
   }
   mock_resource "aws_secretsmanager_secret" {
-    defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000004171:secret:uio/qa/fixture-application-AbCdEf" }
+    defaults = { arn = "arn:aws:secretsmanager:us-east-1:000000003748:secret:uio/qa/fixture-application-AbCdEf" }
   }
   mock_resource "aws_route53_record" {
     defaults = { fqdn = "owner.uio-qa.internal" }
@@ -91,14 +91,46 @@ override_resource {
   values          = { id = "sg-00000006" }
 }
 
+override_resource {
+  target          = aws_security_group.application["products-prices"]
+  override_during = plan
+  values          = { id = "sg-00000007" }
+}
+override_resource {
+  target          = aws_security_group.application["suppliers-quotes"]
+  override_during = plan
+  values          = { id = "sg-00000008" }
+}
+override_resource {
+  target          = aws_security_group.database["products-prices"]
+  override_during = plan
+  values          = { id = "sg-00000009" }
+}
+override_resource {
+  target          = aws_security_group.database["suppliers-quotes"]
+  override_during = plan
+  values          = { id = "sg-0000000a" }
+}
+
+override_resource {
+  target          = aws_security_group.application["surveys"]
+  override_during = plan
+  values          = { id = "sg-00000011" }
+}
+override_resource {
+  target          = aws_security_group.database["surveys"]
+  override_during = plan
+  values          = { id = "sg-00000012" }
+}
+
 variables {
   enable_qa_expansion        = true
-  expected_account_id        = "000000004171"
+  expected_account_id        = "000000003748"
   owner                      = "fixture"
   iam_mode                   = "academy"
   host_ami                   = "ami-00000000000000001"
   host_ami_parameter_version = 171
-  data_key_arn               = "arn:aws:kms:us-east-1:000000004171:key/00000000-0000-0000-0000-000000000001"
+  data_key_arn               = "arn:aws:kms:us-east-1:000000003748:key/00000000-0000-0000-0000-000000000001"
   instance_profiles          = { geography-competition = "LabInstanceProfile", sources-evidence = "LabInstanceProfile" }
   final_snapshot_names       = { geography-competition = "uio-qa-geography-competition-fixture", sources-evidence = "uio-qa-sources-evidence-fixture" }
   attachment = {
@@ -113,6 +145,11 @@ variables {
 
 run "separate_private_owners" {
   command = plan
+  assert {
+    condition = (alltrue([for code in values(local.launcher) : sha256(code) == "bef86cc2351d4f655b6cf214cd963e28686fda2305ede387d10f04ad836c08a0"]) &&
+    output.qa_commercial == null && !contains(keys(output.qa_expansion), "enable_commercial_services"))
+    error_message = "Preserve the four-service release payload and inventory by default."
+  }
   assert {
     condition = toset(keys(aws_instance.application)) == toset(["geography-competition", "sources-evidence"]) && alltrue([
       for owner, host in aws_instance.application :
@@ -196,7 +233,7 @@ run "reject_another_lab_account" {
   command = plan
   override_data {
     target = data.aws_caller_identity.current
-    values = { account_id = "999999994171" }
+    values = { account_id = "999999993748" }
   }
   expect_failures = [terraform_data.approved_attachment]
 }
@@ -208,4 +245,142 @@ run "reject_public_subnet" {
     values = { vpc_id = "vpc-00000001", availability_zone = "us-east-1a", map_public_ip_on_launch = true }
   }
   expect_failures = [terraform_data.approved_attachment]
+}
+
+run "commercial_expansion" {
+  command = plan
+  variables {
+    enable_commercial_services = true
+    instance_profiles = {
+      geography-competition = "LabInstanceProfile", sources-evidence = "LabInstanceProfile"
+      products-prices       = "LabInstanceProfile", suppliers-quotes = "LabInstanceProfile"
+    }
+    final_snapshot_names = {
+      geography-competition = "uio-qa-geography-competition-fixture", sources-evidence = "uio-qa-sources-evidence-fixture"
+      products-prices       = "uio-qa-products-prices-fixture", suppliers-quotes = "uio-qa-suppliers-quotes-fixture"
+    }
+  }
+  assert {
+    condition = (
+      output.qa_expansion.enable_commercial_services && output.qa_commercial.enable_commercial_services &&
+      toset(keys(output.qa_expansion.owners)) == toset(["geography-competition", "sources-evidence"]) &&
+      toset(keys(output.qa_commercial.owners)) == toset(["products-prices", "suppliers-quotes"]) &&
+      output.qa_commercial.owners["products-prices"].db_name == "prices_db" &&
+      output.qa_commercial.owners["suppliers-quotes"].db_name == "suppliers_db" &&
+      local.services["products-prices"].identity == "spiffe://uio/ms-05" &&
+      local.services["suppliers-quotes"].identity == "spiffe://uio/ms-06"
+    )
+    error_message = "Commercial references and identities must stay separate from the first expansion."
+  }
+  assert {
+    condition = length(aws_instance.application) == 4 && length(aws_db_instance.owned) == 4 && alltrue([
+      for name, db in aws_db_instance.owned :
+      db.storage_encrypted && db.multi_az && db.deletion_protection && !db.publicly_accessible &&
+      db.backup_retention_period == 7 && !db.skip_final_snapshot && db.manage_master_user_password &&
+      !aws_instance.application[name].associate_public_ip_address && aws_instance.application[name].root_block_device[0].encrypted &&
+      aws_instance.application[name].metadata_options[0].http_tokens == "required" &&
+      aws_ecr_repository.image[name].image_tag_mutability == "IMMUTABLE" &&
+      aws_secretsmanager_secret.application[name].kms_key_id == var.data_key_arn &&
+      aws_vpc_security_group_ingress_rule.postgres[name].referenced_security_group_id == aws_security_group.application[name].id &&
+      aws_vpc_security_group_egress_rule.postgres[name].referenced_security_group_id == aws_security_group.database[name].id
+    ])
+    error_message = "All four expansion owners need distinct private, protected resources."
+  }
+  assert {
+    condition = length(local.grpc_routes) == 14 && toset([
+      for edge in values(local.commercial_grpc_routes) : "${edge.source}>${edge.target}"
+      ]) == toset([
+      "accounts-access>products-prices", "accounts-access>suppliers-quotes",
+      "sources-evidence>products-prices", "sources-evidence>suppliers-quotes",
+      "products-prices>studies", "suppliers-quotes>studies",
+      "products-prices>sources-evidence", "suppliers-quotes>sources-evidence",
+      "products-prices>geography-competition"
+      ]) && alltrue([
+      for name, edge in local.grpc_routes :
+      aws_vpc_security_group_ingress_rule.grpc[name].security_group_id == local.service_security_groups[edge.target] &&
+      aws_vpc_security_group_ingress_rule.grpc[name].referenced_security_group_id == local.service_security_groups[edge.source] &&
+      aws_vpc_security_group_ingress_rule.grpc[name].from_port == 9091 &&
+      aws_vpc_security_group_egress_rule.grpc[name].referenced_security_group_id == local.service_security_groups[edge.target] &&
+      aws_vpc_security_group_egress_rule.grpc[name].to_port == 9091
+    ])
+    error_message = "Only nine additional private gRPC paths are allowed."
+  }
+  assert {
+    condition = length(aws_ssm_document.operation) == 8 && alltrue([
+      for key, document in aws_ssm_document.operation :
+      length(document.content) < 60000 && document.document_type == "Command" &&
+      strcontains(document.content, base64encode(local.launcher[split("/", key)[0]])) &&
+      (startswith(key, "geography-competition/") || strcontains(local.launcher[split("/", key)[0]], "OWNERS.update(COMMERCIAL_OWNERS)")) &&
+      jsondecode(document.content).parameters.BundleVersion.interpolationType == "ENV_VAR" &&
+      (endswith(key, "/first-seed") ? !contains(keys(jsondecode(document.content).parameters), "ImageDigest") :
+      jsondecode(document.content).parameters.ImageDigest.allowedPattern == "^sha256:[a-f0-9]{64}$")
+    ])
+    error_message = "Every commercial release and first seed must fit SSM and require pinned references."
+  }
+}
+
+run "reject_incomplete_commercial_approval" {
+  command = plan
+  variables { enable_commercial_services = true }
+  expect_failures = [var.instance_profiles, var.final_snapshot_names]
+}
+
+run "reject_surveys_without_commercial_services" {
+  command = plan
+  variables {
+    enable_surveys = true
+  }
+  expect_failures = [var.enable_surveys]
+}
+
+run "reject_old_qa_account" {
+  command = plan
+  variables {
+    expected_account_id = "000000004171"
+    data_key_arn        = "arn:aws:kms:us-east-1:000000004171:key/00000000-0000-0000-0000-000000000001"
+  }
+  expect_failures = [var.expected_account_id]
+}
+
+run "reject_exhausted_qa_lab" {
+  command = plan
+  variables {
+    expected_account_id = "000000002681"
+    data_key_arn        = "arn:aws:kms:us-east-1:000000002681:key/00000000-0000-0000-0000-000000000001"
+  }
+  expect_failures = [var.expected_account_id]
+}
+
+run "seven_service_expansion" {
+  command = plan
+  variables {
+    enable_commercial_services = true
+    enable_surveys             = true
+    instance_profiles = {
+      geography-competition = "LabInstanceProfile", sources-evidence = "LabInstanceProfile"
+      products-prices       = "LabInstanceProfile", suppliers-quotes = "LabInstanceProfile", surveys = "LabInstanceProfile"
+    }
+    final_snapshot_names = {
+      geography-competition = "uio-qa-geography-competition-fixture", sources-evidence = "uio-qa-sources-evidence-fixture"
+      products-prices       = "uio-qa-products-prices-fixture", suppliers-quotes = "uio-qa-suppliers-quotes-fixture"
+      surveys               = "uio-qa-surveys-fixture"
+    }
+  }
+  assert {
+    condition = (
+      output.qa_expansion.enable_surveys && output.qa_seven.enable_surveys &&
+      toset(keys(output.qa_seven.owners)) == toset(["products-prices", "suppliers-quotes", "surveys"]) &&
+      output.qa_seven.owners.surveys.db_name == "surveys_db" &&
+      local.services.surveys.identity == "spiffe://uio/ms-07" && local.services.surveys.db_user == "uio_surveys_app" &&
+      length(aws_instance.application) == 5 && length(aws_db_instance.owned) == 5 &&
+      !aws_instance.application["surveys"].associate_public_ip_address &&
+      !aws_db_instance.owned["surveys"].publicly_accessible && aws_db_instance.owned["surveys"].storage_encrypted &&
+      aws_db_instance.owned["surveys"].deletion_protection && aws_db_instance.owned["surveys"].multi_az &&
+      aws_vpc_security_group_ingress_rule.postgres["surveys"].referenced_security_group_id == aws_security_group.application["surveys"].id &&
+      length(local.grpc_routes) == 16 && toset([for edge in values(local.survey_grpc_routes) : "${edge.source}>${edge.target}"]) == toset(["accounts-access>surveys", "surveys>studies"]) &&
+      length(aws_ssm_document.operation) == 10 && alltrue([for key, document in aws_ssm_document.operation : length(document.content) < 60000]) &&
+      strcontains(local.launcher.surveys, "SURVEYS_ATTEMPTS_PER_MINUTE=120")
+    )
+    error_message = "Pin the private MS-07 data store and the only two allowed gRPC routes."
+  }
 }

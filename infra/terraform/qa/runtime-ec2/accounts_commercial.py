@@ -1,0 +1,32 @@
+"""Opt-in extension of the four-service QA launcher for MS-01."""
+import subprocess
+
+import accounts_expansion as expansion
+
+
+def commercial_command(docker_command):
+    def launch(config, folder):
+        expansion.gateway_environment(config)
+        domain = config["hostname"].removeprefix("accounts-access.")
+        hosts = {"prices_hostname": "products-prices." + domain,
+                 "suppliers_hostname": "suppliers-quotes." + domain}
+        expansion.host.require(config.get("commercial_gateway") == hosts)
+        args = docker_command(config, folder)
+        for name, hostname in hosts.items():
+            key = "UIO_" + name.removesuffix("_hostname").upper()
+            args[-1:-1] = ["--env", f"{key}_HOST={hostname}", "--env", f"{key}_PORT=9091"]
+        if "survey_gateway" in config:
+            hostname = "surveys." + domain
+            expansion.host.require(config["survey_gateway"] == {"hostname": hostname})
+            args[-1:-1] = ["--env", "UIO_SURVEYS_ENABLED=true", "--env", "UIO_SURVEYS_HOST=" + hostname,
+                           "--env", "UIO_SURVEYS_PORT=9091"]
+        return args
+    return launch
+
+
+if __name__ == "__main__":
+    try:
+        expansion.host.docker_command = commercial_command(expansion.host.docker_command)
+        expansion.main()
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
+        raise SystemExit("Invalid QA commercial gateway configuration.") from None
