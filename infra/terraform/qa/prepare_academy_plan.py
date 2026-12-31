@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 
+from academy_custody import RECEIPT, verify_applied_custody
 from review_plan import managed_resources, read_aws, verify_plan, verify_target
 
 ROOT = Path(__file__).resolve().parent
@@ -41,12 +42,18 @@ def main():
     if not folder.is_relative_to(ROOT.parents[2] / '.local'):
         parser.error('Use the existing protected bootstrap folder under .local.')
     state = json.loads((folder/'bootstrap.tfstate').read_text())
-    receipt = json.loads((folder/'academy-reconciliation-review.json').read_text())
-    if receipt['status'] != 'reconciled-no-cloud-changes': raise ValueError('Complete and review bootstrap reconciliation first.')
     variables = json.loads((folder/'bootstrap-academy.tfvars.json').read_text())
     resources = {r['type']+'.'+r['name']:r for r in state['resources'] if r['mode'] == 'managed'}
     account = variables['expected_account_id']; bucket = variables['existing_state_bucket']
-    verify_target(account, bucket)
+    if (folder / RECEIPT).exists() or account.endswith('3748'):
+        if variables['iam_mode'] != 'academy' or os.environ['UIO_QA_ACCOUNT_ID'] != account:
+            raise ValueError('New Academy target differs from the approved account or mode.')
+        verify_applied_custody(folder, variables, state)
+    else:
+        receipt = json.loads((folder/'academy-reconciliation-review.json').read_text())
+        if receipt['status'] != 'reconciled-no-cloud-changes':
+            raise ValueError('Complete and review bootstrap reconciliation first.')
+        verify_target(account, bucket)
     # Fresh infrastructure only; never adopt an untracked project VPC/host/database/ALB.
     networks = read_aws('ec2', 'describe-vpcs')['Vpcs']
     for vpc in networks:

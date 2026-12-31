@@ -43,6 +43,8 @@ def main():
         parser.error('Use the named default profile and default workspace without overrides.')
     os.environ.update(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS='true', AWS_EC2_METADATA_DISABLED='true',
                       AWS_PROFILE='default', AWS_REGION='us-east-1', TF_WORKSPACE='default')
+    if (folder / 'fresh-academy-bucket-custody.json').exists():
+        raise ValueError('Fresh Academy custody cannot use legacy state handoff or imports.')
     state = folder / 'bootstrap.tfstate'
     variables = json.loads((folder / 'bootstrap.tfvars.json').read_text())
     before = json.loads(state.read_text())

@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from academy_custody import RECEIPT, verify_applied_custody
 from review_plan import managed_resources, read_aws, verify_target
 
 ROOT = Path(__file__).resolve().parent
@@ -34,6 +35,10 @@ def main():
     v=json.loads((folder/'runtime-infrastructure.tfvars.json').read_text());base=json.loads((folder/'bootstrap-academy.tfvars.json').read_text())
     account=v['expected_account_id'];verify_target(account,base['existing_state_bucket'])
     state=json.loads((folder/'bootstrap.tfstate').read_text())
+    if (folder / RECEIPT).exists() or account.endswith('3748'):
+        if account != base['expected_account_id'] or v['owner'] != base['owner']:
+            raise ValueError('Runtime account or owner differs from fresh bootstrap custody.')
+        verify_applied_custody(folder, base, state)
     state_key=next(r for r in state['resources'] if r['type']=='aws_kms_key' and r['name']=='state')['instances'][0]['attributes']['arn']
     bucket='uio-qa-recovery-'+account+'-ec2';receipt=folder/'recovery-bucket-custody.json'
     exists=any(b['Name']==bucket for b in read_aws('s3api','list-buckets')['Buckets'])
