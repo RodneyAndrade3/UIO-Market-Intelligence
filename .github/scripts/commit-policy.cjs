@@ -2,8 +2,14 @@
 
 const policy = require('../commit-policy.json');
 const tasks = policy.qaTasks;
-const tooling = policy.qaTooling;
-const toolingIndex = branch => tooling.steps.findIndex(step => step.branch === branch);
+const toolingPlans = [policy.qaTooling, policy.qaAcademy];
+function toolingStage(branch) {
+  for (const tooling of toolingPlans) {
+    const stage = tooling.steps.findIndex(step => step.branch === branch);
+    if (stage >= 0) return {tooling, stage};
+  }
+  return {stage: -1};
+}
 const taskRelease = /^release\/(SCRUM-[1-9][0-9]*)-qa-pr-([1-9][0-9]*(?:-[1-9][0-9]*)?)$/u;
 const guardBranch = 'release/SCRUM-80-qa-deployment-opt-in';
 const serviceCI = '.github/workflows/service-ci.yml';
@@ -36,7 +42,7 @@ function pullContext(pull, repository) {
     requireCondition(pull.head.repo?.full_name === repository, 'Only the project repository can submit a QA task.');
     const task = taskRelease.exec(pull.head.ref);
     const group = task && tasks.groups[task[2]];
-    const stage = toolingIndex(pull.head.ref);
+    const {tooling, stage} = toolingStage(pull.head.ref);
     if (stage >= 0) {
       requireCondition(pull.title === tooling.steps[stage].title, 'Unexpected QA tooling task title.');
     } else if (pull.head.ref === tasks.branch) {
@@ -108,7 +114,7 @@ async function verifyPromotionMerge(api, commit, repository) {
   const match = /^Merge pull request #([1-9][0-9]*) from ([A-Za-z0-9-]+)\/(\S+)$/u.exec(firstLine);
   const legacy = policy.historicalPromotion;
   const historical = repository === legacy.repository && commit.sha === legacy.sha;
-  requireCondition(historical || (match && match[2] === owner && (['dev', 'qa', tasks.branch, guardBranch].includes(match[3]) || taskRelease.test(match[3]) || toolingIndex(match[3]) >= 0)),
+  requireCondition(historical || (match && match[2] === owner && (['dev', 'qa', tasks.branch, guardBranch].includes(match[3]) || taskRelease.test(match[3]) || toolingStage(match[3]).stage >= 0)),
     'Merge commits must be verified GitHub promotion merges; arbitrary merges are not exempt.');
   const merged = await api(`/pulls/${historical ? legacy.pullNumber : match[1]}`);
   const mergedContext = pullContext(merged, repository);
@@ -178,7 +184,7 @@ async function verifyQaTask(api, pull, context, commits) {
     }
     return files;
   };
-  const stage = toolingIndex(pull.head.ref);
+  const {tooling, stage} = toolingStage(pull.head.ref);
   if (stage >= 0) {
     // Rebuild from the fixed application snapshot, never from the proposed PR.
     // A pinned blob represents the reviewed seven-service variant of a shared file.
