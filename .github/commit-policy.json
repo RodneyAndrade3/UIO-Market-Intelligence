@@ -161,6 +161,56 @@
       }
     ]
   },
+  "qaAcademy": {
+    "base": "99b5599a92ca9cc62649d14121e35e24563ba36f",
+    "steps": [
+      {
+        "branch": "release/SCRUM-87-qa-academy-policy",
+        "title": "chore(SCRUM-87): verify the two Academy QA releases",
+        "files": {}
+      },
+      {
+        "branch": "release/SCRUM-88-qa-state-custody",
+        "title": "chore(SCRUM-88): verify external custody of the QA state bucket",
+        "files": {
+          "infra/terraform/qa/academy_custody.py": "dev",
+          "infra/terraform/qa/bootstrap/README.md": "dev",
+          "infra/terraform/qa/bootstrap/foundation.tf": "dev",
+          "infra/terraform/qa/bootstrap/provider.tf": "dev",
+          "infra/terraform/qa/bootstrap/tests/bootstrap.tftest.hcl": "dev",
+          "infra/terraform/qa/prepare_academy_plan.py": "dev",
+          "infra/terraform/qa/prepare_bootstrap.py": "dev",
+          "infra/terraform/qa/prepare_retained_ec2.py": "dev",
+          "infra/terraform/qa/reconcile_academy.py": "dev",
+          "infra/terraform/qa/test_academy_custody.py": "dev"
+        }
+      },
+      {
+        "branch": "release/SCRUM-89-qa-private-web",
+        "title": "chore(SCRUM-89): prepare private web delivery through the QA load balancer",
+        "files": {
+          ".github/workflows/qa-web.yml": "dev",
+          "infra/qa-web-nginx/README.md": "dev",
+          "infra/qa-web-nginx/activate.py": "dev",
+          "infra/qa-web-nginx/check.sh": "dev",
+          "infra/qa-web-nginx/compose.yaml": "dev",
+          "infra/qa-web-nginx/nginx.conf": "dev",
+          "infra/qa-web-nginx/smoke.sh": "dev",
+          "infra/qa-web-nginx/test_activate.py": "dev",
+          "infra/terraform/qa/runtime-ec2/README.md": "dev",
+          "infra/terraform/qa/runtime-ec2/tests/web.tftest.hcl": "dev",
+          "infra/terraform/qa/runtime-ec2/web.tf": "dev",
+          "infra/terraform/qa/web-nginx/.terraform.lock.hcl": "dev",
+          "infra/terraform/qa/web-nginx/README.md": "dev",
+          "infra/terraform/qa/web-nginx/bucket.tf": "dev",
+          "infra/terraform/qa/web-nginx/provider.tf": "dev",
+          "infra/terraform/qa/web-nginx/tests/web.tftest.hcl": "dev",
+          "scripts/ci_qa_web_stage_test.py": "dev",
+          "scripts/qa_web_stage.py": "dev"
+        }
+      }
+    ]
+  },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",
