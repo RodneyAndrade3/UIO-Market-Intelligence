@@ -1,8 +1,12 @@
 # QA bootstrap and Academy compatibility
 
-This root creates the state bucket and its four protections, two rotating KMS keys and aliases, two empty owner secret slots, and two scoped EC2 roles/profiles with their policies. Its initial plan has 19 managed resources and no EC2, RDS, VPC, ALB, ECR publication or secret values. The runtime still requires a separate reviewed plan and creation authorization.
+For **QA 3748**, start with [new Academy custody](#new-academy-account-with-external-state-custody).
+Do not apply a plan generated before this change. Saved Terraform plans contain
+their own configuration and will not inherit these guards.
 
-## Plan preparation
+In owned mode this root creates the state bucket and its four protections, two rotating KMS keys and aliases, two empty owner secret slots, and two scoped EC2 roles/profiles with their policies. Its initial plan has 19 managed resources and no EC2, RDS, VPC, ALB, ECR publication or secret values. The runtime still requires a separate reviewed plan and creation authorization.
+
+## Owned plan preparation
 
 Use the approved `default` profile in `us-east-1` and supply `UIO_QA_ACCOUNT_ID` privately. Create a private, ignored folder below the checkout's `.local` directory, restrict its Windows ACL to the operator and SYSTEM, and retain an independently protected backup. With locked Terraform 1.14.8 available:
 
@@ -12,7 +16,7 @@ python infra/terraform/qa/prepare_bootstrap.py /private/checkout/.local/qa-boots
 
 The helper binds the account and `voclabs` role, refuses existing project assets/state and unexpected resources, and saves a plan plus sanitized counts/hash. It implements no apply. A plan or mock test does not prove effective AWS permission; check role creation, profile/policy operations, PassRole and the provider's S3 reads before authorizing execution. IAM simulation cannot override an explicit organizational deny. Do not publish saved plans, state, raw AWS errors, account/role identifiers or private inputs.
 
-## Current execution checkpoint
+## Historical execution checkpoint
 
 The operator explicitly authorized only the 19-resource bootstrap and a separate Supabase QA project. The bootstrap apply stopped after seven managed objects were recorded: two KMS keys, two aliases, the state bucket and two empty secret slots. No EC2 was created. AWS denied `iam:CreateRole`; the provider's `s3:GetBucketObjectLockConfiguration` read was explicitly denied by an organizational policy. The bucket creation succeeded before that read failed, leaving its Terraform instance tainted.
 
@@ -40,3 +44,52 @@ The second helper prepares the real initial runtime plan only: two private EC2 h
 `enable_application_release=false` contains no SSM release documents/associations or ECR image lookups and accepts no fabricated image/bundle versions. After authorized infrastructure creation, initialize owner database grants, complete retained repositories/logs/recovery storage, publish verified application manifests, prepare private owner bundles and accept QA identity configuration. A later reviewed plan enables application releases on the same hosts; public HTTPS remains closed until the external domain and certificate are assigned. No broker or n8n is activated.
 
 Supabase QA remains separate from development. Its verified project URL is read from the protected readiness checkpoint, not committed into reusable source. No development users, OAuth secrets or identities were copied. Real IAM simulation/dry-run checks do not reserve quota or prove future boot, routing or application acceptance. Retained recovery-bucket creation also requires an Academy-compatible ownership/protection procedure before applying that layer; do not repeat the failed managed-bucket create/read pattern there.
+## New Academy account with external state custody
+
+The historical handoff above is exclusively for the original partial state. A **new** Academy account uses the steps below. The Academy simulator explicitly denied `s3:GetBucketObjectLockConfiguration`. Direct Terraform bucket creation can succeed before provider refresh fails. The Academy root therefore requires `existing_state_bucket` and declares zero managed buckets. The external custodian preserves the bucket, tags and all versions beyond any stack teardown. Terraform owns versioning, public access blocking, SSE-KMS with the dedicated rotating state key, and the TLS-only policy. Keep the separate data key. The original 19-object creation path is for owned IAM environments only.
+
+1. Use the private directory and default profile controls above, a fresh empty directory for the approved account ending in 3748, and private `UIO_QA_ACCOUNT_ID`. Confirm the approved Academy session and owner. From the checkout root in PowerShell 7.3+ with standard native argument passing, run the read-only request. It refuses pre-existing QA assets, requires LabInstanceProfile/LabRole and reserves a random name and matching custody tag locally. Back up the request independently before proceeding.
+
+```powershell
+$folder = (Resolve-Path .local/qa-bootstrap-private).Path
+$owner = 'approved-owner'
+python infra/terraform/qa/prepare_bootstrap.py $folder --owner $owner --request-academy-bucket
+if ($LASTEXITCODE) { throw 'Stop and review custody.' }
+```
+
+2. **Separate cloud creation authorization required.** Only the designated custodian may create and tag this one new general-purpose bucket. Use a clean default profile without endpoint or credential overrides. Keep the receipt and AWS creation evidence private. Immediately recheck identity and absence. Run once only. A duplicate CreateBucket in us-east-1 can affect an already owned bucket. On collision, timeout, denied read, interrupted tagging or lost receipt, stop for inventory review. Never retry creation blindly, tag a pre-existing bucket, substitute another name, delete or import.
+
+```powershell
+$record = Get-Content -Raw "$folder/fresh-academy-bucket-custody.json" | ConvertFrom-Json
+$env:AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = 'true'
+$env:AWS_MAX_ATTEMPTS = '1'
+$scope = @('--profile','default','--region','us-east-1','--no-cli-pager','--output','json')
+$caller = aws sts get-caller-identity @scope | ConvertFrom-Json
+if ($LASTEXITCODE -or $caller.Account -ne $env:UIO_QA_ACCOUNT_ID -or $caller.Account -ne $record.account -or
+    $caller.Arn -notlike "arn:aws:sts::$($record.account):assumed-role/voclabs/*" -or
+    $record.bucket -cnotmatch '^uio-qa-tfstate-[a-f0-9]{32}$') { throw 'Stop on identity mismatch.' }
+$inventory = aws s3api list-buckets @scope | ConvertFrom-Json
+if ($LASTEXITCODE -or ($inventory.Buckets.Name -like 'uio-qa-tfstate-*')) { throw 'Review existing custody.' }
+aws s3api create-bucket --bucket $record.bucket @scope > "$folder/create-result.json"
+if ($LASTEXITCODE) { throw 'Stop and review creation.' }
+$tags = $record.tagging | ConvertTo-Json -Depth 5 -Compress
+aws s3api put-bucket-tagging --bucket $record.bucket --expected-bucket-owner $record.account --tagging $tags @scope
+if ($LASTEXITCODE) { throw 'Preserve partial creation for review.' }
+```
+
+3. Leave the new bucket empty with S3 defaults and all four public access blocks enabled. Prepare a read-only saved plan. The helper checks the sole matching name, expected owner, region, exact tags, absence of versions/delete markers and policy, default encryption and unused versioning. It fails closed on denied metadata. Preserve the private receipt with the plan, inputs and local bootstrap state. Review the hash and all ten creates. Reject any IAM or bucket lifecycle change, import, move, replacement, deletion, or unrelated resource.
+
+```powershell
+python infra/terraform/qa/prepare_bootstrap.py $folder --owner $owner --academy
+if ($LASTEXITCODE) { throw 'Stop before execution.' }
+```
+
+4. Execution requires independent review and authorization. Keep the bucket unused until all four controls and the exact state key are verified. For an interrupted execution, preserve the local state and inventory for manual review. Never run the legacy reconciliation/import helper on fresh custody. After successful authorized bootstrap, use `prepare_academy_plan.py` with the same folder, account and owner. It checks fresh custody and the applied controls directly. Keep the dedicated EC2 recovery receipt separate. No infrastructure execution is part of preparation.
+
+Offline regression checks from the checkout root with the locked provider installed:
+
+```sh
+python -m unittest discover -s infra/terraform/qa -p "test_academy*.py"
+python -m unittest discover -s infra/terraform/qa -p test_bootstrap.py
+terraform -chdir=infra/terraform/qa/bootstrap test
+```

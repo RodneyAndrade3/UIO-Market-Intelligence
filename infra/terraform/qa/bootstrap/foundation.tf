@@ -44,7 +44,7 @@ resource "aws_kms_alias" "data" {
   lifecycle { prevent_destroy = true }
 }
 resource "aws_s3_bucket" "state" {
-  count         = var.existing_state_bucket == null ? 1 : 0
+  count         = var.iam_mode == "owned" && var.existing_state_bucket == null ? 1 : 0
   bucket_prefix = "uio-qa-tfstate-"
   force_destroy = false
   tags          = { Service = "terraform-state" }
@@ -61,7 +61,7 @@ data "aws_s3_bucket" "state" {
   }
 }
 locals {
-  state_bucket = var.existing_state_bucket == null ? aws_s3_bucket.state[0].id : data.aws_s3_bucket.state[0].id
+  state_bucket = one(concat(aws_s3_bucket.state[*].id, data.aws_s3_bucket.state[*].id))
   state_arn    = "arn:aws:s3:::${local.state_bucket}"
 }
 resource "aws_s3_bucket_versioning" "state" {
