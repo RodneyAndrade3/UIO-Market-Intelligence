@@ -410,7 +410,20 @@ jobs:
         run: npm run lint
       - name: Build the web client
         working-directory: clients/web
-        run: npm run build
+        env:
+          QA_WEB_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' }}
+          VITE_SUPABASE_URL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_SUPABASE_URL || '' }}
+          VITE_EMAIL_REGISTRATION: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_EMAIL_REGISTRATION == 'true' }}
+          VITE_GOOGLE_ENROLLMENT: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_GOOGLE_ENROLLMENT == 'true' }}
+          VITE_MICROSOFT_ENROLLMENT: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_MICROSOFT_ENROLLMENT == 'true' }}
+          VITE_OWNER_LOCATIONS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_OWNER_LOCATIONS == 'true' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/qa' && vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_WEB_PUBLISHABLE_KEY || '' }}
+        run: |
+          set -eu
+          if [ "$QA_WEB_BUILD" = true ]; then
+            python3 -c "import os, sys; sys.path.insert(0,'../../infra/terraform/qa'); import qa_web_artifact; qa_web_artifact.public_config(os.environ)"
+          fi
+          npm run build
       - name: Run available web tests or report the missing suite
         run: python3 scripts/ci_tests.py web clients/web
       - name: Publish web test evidence
