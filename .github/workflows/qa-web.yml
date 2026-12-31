@@ -7,6 +7,9 @@ on:
       - '.github/workflows/qa-web.yml'
       - '.github/workflows/service-ci.yml'
       - 'infra/terraform/qa/web-edge/**'
+      - 'infra/terraform/qa/web-nginx/**'
+      - 'infra/terraform/qa/runtime-ec2/web.tf'
+      - 'infra/qa-web-nginx/**'
       - 'infra/terraform/modules/demo-private-bucket/**'
       - 'infra/terraform/qa/*qa_web*.py'
       - 'infra/terraform/qa/qa_release_gate.py'
@@ -18,9 +21,9 @@ on:
         required: true
         type: string
       operation:
-        description: Check the existing QA infrastructure or publish the approved web build
+        description: Verify the selected origin, publish to CloudFront or stage for Nginx without activating it
         type: choice
-        options: [verify, publish]
+        options: [verify, publish, stage-nginx]
         default: verify
         required: true
 
@@ -44,7 +47,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s infra/terraform/qa -p 'test_qa_web_artifact.py' -v
-          python3 -m unittest discover -s scripts -p 'ci_qa_web_publish_test.py' -v
+          python3 -m unittest discover -s scripts -p 'ci_qa_web_*_test.py' -v
+          python3 infra/qa-web-nginx/test_activate.py -v
+      - name: Verify the Nginx route contract on loopback
+        run: bash infra/qa-web-nginx/smoke.sh
       - name: Validate the private web origin with a mocked AWS provider
         shell: bash
         run: |
@@ -55,10 +61,12 @@ jobs:
           echo "56a5d12f47cbc1c6bedb8f5426ae7d5df984d1929572c24b56f4c82e9f9bf709  $RUNNER_TEMP/terraform.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP"
           tf="$RUNNER_TEMP/terraform"
-          "$tf" -chdir="$root" fmt -check -recursive
-          "$tf" -chdir="$root" init -backend=false -input=false -lockfile=readonly
-          "$tf" -chdir="$root" validate
-          "$tf" -chdir="$root" test
+          for root in infra/terraform/qa/{web-edge,web-nginx}; do
+            "$tf" -chdir="$root" fmt -check -recursive
+            "$tf" -chdir="$root" init -backend=false -input=false -lockfile=readonly
+            "$tf" -chdir="$root" validate
+            "$tf" -chdir="$root" test
+          done
 
   delivery:
     needs: validation
@@ -68,7 +76,9 @@ jobs:
       github.ref == 'refs/heads/qa' && github.sha == inputs.qa_sha &&
       vars.UIO_QA_WEB_ENABLED == 'true' && vars.UIO_QA_TEN_ENABLED != 'true' &&
       vars.UIO_QA_BASELINE_AUTODEPLOY != 'true' &&
-      (inputs.operation == 'verify' || inputs.operation == 'publish')
+      (inputs.operation == 'verify' ||
+       (inputs.operation == 'publish' && vars.UIO_QA_WEB_ORIGIN != 'nginx') ||
+       (inputs.operation == 'stage-nginx' && vars.UIO_QA_WEB_ORIGIN == 'nginx'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: qa
@@ -99,15 +109,19 @@ jobs:
           DISTRIBUTION: ${{ vars.UIO_QA_WEB_DISTRIBUTION_ID }}
           API_HOST: ${{ vars.UIO_QA_WEB_API_HOST }}
           OPERATION: ${{ inputs.operation }}
+          WEB_ORIGIN: ${{ vars.UIO_QA_WEB_ORIGIN }}
         run: |
           set -euo pipefail
           test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SESSION_TOKEN" && test -n "$AWS_SECRET_ACCESS_KEY" || exit 1
-          args=()
-          case "$OPERATION" in
-            verify) ;;
-            publish) args+=(--publish) ;;
+          args=(--dist "$RUNNER_TEMP/qa-web-dist" --sha "$GITHUB_SHA" --account "$QA_ACCOUNT")
+          case "${WEB_ORIGIN:-cloudfront}:$OPERATION" in
+            nginx:verify|nginx:stage-nginx)
+              if [[ "$OPERATION" == stage-nginx ]]; then args+=(--stage); fi
+              python3 scripts/qa_web_stage.py "${args[@]}"
+              ;;
+            cloudfront:verify|cloudfront:publish)
+              if [[ "$OPERATION" == publish ]]; then args+=(--publish); fi
+              python3 scripts/qa_web_publish.py "${args[@]}" --distribution "$DISTRIBUTION" --api-host "$API_HOST"
+              ;;
             *) exit 1 ;;
           esac
-          python3 scripts/qa_web_publish.py --dist "$RUNNER_TEMP/qa-web-dist" \
-            --sha "$GITHUB_SHA" --account "$QA_ACCOUNT" --distribution "$DISTRIBUTION" \
-            --api-host "$API_HOST" "${args[@]}"
