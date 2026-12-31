@@ -111,10 +111,3 @@ def main():
         materialize(bundle, folder)
         verify_certificates(folder, config)
         supervise(docker_command(config, folder, pull_release(config)))
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
-        raise SystemExit("QA expansion owner failed startup or health verification.") from None

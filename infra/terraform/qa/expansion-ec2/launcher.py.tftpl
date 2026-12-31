@@ -1,0 +1,32 @@
+${runtime}
+
+%{ if commercial ~}
+${extension}
+OWNERS.update(COMMERCIAL_OWNERS)
+docker_command = commercial_command(docker_command, require)
+%{ if survey ~}
+OWNERS = {"surveys"}
+
+
+def survey_command(base):
+    def launch(config, folder, image):
+        require(config["owner"] == "surveys" and config["identity"] == "spiffe://uio/ms-07"
+                and config["db_name"] == "surveys_db" and config["db_user"] == "uio_surveys_app")
+        args = base(config, folder, image)
+        index = args.index("GEOGRAPHY_GRPC_HOST=" + config["geography"])
+        require(args[index - 1] == "--env")
+        args[index - 1:index + 1] = ["--env", "STUDIES_GRPC_PORT=9091", "--env", "SURVEYS_GRPC_PORT=9091",
+                                    "--env", "SURVEYS_ATTEMPTS_PER_MINUTE=120", "--env", "SERVER_PORT=8080"]
+        return args
+    return launch
+
+
+docker_command = survey_command(docker_command)
+%{ endif ~}
+
+%{ endif ~}
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError):
+        raise SystemExit("QA expansion owner failed startup or health verification.") from None

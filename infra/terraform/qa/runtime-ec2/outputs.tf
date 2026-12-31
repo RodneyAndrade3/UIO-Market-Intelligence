@@ -28,3 +28,15 @@ output "future_messaging_attachment" {
 }
 output "iam_mode" { value = var.iam_mode }
 output "application_release_enabled" { value = var.enable_application_release }
+
+output "qa_seven_gateway" {
+  description = "Gateway settings for review alongside the five expansion hosts. No release approval."
+  value = var.enable_surveys ? {
+    environment                    = var.environment
+    expected_account_id            = var.expected_account_id
+    private_domain                 = var.private_domain
+    enable_qa_four_service_gateway = var.enable_qa_four_service_gateway
+    enable_commercial_services     = var.enable_commercial_services
+    enable_surveys                 = var.enable_surveys
+  } : null
+}
