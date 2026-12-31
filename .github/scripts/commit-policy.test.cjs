@@ -397,10 +397,10 @@ for (const mutation of ['valid', 'unsigned', 'wrong merge', 'wrong title', 'diff
   });
 }
 
-function toolingFixture(stage) {
+function toolingFixture(stage, plan = policy.qaTooling) {
   const f = qaFixture();
   const {pr, overlay, trees, refs} = f;
-  const {steps, base} = policy.qaTooling;
+  const {steps, base} = plan;
   const dev = trees.get(devSha).tree;
   const initial = structuredClone(trees.get(tasks.base));
   trees.set(base, initial);
@@ -422,17 +422,32 @@ function toolingFixture(stage) {
   return f;
 }
 
-for (const [i, step] of policy.qaTooling.steps.entries()) {
-  test('QA verifies the exact transition for ' + step.branch, async () => {
-    const {api, pr, head} = toolingFixture(i);
-    assert.match(await validatePull(api, pr, repository), /qa-task/);
-    head.push({path: 'services/analysis/server', type: 'blob', mode: '100644', sha: sha(82)});
-    await assert.rejects(validatePull(api, pr, repository), /QA after/);
-    head.pop();
-    head.at(-1).mode = '100755';
-    await assert.rejects(validatePull(api, pr, repository), /QA after/);
-  });
+for (const plan of [policy.qaTooling, policy.qaAcademy]) {
+  for (const [i, step] of plan.steps.entries()) {
+    test('QA verifies the exact transition for ' + step.branch, async () => {
+      const {api, pr, head} = toolingFixture(i, plan);
+      assert.match(await validatePull(api, pr, repository), /qa-task/);
+      head.push({path: 'services/analysis/server', type: 'blob', mode: '100644', sha: sha(82)});
+      await assert.rejects(validatePull(api, pr, repository), /QA after/);
+      head.pop();
+      head.at(-1).mode = '100755';
+      await assert.rejects(validatePull(api, pr, repository), /QA after/);
+    });
+  }
 }
+
+test('Academy requires the policy first, then custody, then only the approved web files', async () => {
+  const plan = policy.qaAcademy;
+  assert.deepEqual(plan.steps.map(step => Object.keys(step.files).length), [0, 10, 18]);
+  assert.ok(plan.steps.every(step => Object.values(step.files).every(source => source === 'dev')));
+  const {pr, api, trees, head} = toolingFixture(2, plan);
+  const before = trees.get(pr.base.sha).tree;
+  const custody = before.pop();
+  await assert.rejects(validatePull(api, pr, repository), /QA before/);
+  before.push(custody);
+  head.find(file => file.path === '.github/workflows/qa-web.yml').sha = sha(9876);
+  await assert.rejects(validatePull(api, pr, repository), /QA after/);
+});
 
 test('QA tooling checks the signed merge source and parents in subsequent reviews', async () => {
   const {pr} = toolingFixture(2);
