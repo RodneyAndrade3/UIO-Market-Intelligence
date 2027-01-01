@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -42,14 +43,16 @@ public final class GeographyUseCases {
     private final StudyAuthorizer authorizer;
     private final GeographyStore store;
     private final GeographicSource source;
+    private final StudySource studySource;
     private final SpatialQueries spatial;
 
     public GeographyUseCases(StudyAuthorizer authorizer, GeographyStore store, GeographicSource source,
-                             SpatialQueries spatial) {
+                             SpatialQueries spatial, StudySource studySource) {
         this.authorizer = authorizer;
         this.store = store;
         this.source = source;
         this.spatial = spatial;
+        this.studySource = studySource;
     }
 
     public Scope scope(Access access) {
@@ -68,6 +71,11 @@ public final class GeographyUseCases {
                     || store.countDiscoveries(scope.ownerId(), null, day) >= OWNER_QUERY_LIMIT) {
                 throw new Rejection(LIMIT, "GEOGRAPHIC_QUERY_LIMIT");
             }
+            if (!scope.synthetic()) {
+                var nearby = nearby(scope, query, now);
+                store.saveDiscovery(scope.ownerId(), nearby);
+                return nearby;
+            }
             var result = discover(scope, query, now);
             store.saveDiscovery(scope.ownerId(), result);
             for (Match match : result.matches()) {
@@ -78,6 +86,50 @@ public final class GeographyUseCases {
             }
             return result;
         });
+    }
+
+    private Discovery nearby(Scope scope, Query query, Instant now) {
+        var batch = studySource.query(query);
+        var sourceInfo = batch.source();
+        var candidates = batch.features().stream().map(feature -> {
+            var place = feature.place();
+            UUID id = stableId(scope.studyId(), "overture/" + place.featureId());
+            return new Establishment(id, scope.studyId(), 1, place.name(), place.category(), place.position(),
+                    "OVERTURE_DISCOVERY", "places/" + sourceInfo.release() + "/" + place.featureId(),
+                    feature.attribution(), now, Decision.PENDING, null, null, null);
+        }).toList();
+        var rows = store.nearby(scope.studyId(), query, candidates);
+        record Identity(String name, String category, Point position) {}
+        var seen = new HashSet<Identity>();
+        var matches = new ArrayList<Match>();
+        int duplicates = batch.duplicates();
+        int competitors = 0;
+        for (var row : rows) {
+            var place = row.place();
+            if (!seen.add(new Identity(place.name().toLowerCase(Locale.ROOT), place.category(), place.position()))) {
+                duplicates++;
+                continue;
+            }
+            if (matches.size() >= CANDIDATE_LIMIT) continue;
+            if (row.imported()) store.insertCandidate(place);
+            var kind = place.category().equals(query.activityCode()) ? Kind.COMPETITOR : Kind.CONTEXT;
+            if (kind == Kind.COMPETITOR) competitors++;
+            String featureId = "OVERTURE_DISCOVERY".equals(place.origin())
+                    ? place.sourceReference().substring(place.sourceReference().lastIndexOf('/') + 1)
+                    : place.id().toString();
+            matches.add(new Match(place.id(), featureId, place.name(), place.category(), kind,
+                    place.position(), row.distanceM()));
+        }
+        int extra = seen.size() - matches.size();
+        String limitation = batch.limitation();
+        if (limitation == null && extra > 0) limitation = "CANDIDATE_LIMIT";
+        var coverage = new Coverage(seen.size() + duplicates + batch.invalid(), seen.size(), competitors,
+                matches.size() - competitors, 0, duplicates, 0, 0, extra, 0, 0,
+                CANDIDATE_LIMIT, STUDY_QUERY_LIMIT, OWNER_QUERY_LIMIT, 2, limitation);
+        Outcome outcome = batch.failed() && matches.isEmpty() ? Outcome.FAILED : limitation != null
+                ? Outcome.PARTIAL : matches.isEmpty() ? Outcome.EMPTY : Outcome.SUCCEEDED;
+        return new Discovery(UUID.randomUUID(), scope.studyId(), scope.revision(), query, outcome,
+                sourceInfo, now, coverage, List.copyOf(matches));
     }
 
     private Discovery discover(Scope scope, Query query, Instant now) {

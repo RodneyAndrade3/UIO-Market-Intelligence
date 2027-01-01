@@ -36,6 +36,34 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 class StudyOwnerRpcTest {
+    @Test
+    void creationForwardsTheCompleteAreaAndRejectsPartialCoordinates() {
+        var point = ec.uio.contracts.studies.v1.StudyLocation.newBuilder()
+                .setLatitude(-0.2).setLongitude(-78.5).setRadiusM(750).build();
+        var input = StudyInput.newBuilder().setBusinessIdea("Coffee").setObjective("Compare")
+                .setGeographicReference("owner:quito").setGeographicVersion(1);
+        var request = CreateStudyRequest.newBuilder().setActor(actor).setIdempotencyKey("owner-area");
+        for (var incomplete : java.util.List.of(point.toBuilder().clearLatitude().build(),
+                point.toBuilder().clearLongitude().build(), point.toBuilder().setRadiusM(99).build())) {
+            var response = new Reply<CreateStudyResponse>();
+            studies.createStudy(request.setInput(input.setLocation(incomplete)).build(), response);
+            response.rejected(Status.Code.INVALID_ARGUMENT);
+        }
+        verifyNoInteractions(store);
+        var area = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var command = new ec.uio.studies.domain.StudyCommand(owner, "owner-area", "Coffee", "Compare",
+                "owner:quito", 1, "", correlation, area);
+        var selected = catalog.resolve("owner:quito", 1, area);
+        var study = new DraftStudy(UUID.randomUUID(), owner, "Draft", "Coffee", "Compare",
+                selected.reference(), 1, selected.coverage(), selected.status(), false,
+                "", "UNKNOWN", Instant.parse("2026-01-01T12:00:00Z"));
+        when(store.create(command, selected)).thenReturn(new StudyStore.Result(study, false));
+        var reply = new Reply<CreateStudyResponse>();
+        studies.createStudy(request.setInput(input.setLocation(point)).build(), reply);
+        assertThat(reply.success().getStudy().getSynthetic()).isFalse();
+        org.mockito.Mockito.verify(store).create(command, selected);
+    }
+
     private final UUID owner = UUID.randomUUID();
     private final UUID correlation = UUID.randomUUID();
     private final Actor actor = Actor.newBuilder().setAccountId(owner.toString()).setActive(true)
@@ -138,12 +166,29 @@ class StudyOwnerRpcTest {
         list(actor, 0).rejected(Status.Code.UNAVAILABLE);
     }
 
+    @Test
+    void ownerLocationIsResolvedOnlyForTheMatchingScopeAndVersion() {
+        var id = UUID.randomUUID();
+        var area = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var access = StudyAccess.newBuilder().setActor(actor).setStudyId(id.toString()).build();
+        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, "owner:quito", 1, false, area);
+        var rpc = new StudyAuthorizationGrpcService((studyId, accountId) -> Optional.of(row), catalog);
+        var grant = resolve(rpc, "05", StudyOperation.PRICE_READ, access).success();
+        assertThat(grant.getSynthetic()).isFalse();
+        assertThat(grant.getMaxRadiusM()).isEqualTo(750);
+        assertThat(grant.getCenterLatitude()).isEqualTo(area.latitude());
+        assertThat(grant.getCenterLongitude()).isEqualTo(area.longitude());
+        var invalid = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, "owner:quito", 1, true, area);
+        var mismatch = new StudyAuthorizationGrpcService((studyId, accountId) -> Optional.of(invalid), catalog);
+        resolve(mismatch, "05", StudyOperation.PRICE_READ, access).rejected(Status.Code.FAILED_PRECONDITION);
+    }
+
     @ParameterizedTest
     @CsvSource({"05,PRICE_READ,PRICE_WRITE", "06,SUPPLIER_READ,SUPPLIER_WRITE", "07,SURVEY_READ,SURVEY_WRITE"})
     void workloadReadAndWriteRequireTheirOwnIdentityAndCurrentRevision(String service,
             StudyOperation read, StudyOperation write) {
         var id = UUID.randomUUID();
-        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, scope.reference(), 1, true);
+        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, scope.reference(), 1, true, null);
         var rpc = new StudyAuthorizationGrpcService((studyId, accountId) ->
                 Optional.of(row).filter(r -> r.studyId().equals(studyId) && r.ownerId().equals(accountId)), catalog);
         var access = StudyAccess.newBuilder().setActor(actor).setStudyId(id.toString()).build();

@@ -5,6 +5,7 @@ import ec.uio.geography.application.GeographicSource;
 import ec.uio.geography.application.GeographyStore;
 import ec.uio.geography.application.GeographyUseCases;
 import ec.uio.geography.application.SpatialQueries;
+import ec.uio.geography.application.StudySource;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.ServerInterceptors;
@@ -32,8 +33,8 @@ class GeographyGrpcConfiguration {
 
     @Bean
     GeographyUseCases geography(ManagedChannel channel, GeographyStore store,
-                                GeographicSource source, SpatialQueries spatial) {
-        return new GeographyUseCases(new GrpcStudyAuthorizer(channel), store, source, spatial);
+                                GeographicSource source, SpatialQueries spatial, StudySource studySource) {
+        return new GeographyUseCases(new GrpcStudyAuthorizer(channel), store, source, spatial, studySource);
     }
 
     @Bean(initMethod = "start", destroyMethod = "shutdownNow")

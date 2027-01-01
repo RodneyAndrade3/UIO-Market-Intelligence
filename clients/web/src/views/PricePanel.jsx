@@ -128,7 +128,7 @@ export default function PricePanel({ client, header, study, summary, back, backL
     </div></div>
     <div className="prices-layout">
       <section className="price-card price-tools">
-        <p className="pilot-note">Datos sintéticos · Solo para práctica</p>
+        {study.synthetic && <p className="pilot-note">Datos sintéticos · Solo para práctica</p>}
         {product && <label>Producto<select value={product.priceId} onChange={e => select(e.target.value)}>
           {[...options.values()].map(p => <option key={p.priceId} value={p.priceId}>
             {[p.product, p.category, p.characteristics, p.quantity + ' ' + (p.unit === 'unit' ? 'unidad' : p.unit)].filter(Boolean).join(' · ')}

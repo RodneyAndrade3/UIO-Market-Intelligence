@@ -13,6 +13,11 @@ message Actor {
   repeated string roles = 6;
   string correlation_id = 7;
 }
+message StudyLocation {
+  optional double latitude = 1;
+  optional double longitude = 2;
+  int32 radius_m = 3;
+}
 message StudyInput {
   string business_idea = 1;
   string objective = 2;
@@ -20,6 +25,8 @@ message StudyInput {
   int32 geographic_version = 4;
   // Empty means UNKNOWN. Nonempty means PROPOSED, never validated evidence.
   string proposed_audience = 5;
+  // Only for owner:quito@1. Read back through the authorized geographic scope.
+  StudyLocation location = 6;
 }
 message CreateStudyRequest {
   Actor actor = 1;

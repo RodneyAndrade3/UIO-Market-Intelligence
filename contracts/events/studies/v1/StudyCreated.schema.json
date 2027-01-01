@@ -23,6 +23,11 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["id", "ownerAccountId", "state", "businessIdea", "objective", "geographicReference", "geographicVersion", "coverage", "geographicStatus", "synthetic", "proposedAudience", "audienceStatus", "createdAt"],
+          "oneOf": [
+            {"properties": {"geographicStatus": {"const": "SYNTHETIC_UNVERIFIED"}, "synthetic": {"const": true}}},
+            {"properties": {"geographicStatus": {"const": "OWNER_SELECTED"}, "synthetic": {"const": false},
+              "geographicReference": {"const": "owner:quito"}, "geographicVersion": {"const": 1}}}
+          ],
           "properties": {
             "id": {"type": "string", "format": "uuid"},
             "ownerAccountId": {"type": "string", "format": "uuid"},
@@ -32,8 +37,8 @@
             "geographicReference": {"type": "string", "minLength": 1},
             "geographicVersion": {"type": "integer", "minimum": 1},
             "coverage": {"type": "string", "minLength": 1},
-            "geographicStatus": {"const": "SYNTHETIC_UNVERIFIED"},
-            "synthetic": {"const": true},
+            "geographicStatus": {"type": "string"},
+            "synthetic": {"type": "boolean"},
             "proposedAudience": {"type": "string", "maxLength": 1000},
             "audienceStatus": {"enum": ["UNKNOWN", "PROPOSED"]},
             "createdAt": {"type": "string", "format": "date-time"}
