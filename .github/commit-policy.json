@@ -238,7 +238,7 @@
         "title": "feat(SCRUM-52): promote verified enrollment and owner-selected studies to QA",
         "files": {
           "clients/web/src/models/studyClient.js": {
-            "gitBlob": "9d5c55dca4ee9c23d812bc41605329784056f1ad"
+            "gitBlob": "e78bc1e079ac81f3b0622f68c4ffaa9ca26ff937"
           },
           "clients/web/src/models/studyClient.test.js": "dev",
           "clients/web/src/views/Dashboard.jsx": {
@@ -317,7 +317,11 @@
           "services/studies/src/test/java/ec/uio/studies/adapters/in/StudyOwnerRpcTest.java": "dev",
           "services/suppliers-quotes/src/main/java/ec/uio/suppliers/adapters/out/StudyGate.java": "dev",
           "services/suppliers-quotes/src/main/proto/studies.proto": "dev",
-          "services/surveys/src/main/proto/studies.proto": "dev"
+          "services/surveys/src/main/proto/studies.proto": "dev",
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/StudiesListingTest.java": "dev",
+          "services/products-prices/src/test/java/ec/uio/prices/OwnerAreaTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java": "dev",
+          "services/suppliers-quotes/src/test/java/ec/uio/suppliers/OwnerAreaTest.java": "dev"
         }
       }
     ]

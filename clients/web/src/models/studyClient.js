@@ -138,7 +138,7 @@ export function createStudyClient(request, endpoint, session, valid, expire) {
         body.geographicReference = 'owner:quito';
         body.location = { latitude, longitude, radiusM };
       } else {
-        if (ownerLocations) throw new Error('Elige una ubicación para crear el estudio.');
+        if (ownerLocations) throw new Error('Elige una ubicaciÃ³n para crear el estudio.');
         body.geographicReference = 'synthetic:quito-pilot';
       }
       return call('', { key, body });

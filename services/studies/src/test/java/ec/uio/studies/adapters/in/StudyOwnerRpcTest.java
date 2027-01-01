@@ -138,6 +138,23 @@ class StudyOwnerRpcTest {
         list(actor, 0).rejected(Status.Code.UNAVAILABLE);
     }
 
+    @Test
+    void ownerLocationIsResolvedOnlyForTheMatchingScopeAndVersion() {
+        var id = UUID.randomUUID();
+        var area = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var access = StudyAccess.newBuilder().setActor(actor).setStudyId(id.toString()).build();
+        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, "owner:quito", 1, false, area);
+        var rpc = new StudyAuthorizationGrpcService((studyId, accountId) -> Optional.of(row), catalog);
+        var grant = resolve(rpc, "05", StudyOperation.PRICE_READ, access).success();
+        assertThat(grant.getSynthetic()).isFalse();
+        assertThat(grant.getMaxRadiusM()).isEqualTo(750);
+        assertThat(grant.getCenterLatitude()).isEqualTo(area.latitude());
+        assertThat(grant.getCenterLongitude()).isEqualTo(area.longitude());
+        var invalid = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, "owner:quito", 1, true, area);
+        var mismatch = new StudyAuthorizationGrpcService((studyId, accountId) -> Optional.of(invalid), catalog);
+        resolve(mismatch, "05", StudyOperation.PRICE_READ, access).rejected(Status.Code.FAILED_PRECONDITION);
+    }
+
     @ParameterizedTest
     @CsvSource({"05,PRICE_READ,PRICE_WRITE", "06,SUPPLIER_READ,SUPPLIER_WRITE", "07,SURVEY_READ,SURVEY_WRITE"})
     void workloadReadAndWriteRequireTheirOwnIdentityAndCurrentRevision(String service,

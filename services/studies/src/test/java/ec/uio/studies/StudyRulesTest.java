@@ -8,6 +8,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StudyRulesTest {
+    @Test void ownerStudyIsBoundToItsVersionedQuitoArea() throws Exception {
+        var catalog = new SyntheticScopeCatalog();
+        var point = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var area = catalog.resolve("owner:quito", 1, point);
+        assertThat(area.synthetic()).isFalse();
+        assertThat(area.centerLatitude()).isEqualTo(point.latitude());
+        assertThat(area.centerLongitude()).isEqualTo(point.longitude());
+        assertThat(area.maxRadiusM()).isEqualTo(750);
+        assertThat(area.status()).isEqualTo("OWNER_SELECTED");
+        assertThatThrownBy(() -> catalog.resolve("synthetic:quito-pilot", 1, point)).hasMessage("INVALID_STUDY_LOCATION");
+        assertThatThrownBy(() -> catalog.resolve("owner:quito", 2, point)).hasMessage("INVALID_STUDY_LOCATION");
+        assertThatThrownBy(() -> catalog.resolve("owner:quito", 1, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void rejectInvalidCoordinatesAndRadiusAtTheDomainBoundary() {
+        for (double[] input : new double[][] {
+                {Double.NaN, -78.5, 500}, {-0.51, -78.5, 500}, {0.11, -78.5, 500},
+                {-0.2, Double.POSITIVE_INFINITY, 500}, {-0.2, -78.71, 500}, {-0.2, -78.29, 500},
+                {-0.2, -78.5, 99}, {-0.2, -78.5, 3001}}) {
+            assertThatThrownBy(() -> new ec.uio.studies.domain.StudyLocation(input[0], input[1], (int) input[2]))
+                    .hasMessage("INVALID_STUDY_LOCATION");
+        }
+    }
+
     @Test void fixtureIsExplicitlySyntheticAndOnlyOneVersionedQuitoScopeExists() throws Exception {
         var catalog = new SyntheticScopeCatalog();
         var scope = catalog.resolve("synthetic:quito-pilot", 1);
