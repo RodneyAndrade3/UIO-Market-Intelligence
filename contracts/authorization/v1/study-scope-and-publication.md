@@ -32,6 +32,30 @@ WGS84 latitude -0.2202, longitude -78.5123. The discovery circle must fit inside
 that scope. A production lifecycle with coordinated cross-owner fencing
 requires a separate increment.
 
+## Owner-selected study areas (SCRUM-52)
+
+To create an owner-selected study, send `geographicReference` = `owner:quito`,
+`geographicVersion` = 1 and a `location` object with numeric WGS84 `latitude`,
+`longitude` and integer `radiusM` from 100 to 3000 inclusive. The center must
+be within the Quito search envelope (latitude −0.5 to 0.1, longitude −78.7 to
+−78.3). This rectangle approximates the search area. It does not establish
+municipal jurisdiction. The study circle is fixed at creation. The pilot
+reference rejects location overrides.
+
+MS-01 forwards the typed location. MS-02 migration V6 stores the point and radius
+atomically with the Draft. The location contributes to the idempotency hash.
+The original pilot hash is unchanged. The owner can read the point via
+`GET /api/v1/studies/{id}/geography/scope`. The StudyCreated event and receipts
+carry the status OWNER_SELECTED, synthetic=false and coverage metadata without
+the exact point. Upgrade consumers to understand the additional status before
+allowing new owner-selected studies.
+
+MS-03 authorizes discovery, manual records and publications using the saved
+circle. Owner-area discovery applies PostGIS distance checks to the latest
+non-rejected manual and published records for that study. It does not query
+an external directory, insert duplicates or fall back to synthetic points.
+An empty result describes study records only.
+
 `EstablishmentPublication.ApplyEstablishments` accepts only the authenticated
 MS-04 workload with URI SAN `spiffe://uio/ms-04`. MS-04 validates permission and
 human approval of each exact evidence/source revision before dispatch and

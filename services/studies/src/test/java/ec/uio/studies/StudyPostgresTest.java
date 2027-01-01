@@ -40,7 +40,7 @@ class StudyPostgresTest {
                     'Synthetic fixture', 'SYNTHETIC_UNVERIFIED', true, '', 'UNKNOWN', now())
                 """, legacyStudy, UUID.randomUUID());
         var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT study_version FROM studies.study WHERE id = ?", Long.class, legacyStudy))
                 .isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT control_epoch FROM studies.study WHERE id = ?", Long.class, legacyStudy))

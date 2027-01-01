@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: UIO Studies creation facade
-  version: 1.0.0
-  description: Study creation, dashboard reads and optional verified owner enrollment with synthetic Quito coverage.
+  version: 1.1.0
+  description: Study creation and dashboard reads and verified owner enrollment with a synthetic pilot or an owner-selected Quito study area.
 servers:
   - url: http://localhost:8080
 security:
@@ -1284,9 +1284,22 @@ components:
       properties:
         businessIdea: {type: string, minLength: 1, maxLength: 500}
         objective: {type: string, minLength: 1, maxLength: 2000}
-        geographicReference: {type: string, const: 'synthetic:quito-pilot'}
+        geographicReference: {type: string, enum: ['synthetic:quito-pilot', 'owner:quito']}
+        location:
+          type: object
+          additionalProperties: false
+          required: [latitude, longitude, radiusM]
+          properties:
+            latitude: {type: number, minimum: -0.5, maximum: 0.1}
+            longitude: {type: number, minimum: -78.7, maximum: -78.3}
+            radiusM: {type: integer, minimum: 100, maximum: 3000}
         geographicVersion: {type: integer, const: 1}
         proposedAudience: {type: string, maxLength: 1000, default: ''}
+      if:
+        properties:
+          geographicReference: {const: 'owner:quito'}
+      then: {required: [location]}
+      else: {not: {required: [location]}}
     Study:
       type: object
       required: [id, ownerAccountId, state, businessIdea, objective, geographicReference, geographicVersion, coverage, geographicStatus, synthetic, proposedAudience, audienceStatus, createdAt]
@@ -1299,8 +1312,8 @@ components:
         geographicReference: {type: string}
         geographicVersion: {type: integer}
         coverage: {type: string, description: Versioned bounded Quito contract coverage; no geographic records}
-        geographicStatus: {type: string, const: SYNTHETIC_UNVERIFIED}
-        synthetic: {type: boolean, const: true}
+        geographicStatus: {type: string, enum: [SYNTHETIC_UNVERIFIED, OWNER_SELECTED]}
+        synthetic: {type: boolean}
         proposedAudience: {type: string}
         audienceStatus: {type: string, enum: [UNKNOWN, PROPOSED], description: Never validated customer evidence}
         createdAt: {type: string, format: date-time}

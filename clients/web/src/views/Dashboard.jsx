@@ -81,6 +81,11 @@ export function Dashboard({ client, owner, signOut }) {
   const pilot = owner && study?.synthetic && study.state === 'Draft' && info.scope?.maxRadiusM === 500 &&
     info.scope.synthetic === true && info.scope.studyId === id && info.scope.activityCode === 'cafeteria' &&
     info.scope.revision?.scopeReference === 'synthetic:quito-pilot' && info.scope.revision.scopeVersion === 1;
+  const selectedArea = owner && study?.synthetic === false && study.state === 'Draft' &&
+    info.scope?.synthetic === false && info.scope.studyId === id && info.scope.activityCode === 'cafeteria' &&
+    info.scope.revision?.scopeReference === 'owner:quito' && info.scope.revision.scopeVersion === 1 &&
+    Number.isInteger(info.scope.maxRadiusM) && info.scope.maxRadiusM >= 100 && info.scope.maxRadiusM <= 3000;
+  const marketEnabled = pilot || selectedArea;
   async function updateEvidence() {
     const { evidence } = await client.summary(id);
     setData(prev => prev?.id === id && prev.version === version
@@ -132,7 +137,7 @@ export function Dashboard({ client, owner, signOut }) {
     </Suspense>;
   }
 
-  if (modal === 'surveys' && pilot) {
+  if (modal === 'surveys' && marketEnabled) {
     return <Suspense fallback={<p role="status">Cargando encuestas…</p>}>
       <Surveys key={id} {...{ client, header, study }} scope={info.scope} back={() => {
         flushSync(() => setModal(''));
@@ -141,7 +146,7 @@ export function Dashboard({ client, owner, signOut }) {
     </Suspense>;
   }
 
-  if (commercial && pilot) {
+  if (commercial && marketEnabled) {
     const Panel = modal === 'prices' ? PricePanel : Suppliers;
     return <Suspense fallback={<p role="status">Cargando datos…</p>}>
       <Panel key={id} {...{ client, header, study, summary }} scope={info.scope} onPublished={updateEvidence} back={() => {
@@ -154,7 +159,7 @@ export function Dashboard({ client, owner, signOut }) {
   if (modal === 'competition' && study && info.scope) {
     return <Suspense fallback={<p role="status">Cargando análisis…</p>}>
       <Competition key={id} {...{ client, header, study, summary }}
-        pricesEnabled={pilot} onPublished={updateEvidence}
+        pricesEnabled={marketEnabled} onPublished={updateEvidence}
         discovery={analysis?.studyId === id ? analysis : null}
         onDiscovery={setAnalysis}
         onPlaces={locations => setData({ id, version, summary: { ...summary, locations } })}
@@ -225,11 +230,11 @@ export function Dashboard({ client, owner, signOut }) {
                 <Icon name="store" />Buscar competidores <Icon name="arrow" /></button>}
               {info.scope && <button onClick={() => setModal('competition')}>
                 <Icon name="store" />Análisis de competencia <Icon name="arrow" /></button>}
-              {pilot && <button onClick={() => setModal('prices')}>
+              {marketEnabled && <button onClick={() => setModal('prices')}>
                 <Icon name="tag" />Comparar precios<Icon name="arrow" /></button>}
-              {pilot && <button onClick={() => setModal('suppliers')}>
+              {marketEnabled && <button onClick={() => setModal('suppliers')}>
                 <Icon name="truck" />Proveedores y cotizaciones<Icon name="arrow" /></button>}
-              {pilot && <button onClick={() => setModal('surveys')}>
+              {marketEnabled && <button onClick={() => setModal('surveys')}>
                 <Icon name="audience" />Encuestas<Icon name="arrow" /></button>}
               {pilot && <button onClick={() => setModal('gaps')}>
                 <Icon name="chart" />Brechas de información<Icon name="arrow" /></button>}

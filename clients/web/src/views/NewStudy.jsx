@@ -17,7 +17,7 @@ const advice = {
   zone: ['Tu zona de estudio', 'Marca el lugar de tu negocio y elige hasta dónde quieres comparar.', 'up'],
 };
 
-function StudyZone({ explain, point, pilot, choose, usePilot, busy, ownerLocations }) {
+function StudyZone({ explain, point, pilot, choose, busy, ownerLocations }) {
   return <section className="new-zone" aria-labelledby="zone-title">
     <h2 id="zone-title"><Icon name="pin" />Zona del estudio</h2>
     {point ? <Suspense fallback={<p>Cargando mapa…</p>}>
@@ -49,17 +49,16 @@ function StudyZone({ explain, point, pilot, choose, usePilot, busy, ownerLocatio
       <button type="button" className="choose-zone" disabled={busy} onClick={choose} onFocus={explain}>
         <Icon name="pin" />{point ? 'Cambiar ubicación' : 'Elegir ubicación'}
       </button>
-      {!point && !pilot && <button type="button" disabled={busy} onClick={usePilot}>Usar zona de prueba</button>}
     </>}
   </section>;
 }
 StudyZone.propTypes = { ownerLocations: PropTypes.bool, explain: PropTypes.func.isRequired, point: PropTypes.object, pilot: PropTypes.bool,
-  choose: PropTypes.func.isRequired, usePilot: PropTypes.func.isRequired, busy: PropTypes.bool.isRequired };
+  choose: PropTypes.func.isRequired, busy: PropTypes.bool.isRequired };
 
 export function NewStudy({ client, header, cancel, created }) {
   const [picking, setPicking] = useState(false);
   const [point, setPoint] = useState(null);
-  const [pilot, setPilot] = useState(!client.ownerLocations);
+  const pilot = !client.ownerLocations;
   const [topic, setTopic] = useState('businessIdea');
   const [title, tip, pose] = advice[topic];
   const [busy, setBusy] = useState(false);
@@ -127,7 +126,6 @@ export function NewStudy({ client, header, cancel, created }) {
     </div>
     {picking && <LocationPicker value={point} back={back} confirm={next => {
       setPoint(next);
-      setPilot(false);
       setPicking(false);
     }} />}
     <form hidden={picking} className="new-form" noValidate onSubmit={submit} aria-labelledby="study-data"
@@ -157,8 +155,7 @@ export function NewStudy({ client, header, cancel, created }) {
         </span>
       </label>
       {!picking && <StudyZone point={point} pilot={pilot} busy={busy} choose={choose} ownerLocations={client.ownerLocations}
-        explain={() => setTopic(client.ownerLocations ? 'zone' : 'pilot')}
-        usePilot={() => setPilot(true)} />}
+        explain={() => setTopic(client.ownerLocations ? 'zone' : 'pilot')} />}
       <div className="new-actions">
         {error && <p id="study-error" role="alert">{error}</p>}
         <button type="button" onClick={cancel} disabled={busy}>Cancelar</button>

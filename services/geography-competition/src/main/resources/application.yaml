@@ -39,4 +39,5 @@ uio:
     host: ${STUDIES_GRPC_HOST:studies}
     port: ${STUDIES_GRPC_PORT:9091}
   source:
+    overture-file: ${GEOGRAPHY_OVERTURE_FILE:}
     scenario: ${GEOGRAPHY_SOURCE_SCENARIO:COMPLETE}

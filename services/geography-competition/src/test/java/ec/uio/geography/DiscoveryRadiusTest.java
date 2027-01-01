@@ -44,7 +44,8 @@ class DiscoveryRadiusTest {
                 "Synthetic", "Synthetic test", scope.coverage(), true));
         var maximum = new Query(center, 3000, scope.activityCode());
         when(source.query(maximum)).thenReturn(new Batch(List.of(), null, false));
-        var geography = new GeographyUseCases((request, write) -> scope, store, source, (first, second) -> 0);
+        var geography = new GeographyUseCases((request, write) -> scope, store, source, (first, second) -> 0,
+                ignored -> { throw new AssertionError("A pilot may never read a real source"); });
 
         assertThat(geography.discover(access, "maximum", maximum).value().outcome()).isEqualTo(Outcome.EMPTY);
         assertThatThrownBy(() -> geography.discover(access, "above-maximum", new Query(center, 3001, scope.activityCode())))

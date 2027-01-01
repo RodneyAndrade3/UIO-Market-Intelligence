@@ -143,7 +143,7 @@ class StudyOwnerRpcTest {
     void workloadReadAndWriteRequireTheirOwnIdentityAndCurrentRevision(String service,
             StudyOperation read, StudyOperation write) {
         var id = UUID.randomUUID();
-        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, scope.reference(), 1, true);
+        var row = new StudyScopeLookup.StudyScope(id, owner, "Draft", 2, 4, scope.reference(), 1, true, null);
         var rpc = new StudyAuthorizationGrpcService((studyId, accountId) ->
                 Optional.of(row).filter(r -> r.studyId().equals(studyId) && r.ownerId().equals(accountId)), catalog);
         var access = StudyAccess.newBuilder().setActor(actor).setStudyId(id.toString()).build();

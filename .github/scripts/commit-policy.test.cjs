@@ -422,7 +422,7 @@ function toolingFixture(stage, plan = policy.qaTooling) {
   return f;
 }
 
-for (const plan of [policy.qaTooling, policy.qaAcademy, policy.qaSevenPostgres]) {
+for (const plan of [policy.qaTooling, policy.qaAcademy, policy.qaSevenPostgres, policy.qaRealStudies]) {
   for (const [i, step] of plan.steps.entries()) {
     test('QA verifies the exact transition for ' + step.branch, async () => {
       const {api, pr, head} = toolingFixture(i, plan);

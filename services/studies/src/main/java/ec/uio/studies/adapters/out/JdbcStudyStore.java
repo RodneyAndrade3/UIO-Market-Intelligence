@@ -41,8 +41,11 @@ public class JdbcStudyStore implements StudyStore {
 
     @Override public Result create(StudyCommand command, ScopeCatalog.Scope scope) {
         // Hash only the versioned business input; identity/key scope the receipt, correlation may change.
-        String hash = hash(json.writeValueAsString(new Input(command.businessIdea(), command.objective(),
-                command.geographicReference(), command.geographicVersion(), command.proposedAudience())));
+        var input = new Input(command.businessIdea(), command.objective(),
+                command.geographicReference(), command.geographicVersion(), command.proposedAudience());
+        var location = command.location();
+        // Keep the original v1 serialization byte-for-byte for existing receipts.
+        String hash = hash(json.writeValueAsString(location == null ? input : java.util.List.of(input, location)));
         return transaction.execute(status -> {
             jdbc.execute("SET LOCAL lock_timeout = '3s'");
             // Database-scoped serialization across processes; hash collisions only serialize unrelated keys.
@@ -63,11 +66,14 @@ public class JdbcStudyStore implements StudyStore {
                     Instant.now().truncatedTo(ChronoUnit.MICROS));
             jdbc.update("""
                     INSERT INTO studies.study(id,owner_account_id,state,business_idea,objective,geographic_reference,
-                    geographic_version,coverage,geographic_status,synthetic,proposed_audience,audience_status,created_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    geographic_version,coverage,geographic_status,synthetic,proposed_audience,audience_status,created_at,
+                    center_latitude,center_longitude,radius_m)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """, study.id(), study.ownerAccountId(), study.state(), study.businessIdea(), study.objective(),
                     study.geographicReference(), study.geographicVersion(), study.coverage(), study.geographicStatus(),
-                    study.synthetic(), study.proposedAudience(), study.audienceStatus(), java.sql.Timestamp.from(study.createdAt()));
+                    study.synthetic(), study.proposedAudience(), study.audienceStatus(), java.sql.Timestamp.from(study.createdAt()),
+                    location == null ? null : location.latitude(), location == null ? null : location.longitude(),
+                    location == null ? null : location.radiusM());
             jdbc.update("""
                     INSERT INTO studies.idempotency_receipt VALUES (?,'CreateStudy:v1',?,?,?,?::jsonb)
                     """, command.owner(), command.key(), hash, study.id(), json.writeValueAsString(study));

@@ -5,6 +5,11 @@ through the MS-01 REST facade. MS-03 uses its own Spring Boot build, runtime ima
 Flyway migrations and PostGIS database `geography_db`. MS-02 owns study access and
 scope. [Study and publication contracts](../../contracts/authorization/v1/study-scope-and-publication.md)
 
+The owner-selected Quito scope uses the saved center and radius. Discovery
+queries existing manual and published establishments in this study. The
+synthetic source is only used for synthetic scopes. See the
+[location contract](../../contracts/authorization/v1/study-scope-and-publication.md#owner-selected-study-areas-scrum-52).
+
 ## Run locally
 
 In a fresh checkout, use Java 25, Docker Compose and Python 3.10+. Generate the
