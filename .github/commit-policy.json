@@ -211,6 +211,25 @@
       }
     ]
   },
+  "qaSevenPostgres": {
+    "base": "f68c5191a36523e94a592538a614fd48af7f6785",
+    "steps": [
+      {
+        "branch": "release/SCRUM-80-qa-seven-postgres-policy",
+        "title": "chore(SCRUM-80): verify the seven-service QA database correction",
+        "files": {}
+      },
+      {
+        "branch": "release/SCRUM-80-qa-seven-postgres",
+        "title": "ci(SCRUM-80): align the seven-service QA test databases",
+        "files": {
+          ".github/workflows/qa-seven-service-release.yml": {
+            "gitBlob": "b9f2f12543284b57909a458404a14fe88cd6e5fd"
+          }
+        }
+      }
+    ]
+  },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",

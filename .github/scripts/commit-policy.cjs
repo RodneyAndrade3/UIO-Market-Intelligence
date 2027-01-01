@@ -2,7 +2,7 @@
 
 const policy = require('../commit-policy.json');
 const tasks = policy.qaTasks;
-const toolingPlans = [policy.qaTooling, policy.qaAcademy];
+const toolingPlans = [policy.qaTooling, policy.qaAcademy, policy.qaSevenPostgres];
 function toolingStage(branch) {
   for (const tooling of toolingPlans) {
     const stage = tooling.steps.findIndex(step => step.branch === branch);
