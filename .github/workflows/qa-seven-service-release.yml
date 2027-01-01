@@ -136,10 +136,11 @@ jobs:
           case "$OWNER" in
             products-prices|suppliers-quotes)
               if [[ "$OWNER" == products-prices ]]; then prefix=PRICES; else prefix=SUPPLIERS; fi
-              db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_USER=synthetic -e POSTGRES_PASSWORD=local-test postgres:17.7-alpine)
+              database="${prefix,,}_db"
+              db=$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_DB="$database" -e POSTGRES_USER=synthetic -e POSTGRES_PASSWORD=local-test postgres:17.7-alpine)
               trap 'docker rm -f "$db"' EXIT
               for attempt in {1..40}; do
-                docker exec "$db" pg_isready -h 127.0.0.1 -U synthetic && break
+                docker exec "$db" pg_isready -h 127.0.0.1 -U synthetic -d "$database" && break
                 if (( attempt == 40 )); then
                   echo "::error::PostgreSQL did not become ready after 40 attempts"
                   exit 1
@@ -150,7 +151,7 @@ jobs:
               python3 scripts/study_tls.py --output "$RUNNER_TEMP/test-tls"
               export "${prefix}_TEST_TLS_DIR=$RUNNER_TEMP/test-tls"
               export "${prefix}_TEST_DB_PASSWORD=local-test" "${prefix}_TEST_DB_USER=synthetic"
-              export "${prefix}_TEST_DB_URL=jdbc:postgresql://localhost:$port/synthetic"
+              export "${prefix}_TEST_DB_URL=jdbc:postgresql://localhost:$port/$database"
               python3 scripts/ci_retry.py -- bash "services/$OWNER/gradlew" -p "services/$OWNER" --no-daemon build postgresTest
               ;;
             surveys)
