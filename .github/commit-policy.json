@@ -321,7 +321,8 @@
           "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/StudiesListingTest.java": "dev",
           "services/products-prices/src/test/java/ec/uio/prices/OwnerAreaTest.java": "dev",
           "services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java": "dev",
-          "services/suppliers-quotes/src/test/java/ec/uio/suppliers/OwnerAreaTest.java": "dev"
+          "services/suppliers-quotes/src/test/java/ec/uio/suppliers/OwnerAreaTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/StudyCreatedTest.java": "dev"
         }
       }
     ]

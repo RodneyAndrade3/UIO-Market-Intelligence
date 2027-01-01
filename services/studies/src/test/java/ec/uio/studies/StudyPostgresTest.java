@@ -104,6 +104,18 @@ class StudyPostgresTest {
         assertCounts(jdbc, 4);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM studies.outbox WHERE published_at IS NOT NULL", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM studies.outbox WHERE payload->'study'->>'state' = 'Draft'", Integer.class)).isEqualTo(4);
+
+        var area = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var selected = new StudyCommand(owner, "owner-area", "Cafe", "Compare", "owner:quito", 1, "", UUID.randomUUID(), area);
+        var persisted = useCase.create(selected);
+        assertThat(persisted.study().synthetic()).isFalse();
+        assertThat(useCase.create(selected).replayed()).isTrue();
+        var moved = new StudyCommand(owner, "owner-area", "Cafe", "Compare", "owner:quito", 1, "", UUID.randomUUID(),
+                new ec.uio.studies.domain.StudyLocation(-0.21, -78.5, 750));
+        assertThatThrownBy(() -> useCase.create(moved)).isInstanceOf(StudyStore.IdempotencyConflict.class);
+        assertThat(jdbc.queryForObject("SELECT radius_m FROM studies.study WHERE id = ?", Integer.class,
+                persisted.study().id())).isEqualTo(750);
+        assertCounts(jdbc, 5);
     }
     private static StudyCommand command(UUID owner, String key, String idea) {
         return new StudyCommand(owner, key, idea, "Assess competition", "synthetic:quito-pilot", 1, "", UUID.randomUUID());

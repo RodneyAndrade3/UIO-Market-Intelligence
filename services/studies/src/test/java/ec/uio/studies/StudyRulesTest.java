@@ -2,15 +2,45 @@ package ec.uio.studies;
 
 import ec.uio.studies.adapters.out.SyntheticScopeCatalog;
 import ec.uio.studies.domain.StudyCommand;
+import ec.uio.studies.domain.StudyLocation;
+import ec.uio.studies.application.CreateStudy;
+import ec.uio.studies.adapters.out.JdbcStudyStore;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StudyRulesTest {
+    @Test void ownerCoordinatesStayInThePrivateRowAndOutOfTheEvent() throws Exception {
+        var jdbc = mock(JdbcTemplate.class);
+        var transaction = new TransactionTemplate(mock(PlatformTransactionManager.class));
+        var store = new JdbcStudyStore(jdbc, transaction, "test");
+        var area = new StudyLocation(-0.213456, -78.512345, 750);
+        var request = new StudyCommand(UUID.randomUUID(), "owner-area", "Cafe", "Compare",
+                StudyLocation.REFERENCE, 1, "", UUID.randomUUID(), area);
+        var result = new CreateStudy(new SyntheticScopeCatalog(), store).create(request);
+        assertThat(result.study().synthetic()).isFalse();
+        var insert = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(contains("INSERT INTO studies.study("), insert.capture());
+        assertThat(insert.getValue()).endsWith(area.latitude(), area.longitude(), area.radiusM());
+        var event = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(contains("INSERT INTO studies.outbox("), event.capture());
+        String payload = (String) event.getValue()[5];
+        assertThat(payload).contains("owner:quito", "OWNER_SELECTED")
+                .doesNotContain("-0.213456", "-78.512345", "latitude", "longitude");
+    }
+
     @Test void ownerStudyIsBoundToItsVersionedQuitoArea() throws Exception {
         var catalog = new SyntheticScopeCatalog();
-        var point = new ec.uio.studies.domain.StudyLocation(-0.2, -78.5, 750);
+        var point = new StudyLocation(-0.2, -78.5, 750);
         var area = catalog.resolve("owner:quito", 1, point);
         assertThat(area.synthetic()).isFalse();
         assertThat(area.centerLatitude()).isEqualTo(point.latitude());
@@ -27,7 +57,7 @@ class StudyRulesTest {
                 {Double.NaN, -78.5, 500}, {-0.51, -78.5, 500}, {0.11, -78.5, 500},
                 {-0.2, Double.POSITIVE_INFINITY, 500}, {-0.2, -78.71, 500}, {-0.2, -78.29, 500},
                 {-0.2, -78.5, 99}, {-0.2, -78.5, 3001}}) {
-            assertThatThrownBy(() -> new ec.uio.studies.domain.StudyLocation(input[0], input[1], (int) input[2]))
+            assertThatThrownBy(() -> new StudyLocation(input[0], input[1], (int) input[2]))
                     .hasMessage("INVALID_STUDY_LOCATION");
         }
     }

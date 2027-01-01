@@ -56,6 +56,22 @@ class DiscoveryRadiusTest {
         assertThat(result.outcome()).isEqualTo(Outcome.SUCCEEDED);
         assertThat(result.matches()).hasSize(1);
         assertThat(result.source()).isEqualTo(source);
+        var duplicate = new ec.uio.geography.application.StudySource.Snapshot(
+                source, List.of(feature, feature), 0, 0, null, false);
+        var repeated = new GeographyUseCases((request, write) -> scope, store, pilot,
+                (first, second) -> 0, ignored -> duplicate);
+        var deduped = repeated.discover(access, "duplicate", query).value();
+        assertThat(deduped.matches()).hasSize(1);
+        assertThat(deduped.coverage().duplicates()).isEqualTo(1);
+        var empty = new ec.uio.geography.application.StudySource.Snapshot(source, List.of(), 0, 0, null, false);
+        var blank = new GeographyUseCases((request, write) -> scope, store, pilot,
+                (first, second) -> 0, ignored -> empty);
+        assertThat(blank.discover(access, "empty", query).value().outcome()).isEqualTo(Outcome.EMPTY);
+        var incomplete = new ec.uio.geography.application.StudySource.Snapshot(
+                source, List.of(feature), 0, 1, "INVALID_SOURCE_RECORDS", false);
+        var partial = new GeographyUseCases((request, write) -> scope, store, pilot,
+                (first, second) -> 0, ignored -> incomplete);
+        assertThat(partial.discover(access, "incomplete", query).value().outcome()).isEqualTo(Outcome.PARTIAL);
         var unavailable = new GeographyUseCases((request, write) -> scope, store, pilot,
                 (first, second) -> 0, ignored -> missing);
         assertThat(unavailable.discover(access, "missing", query).value().outcome()).isEqualTo(Outcome.FAILED);
