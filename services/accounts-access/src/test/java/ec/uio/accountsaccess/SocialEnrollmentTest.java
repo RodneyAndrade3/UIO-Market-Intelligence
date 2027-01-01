@@ -36,6 +36,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class SocialEnrollmentTest {
+    @Test
+    void qaContainerEnablesOnlyVerifiedEmail() {
+        var env = new MockEnvironment();
+        env.getPropertySources().addFirst(new org.springframework.core.env.SystemEnvironmentPropertySource(
+                "qa", java.util.Map.of("UIO_AUTH_EMAIL_ENROLLMENT", "true")));
+        assertThat(EnrollmentSettings.from(env)).isEqualTo(EMAIL);
+    }
+
     private static final ExternalIdentity SUBJECT = new ExternalIdentity("https://provider.example.test", UUID.randomUUID());
     private static final UUID ID = UUID.randomUUID();
     private static final String CUTOFF = "2025-01-02T00:00:00Z";

@@ -101,6 +101,16 @@ class OwnerBundleChecks(unittest.TestCase):
         self.assertIn("UIO_SURVEYS_ENABLED=true", args)
         self.assertIn("UIO_SURVEYS_HOST=surveys.uio-qa.internal", args)
         self.assertIn("UIO_SURVEYS_PORT=9091", args)
+        self.assertFalse(any("ENROLLMENT" in arg for arg in args))
+        enabled = dict(cfg, commercial_gateway=targets, verified_email_registration=True)
+        with self.assertRaises(ValueError):
+            launch(enabled, None)
+        enabled["survey_gateway"] = {"hostname": "surveys.uio-qa.internal"}
+        for invalid in ("true", 1, False, None):
+            with self.assertRaises(ValueError):
+                launch(dict(enabled, verified_email_registration=invalid), None)
+        self.assertEqual([arg for arg in launch(enabled, None) if "ENROLLMENT" in arg],
+                         ["UIO_AUTH_EMAIL_ENROLLMENT=true"])
         self.assertNotIn("UIO_AUDIT_ENABLED=true", args)
         cfg.update(commercial_gateway=targets, survey_gateway={"hostname": "surveys.uio-qa.internal"})
         peers = {"analysis": "ANALYSIS", "reports": "REPORTS", "audit-retention": "AUDIT"}

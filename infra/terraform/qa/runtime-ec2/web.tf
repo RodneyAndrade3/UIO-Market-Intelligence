@@ -1,3 +1,14 @@
+variable "enable_verified_email_registration" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Allow confirmed Supabase email identities to enroll as study owners in HTTPS QA."
+  validation {
+    condition     = !var.enable_verified_email_registration || (var.enable_web_nginx && local.https_enabled)
+    error_message = "Verified email registration requires the HTTPS web client."
+  }
+}
+
 variable "enable_web_nginx" {
   type        = bool
   default     = false
