@@ -136,6 +136,8 @@ locals {
     }
     } : {}, service == "accounts-access" && var.enable_surveys ? {
     survey_gateway = { hostname = "surveys.${var.private_domain}" }
+    } : {}, service == "accounts-access" && var.enable_verified_email_registration ? {
+    verified_email_registration = true
     } : {}, service == "accounts-access" && var.enable_ten_services ? {
     ten_gateway = { for peer in ["analysis", "reports", "audit-retention"] : peer => "${peer}.${var.private_domain}" }
   } : {}) if var.enable_application_release }
