@@ -80,6 +80,43 @@ def stop(process):
             process.wait(timeout=5)
 
 
+def real_area(api):
+    center = dict(latitude=-0.183873, longitude=-78.484703)
+    location = dict(**center, radiusM=750)
+    payload = {**STUDY, 'geographicReference': 'owner:quito', 'location': location}
+    for bad in [None, {}, dict(location, latitude=1), dict(location, longitude=-80), dict(location, radiusM=99),
+                dict(location, radiusM=3001), dict(location, radiusM=100.5), dict(location, longitude='-78.48')]:
+        api('', 400, body=dict(payload, location=bad), key='bad-area')
+    api('', 400, body=dict(STUDY, location=location), key='fixture-override')
+    api('', 400, body=dict(STUDY, geographicReference='owner:quito'), key='missing-area')
+    study = api('', 201, body=payload, key='owner-area')[0]
+    assert not study['synthetic'] and study['geographicStatus'] == 'OWNER_SELECTED'
+    assert api('', 200, body=payload, key='owner-area')[0] == study
+    api('', 409, body=dict(payload, location=dict(location, radiusM=751)), key='owner-area')
+    path = f"/{study['id']}/geography"
+    api(path + '/scope', 404, owner=1)
+    scope = api(path + '/scope', 200)[0]
+    assert scope['center'] == center and scope['maxRadiusM'] == 750 and not scope['synthetic']
+    pins = {'X-Study-Version': '1', 'X-Study-Control-Epoch': '1', 'X-Study-Scope': 'owner:quito',
+            'X-Study-Scope-Version': '1'}
+    query = dict(center=center, radiusM=750, activityCode='cafeteria')
+    def search(status, key, **changes):
+        return api(path + '/discoveries', status, body=dict(query, **changes), key=key, extra=pins)[0]
+    search(400, 'over-radius', radiusM=751)
+    search(400, 'overlap', center=dict(center, latitude=-0.185))
+    empty = search(201, 'empty-owner')
+    assert empty['outcome'] == 'EMPTY' and not empty['source']['synthetic']
+    place = dict(name='Local de prueba', activityCode='cafeteria', sourceReference='Owner test',
+                 position=dict(center, latitude=-0.186))
+    api(path + '/establishments', 400, body=dict(place, position=dict(center, latitude=-0.2)), key='outside', extra=pins)
+    saved = api(path + '/establishments', 201, body=place, key='inside', extra=pins)[0]
+    assert not search(201, 'small', radiusM=100)['matches']
+    result = search(201, 'full')
+    assert result['outcome'] == 'SUCCEEDED' and result['matches'][0]['establishmentId'] == saved['id']
+    assert len(api(path + '/establishments', 200)[0]['items']) == 1
+    print('PASS owner-selected WGS84 scope, replay, isolation and PostGIS containment', flush=True)
+
+
 def geography_load(api, sql, geography_db, output):
     operations = ('create', 'read', 'replay', 'read', 'foreign_read',
                   'replay', 'read', 'read', 'replay', 'read')
@@ -291,6 +328,7 @@ def main(build, offline, load_output_dir=None, evidence_workload=None, dashboard
             page = api('?offset=0', 200, owner=owner)[0]
             assert [row['id'] for row in page['studies']] == [expected] and not page['hasMore']
             assert not api('?offset=1', 200, owner=owner)[0]['studies']
+        real_area(api)
         print('PASS dashboard list is authenticated and owner scoped', flush=True)
         geo = [f'/{study}/geography' for study in studies]
         scope = api(geo[0] + '/scope', 200)[0]

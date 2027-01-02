@@ -86,6 +86,23 @@ class StudiesListingTest {
                 assertThat(result.study().id()).isEqualTo(study.getId());
                 assertThat(result.study().geographicVersion()).isEqualTo(2);
                 assertThat(result.study().synthetic()).isTrue();
+                var controller = new StudiesController(gateway, gateway);
+                var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+                var body = mapper.createObjectNode().put("businessIdea", "Coffee").put("objective", "Compare prices")
+                        .put("geographicReference", "owner:quito").put("geographicVersion", 1);
+                var location = body.putObject("location");
+                location.put("latitude", -0.2).put("longitude", -78.5).put("radiusM", 750);
+                assertThat(controller.create(owner, "area", body).getStatusCode().value()).isEqualTo(200);
+                var point = service.creation.getInput().getLocation();
+                assertThat(point.getLatitude()).isEqualTo(-0.2);
+                assertThat(point.getLongitude()).isEqualTo(-78.5);
+                assertThat(point.getRadiusM()).isEqualTo(750);
+                for (String invalid : java.util.List.of("null", "{}", "{\"latitude\":1,\"longitude\":1,\"radiusM\":1.1}",
+                        "{\"latitude\":1,\"longitude\":1,\"radiusM\":4294967296}")) {
+                    body.set("location", mapper.readTree(invalid));
+                    assertThat(controller.create(owner, "invalid", body).getStatusCode().value()).isEqualTo(400);
+                }
+                assertThat(service.creation.getIdempotencyKey()).isEqualTo("area");
                 assertThat(page.studies()).containsExactly(result.study());
             } finally {
                 channel.shutdownNow();

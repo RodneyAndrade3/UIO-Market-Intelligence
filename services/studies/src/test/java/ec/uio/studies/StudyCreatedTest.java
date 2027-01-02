@@ -8,6 +8,26 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StudyCreatedTest {
+    @Test void ownerSelectedEventsRequireTheCorrectReferenceVersionAndStatus() {
+        var id = UUID.randomUUID();
+        var created = Instant.parse("2026-01-01T12:00:00Z");
+        for (var reference : java.util.List.of("owner:quito", "other")) {
+            for (var status : java.util.List.of("OWNER_SELECTED", "SYNTHETIC_UNVERIFIED")) {
+                for (int version : new int[]{1, 2}) {
+                    var draft = new DraftStudy(id, UUID.randomUUID(), "Draft", "Cafe", "Compare",
+                            reference, version, "Quito", status, false, "", "UNKNOWN", created);
+                    var event = new StudyCreated(UUID.randomUUID(), "StudyCreated", 1, "test", id, 1,
+                            UUID.randomUUID(), created, new StudyCreated.Payload(draft));
+                    if (reference.equals("owner:quito") && status.equals("OWNER_SELECTED") && version == 1) {
+                        event.validate("test");
+                    } else {
+                        assertThatThrownBy(() -> event.validate("test")).isInstanceOf(IllegalArgumentException.class);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void versionEnvironmentAndStudyIdentityMustMatchBeforeProjection() {
         UUID id = UUID.randomUUID();
         var now = Instant.parse("2020-01-01T00:00:00Z");

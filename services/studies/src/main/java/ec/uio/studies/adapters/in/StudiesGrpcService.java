@@ -15,6 +15,7 @@ import ec.uio.studies.application.NotificationResults;
 import ec.uio.studies.application.CreateStudy;
 import ec.uio.studies.application.StudyStore;
 import ec.uio.studies.domain.StudyCommand;
+import ec.uio.studies.domain.StudyLocation;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.net.URI;
@@ -83,9 +84,15 @@ public final class StudiesGrpcService extends StudiesGrpc.StudiesImplBase {
             }
             UUID owner = owner(actor);
             var input = request.getInput();
+            StudyLocation location = null;
+            if (input.hasLocation()) {
+                var point = input.getLocation();
+                if (!point.hasLatitude() || !point.hasLongitude()) throw new IllegalArgumentException("INVALID_STUDY_LOCATION");
+                location = new StudyLocation(point.getLatitude(), point.getLongitude(), point.getRadiusM());
+            }
             var result = useCase.create(new StudyCommand(owner, request.getIdempotencyKey(), input.getBusinessIdea(),
                     input.getObjective(), input.getGeographicReference(), input.getGeographicVersion(),
-                    input.getProposedAudience(), uuid(actor.getCorrelationId())));
+                    input.getProposedAudience(), uuid(actor.getCorrelationId()), location));
             observer.onNext(CreateStudyResponse.newBuilder().setReplayed(result.replayed())
                     .setStudy(message(result.study())).build());
             observer.onCompleted();

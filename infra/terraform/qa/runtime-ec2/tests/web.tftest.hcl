@@ -71,6 +71,13 @@ run "reject_web_without_https" {
   }
   expect_failures = [var.enable_web_nginx]
 }
+run "registration_requires_web" {
+  command = plan
+  variables {
+    enable_verified_email_registration = true
+  }
+  expect_failures = [var.enable_verified_email_registration]
+}
 run "same_origin_web" {
   command = plan
   variables {
@@ -78,6 +85,10 @@ run "same_origin_web" {
     enable_commercial_services     = true
     enable_surveys                 = true
     enable_web_nginx               = true
+  }
+  assert {
+    condition     = !can(local.boot_config["accounts-access"].verified_email_registration)
+    error_message = "Serving the web client alone must not enable self-service registration."
   }
   assert {
     condition = (
@@ -101,5 +112,20 @@ run "same_origin_web" {
       aws_vpc_security_group_egress_rule.web[0].from_port == 8088 && aws_vpc_security_group_egress_rule.web[0].to_port == 8088
     )
     error_message = "Use only the private web listener port and dedicated health check."
+  }
+}
+
+run "verified_email_only_on_gateway" {
+  command = plan
+  variables {
+    enable_qa_four_service_gateway     = true
+    enable_commercial_services         = true
+    enable_surveys                     = true
+    enable_web_nginx                   = true
+    enable_verified_email_registration = true
+  }
+  assert {
+    condition     = local.boot_config["accounts-access"].verified_email_registration == true && !can(local.boot_config["studies"].verified_email_registration)
+    error_message = "Only MS-01 may enable verified owner enrollment."
   }
 }

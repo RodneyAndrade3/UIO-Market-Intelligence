@@ -41,16 +41,28 @@ public class StudiesController {
                                     @RequestBody JsonNode body) {
         if (!account.canSignIn() || !account.roles().contains(Account.Role.STUDY_OWNER)) return error(403, "STUDY_OWNER_REQUIRED");
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) return error(400, "INVALID_IDEMPOTENCY_KEY");
-        var allowed = java.util.Set.of("businessIdea", "objective", "geographicReference", "geographicVersion", "proposedAudience");
+        var allowed = java.util.Set.of("businessIdea", "objective", "geographicReference", "geographicVersion",
+                "proposedAudience", "location");
         if (!body.isObject() || !allowed.containsAll(body.propertyNames())) return error(400, "INVALID_REQUEST_FIELDS");
         if (!text(body, "businessIdea", 500, true) || !text(body, "objective", 2000, true)
                 || !text(body, "geographicReference", 200, true) || !text(body, "proposedAudience", 1000, false)
                 || !body.path("geographicVersion").isIntegralNumber() || !body.path("geographicVersion").canConvertToInt()
                 || body.path("geographicVersion").asInt() < 1) return error(400, "INVALID_STUDY_INPUT");
+        CreateStudyGateway.Location location = null;
+        if (body.has("location")) {
+            var point = body.path("location");
+            var radius = point.path("radiusM");
+            if (!point.isObject() || point.size() != 3
+                    || !point.path("latitude").isNumber() || !point.path("longitude").isNumber()
+                    || !radius.isIntegralNumber() || !radius.canConvertToInt()) return error(400, "INVALID_STUDY_LOCATION");
+            location = new CreateStudyGateway.Location(point.path("latitude").asDouble(),
+                    point.path("longitude").asDouble(), radius.asInt());
+        }
         String correlation = UUID.randomUUID().toString();
         var result = gateway.create(account, key, new CreateStudyGateway.Input(body.path("businessIdea").stringValue(),
                 body.path("objective").stringValue(), body.path("geographicReference").stringValue(),
-                body.path("geographicVersion").asInt(), body.has("proposedAudience") ? body.path("proposedAudience").stringValue() : ""), correlation);
+                body.path("geographicVersion").asInt(), body.has("proposedAudience") ? body.path("proposedAudience").stringValue() : "",
+                location), correlation);
         return ResponseEntity.status(result.replayed() ? 200 : 201).cacheControl(CacheControl.noStore())
                 .header("Idempotency-Replayed", Boolean.toString(result.replayed())).header("X-Correlation-Id", correlation)
                 .body(result.study());

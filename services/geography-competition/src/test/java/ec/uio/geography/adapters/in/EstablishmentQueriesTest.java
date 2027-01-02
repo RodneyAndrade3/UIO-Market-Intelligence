@@ -42,7 +42,7 @@ class EstablishmentQueriesTest {
         assertThat(input.actor().accountId()).isEqualTo(owner);
         assertThat(write).isFalse();
         return scope;
-    }, store, null, null);
+    }, store, null, null, null);
     private final EstablishmentLookupService lookup = new EstablishmentLookupService(queries);
 
     @ParameterizedTest

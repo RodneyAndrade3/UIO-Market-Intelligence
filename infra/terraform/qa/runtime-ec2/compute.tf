@@ -136,6 +136,8 @@ locals {
     }
     } : {}, service == "accounts-access" && var.enable_surveys ? {
     survey_gateway = { hostname = "surveys.${var.private_domain}" }
+    } : {}, service == "accounts-access" && var.enable_verified_email_registration ? {
+    verified_email_registration = true
   } : {}) if var.enable_application_release }
 }
 resource "aws_instance" "application" {

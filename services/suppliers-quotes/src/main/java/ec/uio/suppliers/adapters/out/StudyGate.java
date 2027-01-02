@@ -60,7 +60,9 @@ public final class StudyGate {
                     ResolveStudyScopeRequest.newBuilder().setAccess(access).setOperation(operation).build());
             if (!result.getStudyId().equals(access.getStudyId())
                     || !result.getOwnerAccountId().equals(access.getActor().getAccountId())
-                    || !result.hasRevision() || !result.getSynthetic() || !"Draft".equals(result.getState())
+                    || !result.hasRevision() || (!result.getSynthetic() && (!"owner:quito".equals(result.getRevision().getScopeReference())
+                    || result.getRevision().getScopeVersion() != 1 || !"cafeteria".equals(result.getActivityCode())
+                    || result.getMaxRadiusM() < 100 || result.getMaxRadiusM() > 3000)) || !"Draft".equals(result.getState())
                     || (access.hasExpected() && !result.getRevision().equals(access.getExpected()))) {
                 throw Status.FAILED_PRECONDITION.asRuntimeException();
             }

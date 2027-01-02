@@ -230,6 +230,103 @@
       }
     ]
   },
+  "qaRealStudies": {
+    "base": "b8e03c435c9372f71027b8a479a9eae60c7b03ad",
+    "steps": [
+      {
+        "branch": "release/SCRUM-52-qa-real-studies",
+        "title": "feat(SCRUM-52): promote verified enrollment and owner-selected studies to QA",
+        "files": {
+          "clients/web/src/models/studyClient.js": {
+            "gitBlob": "e78bc1e079ac81f3b0622f68c4ffaa9ca26ff937"
+          },
+          "clients/web/src/models/studyClient.test.js": "dev",
+          "clients/web/src/views/Dashboard.jsx": {
+            "gitBlob": "4dbe721ab65d8656e9223e29e8cb7b2893843273"
+          },
+          "clients/web/src/views/NewStudy.jsx": "dev",
+          "clients/web/src/views/PricePanel.jsx": "dev",
+          "clients/web/src/views/Suppliers.jsx": "dev",
+          "contracts/authorization/v1/study-scope-and-publication.md": {
+            "gitBlob": "94e0b888ef59b99ebac99e358c2e664ab54d3455"
+          },
+          "contracts/events/studies/v1/StudyCreated.schema.json": "dev",
+          "contracts/protobuf/uio/studies/v1/studies.proto": "dev",
+          "contracts/rest/studies-v1.openapi.yaml": {
+            "gitBlob": "621632ffb7fb348f8107af50c2bc949df713ff58"
+          },
+          "infra/terraform/qa/runtime-ec2/accounts_commercial.py": {
+            "gitBlob": "88154d80bf192c52bebb71345258ce23ebaabc60"
+          },
+          "infra/terraform/qa/runtime-ec2/compute.tf": {
+            "gitBlob": "846a110a7a266a4e98bde596898e345136736a79"
+          },
+          "infra/terraform/qa/runtime-ec2/tests/web.tftest.hcl": {
+            "gitBlob": "3e65d43aab600d2ad223a3f5c0e072494e1422fb"
+          },
+          "infra/terraform/qa/runtime-ec2/web.tf": {
+            "gitBlob": "a8319b67b498fc15ee0678711e792efb1af0c068"
+          },
+          "infra/terraform/qa/test_ec2.py": {
+            "gitBlob": "c2d6e035b3abb8652114bae9539c888632fc4043"
+          },
+          "scripts/test_geography.py": {
+            "gitBlob": "596547cd0e379e2ba0745cd800796cb1431da057"
+          },
+          "services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/in/StudiesController.java": "dev",
+          "services/accounts-access/src/main/java/ec/uio/accountsaccess/adapters/out/GrpcStudyGateway.java": "dev",
+          "services/accounts-access/src/main/java/ec/uio/accountsaccess/application/CreateStudyGateway.java": "dev",
+          "services/accounts-access/src/main/proto/studies.proto": "dev",
+          "services/accounts-access/src/main/resources/static/openapi.yaml": {
+            "gitBlob": "621632ffb7fb348f8107af50c2bc949df713ff58"
+          },
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/SocialEnrollmentTest.java": {
+            "gitBlob": "b1273b53e12fb09bc8e46fb8a95936dc9f8085a6"
+          },
+          "services/geography-competition/README.md": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/adapters/in/GeographyGrpcConfiguration.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/adapters/out/GrpcStudyAuthorizer.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/adapters/out/JdbcGeographyStore.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/adapters/out/OvertureSnapshot.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/application/GeographyStore.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/application/GeographyUseCases.java": "dev",
+          "services/geography-competition/src/main/java/ec/uio/geography/application/StudySource.java": "dev",
+          "services/geography-competition/src/main/proto/studies.proto": "dev",
+          "services/geography-competition/src/main/resources/application.yaml": "dev",
+          "services/geography-competition/src/test/java/ec/uio/geography/DiscoveryRadiusTest.java": "dev",
+          "services/geography-competition/src/test/java/ec/uio/geography/adapters/in/EstablishmentQueriesTest.java": "dev",
+          "services/geography-competition/src/test/java/ec/uio/geography/adapters/out/OvertureSnapshotTest.java": "dev",
+          "services/products-prices/src/main/java/ec/uio/prices/adapters/out/StudyContracts.java": "dev",
+          "services/products-prices/src/main/proto/studies.proto": "dev",
+          "services/sources-evidence/src/main/proto/studies.proto": "dev",
+          "services/studies/src/main/java/ec/uio/studies/adapters/in/StudiesGrpcService.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/adapters/in/StudyAuthorizationGrpcService.java": {
+            "gitBlob": "9c7f9793896e187db3b95b040763f975b50a256d"
+          },
+          "services/studies/src/main/java/ec/uio/studies/adapters/out/JdbcStudyScopeLookup.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/adapters/out/JdbcStudyStore.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/application/CreateStudy.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/application/ScopeCatalog.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/application/StudyScopeLookup.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/domain/StudyCommand.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/domain/StudyCreated.java": "dev",
+          "services/studies/src/main/java/ec/uio/studies/domain/StudyLocation.java": "dev",
+          "services/studies/src/main/proto/studies.proto": "dev",
+          "services/studies/src/main/resources/db/migration/V6__persist_owner_location.sql": "dev",
+          "services/studies/src/test/java/ec/uio/studies/StudyPostgresTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/adapters/in/StudyOwnerRpcTest.java": "dev",
+          "services/suppliers-quotes/src/main/java/ec/uio/suppliers/adapters/out/StudyGate.java": "dev",
+          "services/suppliers-quotes/src/main/proto/studies.proto": "dev",
+          "services/surveys/src/main/proto/studies.proto": "dev",
+          "services/accounts-access/src/test/java/ec/uio/accountsaccess/adapters/in/StudiesListingTest.java": "dev",
+          "services/products-prices/src/test/java/ec/uio/prices/OwnerAreaTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/StudyRulesTest.java": "dev",
+          "services/suppliers-quotes/src/test/java/ec/uio/suppliers/OwnerAreaTest.java": "dev",
+          "services/studies/src/test/java/ec/uio/studies/StudyCreatedTest.java": "dev"
+        }
+      }
+    ]
+  },
   "mainBatch": {"maxFiles": 180},
   "historicalPromotion": {
     "repository": "RodneyAndrade3/UIO-Market-Intelligence",

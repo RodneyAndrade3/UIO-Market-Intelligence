@@ -8,6 +8,7 @@ import ec.uio.geography.domain.Geography.Point;
 import ec.uio.geography.domain.Geography.Problem;
 import ec.uio.geography.domain.Geography.Published;
 import ec.uio.geography.domain.Geography.Scope;
+import ec.uio.geography.domain.Geography.Query;
 import ec.uio.geography.domain.Geography.Rejection;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,6 +17,7 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 import java.util.List;
 import java.util.Optional;
@@ -118,6 +120,38 @@ class JdbcGeographyStore implements GeographyStore, SpatialQueries {
                 ORDER BY (record->>'decision' = 'PENDING') DESC, id LIMIT 101
                 """).param("study", study).param("category", category).query(String.class).list()
                 .stream().map(value -> json.readValue(value, Establishment.class)).toList();
+    }
+
+    @Override
+    public List<Located> nearby(UUID study, Query query, List<Establishment> candidates) {
+        // Join before applying the radius. A rejected or corrected feature must not resurface
+        // at its original location. Only the latest user decision for this study takes precedence.
+        return jdbc.sql("""
+                WITH latest AS (
+                    SELECT DISTINCT ON (id) id, record, position FROM geography.establishment_revision
+                    WHERE study_id = :study ORDER BY id, version DESC
+                ), incoming AS (
+                    SELECT (entry->>'id')::uuid AS id, entry AS record,
+                        ST_SetSRID(ST_MakePoint((entry->'position'->>'longitude')::float8,
+                            (entry->'position'->>'latitude')::float8), 4326)::geography AS position
+                    FROM jsonb_array_elements(CAST(:candidates AS jsonb)) AS entry
+                ), combined AS (
+                    SELECT coalesce(latest.record, incoming.record) AS record,
+                        CASE WHEN latest.id IS NULL THEN incoming.position ELSE latest.position END AS position,
+                        latest.id IS NULL AS imported
+                    FROM latest FULL JOIN incoming USING (id)
+                    WHERE incoming.id IS NOT NULL OR latest.record->>'origin' IN ('MANUAL','PUBLISHED_EVIDENCE')
+                        OR (latest.record->>'origin' = 'OVERTURE_DISCOVERY'
+                            AND latest.record->>'decision' IN ('ACCEPTED','CORRECTED'))
+                ), origin AS (SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography AS point)
+                SELECT record, ST_Distance(position, point, true) AS meters, imported FROM combined CROSS JOIN origin
+                WHERE record->>'decision' <> 'REJECTED' AND ST_DWithin(position, point, :radius, true)
+                ORDER BY meters, imported, (record->>'decision' = 'PENDING'), record->>'id'
+                """).param("study", study).param("candidates", json.writeValueAsString(candidates))
+                .param("lat", query.center().latitude()).param("lon", query.center().longitude())
+                .param("radius", query.radiusM()).query((row, index) -> new Located(
+                        json.readValue(row.getString("record"), Establishment.class),
+                        row.getDouble("meters"), row.getBoolean("imported"))).list();
     }
 
     @Override

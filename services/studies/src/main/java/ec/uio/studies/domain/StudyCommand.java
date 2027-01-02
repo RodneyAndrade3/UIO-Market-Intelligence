@@ -4,7 +4,12 @@ import java.util.UUID;
 
 public record StudyCommand(UUID owner, String key, String businessIdea, String objective,
                            String geographicReference, int geographicVersion, String proposedAudience,
-                           UUID correlationId) {
+                           UUID correlationId, StudyLocation location) {
+    public StudyCommand(UUID owner, String key, String idea, String objective, String reference, int version,
+                        String audience, UUID correlationId) {
+        this(owner, key, idea, objective, reference, version, audience, correlationId, null);
+    }
+
     public StudyCommand {
         if (owner == null || correlationId == null) throw new IllegalArgumentException("INVALID_ACTOR");
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) throw new IllegalArgumentException("INVALID_IDEMPOTENCY_KEY");

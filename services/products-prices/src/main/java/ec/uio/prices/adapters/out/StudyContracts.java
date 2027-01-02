@@ -37,7 +37,9 @@ public final class StudyContracts {
                 || !scope.getOwnerAccountId().equals(access.getActor().getAccountId())) {
             throw Status.NOT_FOUND.withDescription("PRIVATE_RESOURCE_NOT_FOUND").asRuntimeException();
         }
-        if (!"Draft".equals(scope.getState()) || !scope.getSynthetic() || !scope.hasRevision()
+        if (!"Draft".equals(scope.getState()) || (!scope.getSynthetic() && (!"owner:quito".equals(scope.getRevision().getScopeReference())
+                    || scope.getRevision().getScopeVersion() != 1 || !"cafeteria".equals(scope.getActivityCode())
+                    || scope.getMaxRadiusM() < 100 || scope.getMaxRadiusM() > 3000)) || !scope.hasRevision()
                 || (access.hasExpected() && !access.getExpected().equals(scope.getRevision()))) {
             throw Status.FAILED_PRECONDITION.withDescription("STALE_STUDY_SCOPE").asRuntimeException();
         }
