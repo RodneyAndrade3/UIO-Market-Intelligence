@@ -20,6 +20,10 @@ def commercial_command(docker_command):
             expansion.host.require(config["survey_gateway"] == {"hostname": hostname})
             args[-1:-1] = ["--env", "UIO_SURVEYS_ENABLED=true", "--env", "UIO_SURVEYS_HOST=" + hostname,
                            "--env", "UIO_SURVEYS_PORT=9091"]
+        if "verified_email_registration" in config:
+            expansion.host.require(config["verified_email_registration"] is True
+                                   and "survey_gateway" in config and domain == "uio-qa.internal")
+            args[-1:-1] = ["--env", "UIO_AUTH_EMAIL_ENROLLMENT=true"]
         return args
     return launch
 

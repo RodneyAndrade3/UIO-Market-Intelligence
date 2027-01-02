@@ -40,7 +40,10 @@ public final class GrpcStudyAuthorizer implements StudyAuthorizer {
             var revision = response.getRevision();
             if (!response.getStudyId().equals(access.studyId().toString())
                     || !response.getOwnerAccountId().equals(actor.accountId().toString())
-                    || !response.getSynthetic() || !"Draft".equals(response.getState())
+                    || !"Draft".equals(response.getState())
+                    || response.getMaxRadiusM() < 100 || response.getMaxRadiusM() > 3000
+                    || (!response.getSynthetic() && (!"owner:quito".equals(revision.getScopeReference())
+                        || revision.getScopeVersion() != 1 || !"cafeteria".equals(response.getActivityCode())))
                     || (input.hasExpected() && !revision.equals(input.getExpected()))) {
                 throw new Rejection(Problem.STALE, "STALE_STUDY_SCOPE");
             }

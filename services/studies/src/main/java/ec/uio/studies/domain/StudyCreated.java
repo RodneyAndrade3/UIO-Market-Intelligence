@@ -20,7 +20,9 @@ public record StudyCreated(UUID eventId, String eventType, int schemaVersion, St
                 || !occurredAt.equals(study.createdAt()) || !bounded(study.businessIdea(), 500)
                 || !bounded(study.objective(), 2000) || !bounded(study.geographicReference(), 500)
                 || study.geographicVersion() < 1 || !bounded(study.coverage(), 500)
-                || !"SYNTHETIC_UNVERIFIED".equals(study.geographicStatus()) || !study.synthetic()
+                || !(study.synthetic() ? "SYNTHETIC_UNVERIFIED".equals(study.geographicStatus())
+                        : StudyLocation.STATUS.equals(study.geographicStatus())
+                        && StudyLocation.REFERENCE.equals(study.geographicReference()) && study.geographicVersion() == 1)
                 || study.proposedAudience() == null || study.proposedAudience().length() > 1000
                 || !("UNKNOWN".equals(study.audienceStatus()) || "PROPOSED".equals(study.audienceStatus()))) {
             throw new IllegalArgumentException("Invalid StudyCreated payload");

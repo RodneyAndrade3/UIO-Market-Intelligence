@@ -69,12 +69,10 @@ final class StudyAuthorizationGrpcService extends StudyAuthorizationGrpc.StudyAu
         if (access.hasExpected() && !revision.equals(access.getExpected())) {
             throw failed("STALE_STUDY_SCOPE");
         }
-        if (!study.synthetic()) {
-            throw failed("STUDY_SCOPE_UNAVAILABLE");
-        }
         ScopeCatalog.Scope scope;
         try {
-            scope = scopes.resolve(study.reference(), study.scopeVersion());
+            scope = scopes.resolve(study.reference(), study.scopeVersion(), study.location());
+            if (scope.synthetic() != study.synthetic()) throw failed("STUDY_SCOPE_UNAVAILABLE");
         } catch (IllegalArgumentException error) {
             throw failed("STUDY_SCOPE_UNAVAILABLE");
         }

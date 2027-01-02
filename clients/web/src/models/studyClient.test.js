@@ -89,8 +89,8 @@ it('requires valid owner coordinates and never retries a failed custom location 
     const request = vi.fn(async () => ({ ok: false, status: 400 }));
     const client = adapter(request);
     const location = { latitude: -0.2, longitude: -78.5, radiusM: 750 };
-    for (const invalid of [null, { ...location, latitude: 8 }, { ...location, radiusM: 3001 }]) {
-      await expect(client.create({ location: invalid }, 'x')).rejects.toThrow('fuera de rango');
+    for (const invalid of [undefined, null, { ...location, latitude: 8 }, { ...location, radiusM: 3001 }]) {
+      await expect(client.create({ location: invalid }, 'x')).rejects.toThrow(invalid === undefined ? 'Elige una ubicación' : 'fuera de rango');
     }
     await expect(client.create({ location: { ...location, label: 'Local only' } }, 'x')).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(1);

@@ -157,7 +157,7 @@ export default function Suppliers({ client, header, study, scope, back, onPublis
         <button onClick={() => { notice(false); reload(v => v + 1); }}>Actualizar</button>
         <button className="gold" disabled={!result?.market || result.version !== version}
           onClick={() => { toggle(true); notice(false); }}><Icon name="plus" />Registrar oferta</button>
-        <p className="pilot-note">Datos sintéticos · Solo para práctica</p>
+        {study.synthetic && <p className="pilot-note">Datos sintéticos · Solo para práctica</p>}
         {saved && <p role="status">Oferta registrada y publicación confirmada.</p>}
       </section>
       {version !== result?.version ? <p role="status">Consultando proveedores…</p> : result.market

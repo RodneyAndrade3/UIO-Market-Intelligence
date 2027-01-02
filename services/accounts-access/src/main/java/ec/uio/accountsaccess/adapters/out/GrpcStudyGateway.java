@@ -8,6 +8,7 @@ import ec.uio.contracts.studies.v1.Actor;
 import ec.uio.contracts.studies.v1.CreateStudyRequest;
 import ec.uio.contracts.studies.v1.StudiesGrpc;
 import ec.uio.contracts.studies.v1.StudyInput;
+import ec.uio.contracts.studies.v1.StudyLocation;
 import io.grpc.ManagedChannel;
 import java.util.concurrent.TimeUnit;
 
@@ -29,10 +30,16 @@ public final class GrpcStudyGateway implements CreateStudyGateway, ListStudiesGa
     }
 
     @Override public Result create(Account actor, String key, Input input, String correlationId) {
+        var data = StudyInput.newBuilder().setBusinessIdea(input.businessIdea()).setObjective(input.objective())
+                .setGeographicReference(input.geographicReference()).setGeographicVersion(input.geographicVersion())
+                .setProposedAudience(input.proposedAudience() == null ? "" : input.proposedAudience());
+        var location = input.location();
+        if (location != null) {
+            data.setLocation(StudyLocation.newBuilder().setLatitude(location.latitude())
+                    .setLongitude(location.longitude()).setRadiusM(location.radiusM()));
+        }
         var request = CreateStudyRequest.newBuilder().setIdempotencyKey(key).setActor(identity(actor, correlationId))
-                .setInput(StudyInput.newBuilder().setBusinessIdea(input.businessIdea()).setObjective(input.objective())
-                        .setGeographicReference(input.geographicReference()).setGeographicVersion(input.geographicVersion())
-                        .setProposedAudience(input.proposedAudience() == null ? "" : input.proposedAudience())).build();
+                .setInput(data).build();
         var result = StudiesGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS).createStudy(request);
         return new Result(map(result.getStudy()), result.getReplayed());
     }
